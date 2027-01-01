@@ -80,7 +80,8 @@ impl Observer {
                     && GetWindowThreadProcessId(w, &mut check) != 0
                     && check == pid
                 {
-                    self.model.observe(key, GetTickCount64(), awake / 10000);
+                    self.model
+                        .event(key, GetTickCount64(), awake / 10000, performance::read());
                     return;
                 }
             }

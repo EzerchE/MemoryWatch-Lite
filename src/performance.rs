@@ -1,0 +1,224 @@
+//! Event-driven workload estimates. No allocations, periodic wakeups or process control.
+#[cfg(tray)]
+use super::*;
+
+#[derive(Clone, Copy, Default)]
+pub struct Pattern {
+    drop_mib: u32,
+    samples: u32,
+}
+impl Pattern {
+    pub fn learn(&mut self, drop: u32) {
+        // Cap the effective history at eight samples to track changing workloads.
+        self.samples = (self.samples + 1).min(8);
+        let n = self.samples as u64;
+        self.drop_mib = ((self.drop_mib as u64 * (n - 1) + drop as u64 + n / 2) / n) as u32;
+    }
+    pub fn estimate(&self) -> Option<u32> {
+        (self.samples >= 4).then_some(self.drop_mib)
+    }
+}
+
+#[derive(Default, Clone, Copy)]
+pub struct Snapshot {
+    pub total: u32,
+    pub available: u32,
+    idle: u64,
+    kernel: u64,
+    user: u64,
+    power: u8,
+}
+#[cfg(tray)]
+#[link(name = "kernel32", kind = "raw-dylib")]
+extern "system" {
+    fn GetSystemTimes(idle: *mut u64, kernel: *mut u64, user: *mut u64) -> i32;
+    fn GetSystemPowerStatus(s: *mut u32) -> i32;
+}
+#[cfg(tray)]
+pub unsafe fn read() -> Snapshot {
+    let mut s = Snapshot::default();
+    let mut mem = [0u64; 8];
+    mem[0] = 64;
+    if GlobalMemoryStatusEx(mem.as_mut_ptr()) != 0 {
+        s.total = (mem[1] / M) as u32;
+        s.available = (mem[2] / M) as u32;
+    }
+    let mut p = [0u32; 3];
+    if GetSystemPowerStatus(p.as_mut_ptr()) != 0 {
+        s.power = match p[0] & 255 {
+            0 => 1,
+            1 => 2,
+            _ => 0,
+        };
+    }
+    if GetSystemTimes(&mut s.idle, &mut s.kernel, &mut s.user) == 0 {
+        s.kernel = 0;
+        s.user = 0;
+    }
+    s
+}
+impl Snapshot {
+    fn load(self, old: Self) -> Option<u64> {
+        if old.kernel == 0 || self.kernel == 0 {
+            return None;
+        }
+        let ticks = self
+            .kernel
+            .checked_sub(old.kernel)?
+            .checked_add(self.user.checked_sub(old.user)?)?;
+        let busy = ticks.checked_sub(self.idle.checked_sub(old.idle)?)?;
+        busy.checked_mul(100)?.checked_div(ticks)
+    }
+    fn reserve(self, drop: u32) -> u32 {
+        (self.total / 20)
+            .clamp(128, 1024)
+            .saturating_add(drop.min(self.total / 10))
+    }
+    // Only changes the one-shot confirmation time after Windows signals low memory.
+    pub fn delay(self, base: u64, drop: u32, busy: bool) -> u64 {
+        if self.total == 0 {
+            return base;
+        }
+        if self.available <= self.total / 50 {
+            return 3000;
+        }
+        if self.available <= self.reserve(drop) {
+            return base.min(6000);
+        }
+        if busy || self.power == 1 {
+            return (base + 2000).min(15000);
+        }
+        base
+    }
+}
+#[derive(Default)]
+pub struct Engine {
+    prev: Snapshot,
+    at: u64,
+    pattern: Pattern,
+    cpu: u32,
+    cpu_at: u64,
+    pub intervals: u32,
+}
+impl Engine {
+    pub fn reset_interval(&mut self) {
+        self.at = 0;
+        self.cpu_at = 0;
+    }
+    pub fn sample(&mut self, s: Snapshot, now: u64, slot: &mut Pattern) {
+        let dt = now.saturating_sub(self.at);
+        if self.at != 0
+            && (1000..=120000).contains(&dt)
+            && s.total != 0
+            && self.prev.total == s.total
+        {
+            let dip = self
+                .prev
+                .available
+                .saturating_sub(s.available)
+                .min(s.total / 10);
+            slot.learn(dip);
+            self.pattern.learn(dip);
+            self.intervals = self.intervals.saturating_add(1);
+            if let Some(cpu) = s.load(self.prev) {
+                self.cpu = cpu as u32;
+                self.cpu_at = now;
+            }
+        }
+        self.at = now;
+        self.prev = s;
+    }
+    fn busy(&self, now: u64) -> bool {
+        self.cpu_at != 0 && now.saturating_sub(self.cpu_at) <= 30000 && self.cpu >= 85
+    }
+    fn dip(&self, predicted: Option<u32>) -> u32 {
+        predicted.or_else(|| self.pattern.estimate()).unwrap_or(0)
+    }
+    pub fn delay(&self, s: Snapshot, now: u64, base: u64, predicted: Option<u32>) -> u64 {
+        s.delay(base, self.dip(predicted), self.busy(now))
+    }
+    #[cfg(tray)]
+    pub fn describe(&self, s: Snapshot, now: u64, predicted: Option<u32>, line: &mut Text) {
+        if s.total == 0 {
+            let _ = write!(line, "Memory status unavailable");
+            return;
+        }
+        let source = match s.power {
+            1 => "Battery",
+            2 => "AC",
+            _ => "Power unknown",
+        };
+        let mode = if s.available <= s.reserve(self.dip(predicted)) {
+            "Low headroom"
+        } else if self.busy(now) {
+            "Recent CPU load high"
+        } else {
+            "Normal headroom"
+        };
+        let context = if predicted.is_some() {
+            "next app"
+        } else if self.pattern.estimate().is_some() {
+            "session"
+        } else {
+            "learning"
+        };
+        let _ = write!(
+            line,
+            "{} | {} MiB RAM | {} | {} threshold {} MiB",
+            source,
+            s.total,
+            mode,
+            context,
+            s.reserve(self.dip(predicted))
+        );
+    }
+}
+#[cfg(selftest)]
+pub fn tests() -> bool {
+    let mut e = Engine::default();
+    let mut p = Pattern::default();
+    let mut s = Snapshot {
+        total: 8000,
+        available: 1200,
+        kernel: 1,
+        ..Default::default()
+    };
+    for i in 1..=5 {
+        s.available -= 120;
+        s.kernel += 100;
+        s.idle += 10;
+        e.sample(s, i * 1000, &mut p);
+        if i < 5 && p.estimate().is_some() {
+            return false;
+        }
+    }
+    if p.estimate() != Some(120)
+        || e.intervals != 4
+        || e.delay(s, 5000, 9000, None) != 11000
+        || e.delay(s, 36000, 9000, None) != 9000
+    {
+        return false;
+    }
+    s.available = 490;
+    if e.delay(s, 5000, 9000, None) != 6000 || e.delay(s, 36000, 9000, Some(0)) != 9000 {
+        return false;
+    }
+    s.total = 32000;
+    if s.delay(9000, 0, false) != 3000 {
+        return false;
+    }
+    s.available = 6000;
+    s.power = 1;
+    if s.delay(15000, 0, false) != 15000 || s.delay(9000, 0, false) != 11000 {
+        return false;
+    }
+    e.reset_interval();
+    e.sample(s, 6000, &mut p);
+    e.sample(s, 130000, &mut p);
+    for _ in 0..32 {
+        p.learn(0);
+    }
+    e.intervals == 4
+        && p.estimate().unwrap() < 10
+        && Snapshot::default().delay(9000, 0, false) == 9000
+}

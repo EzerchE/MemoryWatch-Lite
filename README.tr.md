@@ -6,9 +6,19 @@ Windows x64 için taşınabilir RAM izleyicisi. Live bellek baskısını bildiri
 
 ## Performans hedefi
 
-Amaç, her cihazda kullanıcının yaptığı işin hızlı ve kesintisiz sürmesidir. Windows kullanılabilir belleği yararlı önbellekler için kullanabilir. 1–2 MiB hedefi yalnızca Live'ın kendi özel fiziksel belleği içindir. Gelecek iyileştirmeleri aynı cihaz ve iş yükünde uygulamaya dönüş süresi, bellek baskısı ve diskten yeniden okuma maliyetiyle değerlendireceğiz. Live v0.8 tahminlere dayanarak uygulamalara müdahale etmez.
+Amaç, her cihazda kullanıcının yaptığı işin hızlı ve kesintisiz sürmesidir. Windows kullanılabilir belleği yararlı önbellekler için kullanabilir. 1–2 MiB hedefi yalnızca Live'ın kendi özel fiziksel belleği içindir. Gelecek iyileştirmeleri aynı cihaz ve iş yükünde uygulamaya dönüş süresi, bellek baskısı ve diskten yeniden okuma maliyetiyle değerlendireceğiz. Live v0.9 yalnızca kendi uyarı zamanlamasını değiştirir. Diğer uygulamalar ve güç ayarları korunur.
 
-## Live v0.8.0 kullanımı
+## Uyarlanabilir performans motoru
+
+Öğrenme açıkken simgeye tıklayın. Menüde güç kaynağı, fiziksel bellek kapasitesi, bellek durumu ve hesaplanan eşik görünür.
+
+- **Learning** aşamasında eşik cihazın kapasitesine dayanır.
+- **Session** aşamasında uygulama geçişleri arasındaki kullanılabilir RAM düşüşleri hesaba katılır.
+- **Next app** aşamasında tahmin edilen uygulama ön plandayken gözlenen düşüşler kullanılır. Bu ölçümü arka plan işleri de etkileyebilir.
+
+Eşik RAM ayırmaz ve tek başına uyarı oluşturmaz. Windows düşük bellek sinyali verdiğinde kalan bellek kritikse Live üç saniye içinde yeniden kontrol etmeyi hedefler. Bellek payı yeterliyse pilde çalışma veya yakın zamandaki yoğun işlemci yükü kontrolü iki saniye erteleyebilir.
+
+## Live v0.9.0 kullanımı
 
 1. ZIP dosyasının SHA-256 değerini doğrulayın ve hesabınıza ait yeni bir klasöre çıkarın. Windows 11 22H2 veya üzeri ve x64 Visual C++ çalışma zamanı gerekir. Uygulama imzasızdır.
 2. Yönetici izni vermeden **Tray.exe** çalıştırın. Simgenin üzerine gelerek kullanılabilir RAM'i okuyun. Menü için simgeye tıklayın. Aynı oturumda yalnızca bir mod çalışır.
@@ -16,7 +26,7 @@ Amaç, her cihazda kullanıcının yaptığı işin hızlı ve kesintisiz sürme
 
 Live, Windows'un bellek sinyallerini bekler. Düşük bellek sinyalinde simge kehribar rengine döner. Yeterli bellek sinyalinde tekrar turkuaz olur. Ara bölgede son durum korunur. İşlem taraması ve düzenli CSV kaydı yapılmaz. Tarayıcı kendi bellek ayarlarını kullanır. Eklenti gerekmez.
 
-İlk bildirim kontrolü düşük bellek sinyalinden dokuz saniye sonra yapılır. İki yerel sayaç, kısa ve uzun süren bellek baskısı dönemlerine göre beklemeyi 3–15 saniye arasında ayarlar. Her dönem için en fazla bir uyarı gösterilir ve iki uyarı arasında en az 30 dakika geçer. Sayaçlar oturum sonunda sıfırlanır. Live servisleri dondurmaz, sekmeleri kapatmaz ve başka uygulamaların belleğini boşaltmaz.
+İlk kontrol için temel süre dokuz saniyedir. Donanım ve iş yükü bu süreyi değiştirir. İki yerel sayaç, kısa ve uzun süren bellek baskısı dönemlerine göre beklemeyi 3–15 saniye arasında ayarlar. Her dönem için en fazla bir uyarı gösterilir ve iki uyarı arasında en az 30 dakika geçer. Sayaçlar oturum sonunda sıfırlanır. Live servisleri dondurmaz, sekmeleri kapatmaz ve başka uygulamaların belleğini boşaltmaz.
 
 ## Pasif öğrenme
 

@@ -6,7 +6,13 @@
 
 ## Performance goal
 
-Keep the user's work responsive on the hardware available. Let Windows use spare RAM for useful caches. The 1–2 MiB target applies to Live's own private working set. Judge proposed optimizations against an unchanged workload on the same device using [responsiveness and pressure measurements](BENCHMARK.md). Live v0.8 observes habits without acting on them.
+Keep the user's work responsive on the hardware available. Let Windows use spare RAM for useful caches. The 1–2 MiB target applies to Live's own private working set. Judge proposed optimizations against an unchanged workload on the same device using [responsiveness and pressure measurements](BENCHMARK.md). Live v0.9 adapts its own warning timing. It leaves other processes and Windows power settings alone.
+
+## Adaptive performance engine
+
+Click the tray icon while learning is active to see power source, usable physical capacity, headroom and the current threshold. **Learning** uses capacity alone. **Session** includes the recent average loss of available RAM across app switches. **Next app** uses the estimate for the predicted app context once enough examples exist. System-wide changes include unrelated background work.
+
+The threshold helps decide how soon Live checks a Windows low-memory signal. It does not reserve RAM, trigger cleanup or create warnings on its own. Recent heavy CPU use or battery operation can defer a nonurgent check by two seconds. Low headroom takes precedence. See the [decision rules and test results](BENCHMARK.md).
 
 ## Passive learning
 
@@ -14,7 +20,7 @@ Live starts session-local learning automatically. Click the tray icon to see the
 
 Only the foreground executable is queried on startup and foreground changes. The model holds up to 24 normalized executable names and weighted switch counts in memory. Names can appear in the menu. It saves no activity history and reads no window titles, keystrokes or URLs. Different apps with the same executable name are grouped. Unsupported names and rapid changes can be missed. Predictions never trigger memory changes. See [design and measurements](BENCHMARK.md).
 
-## Start Live in v0.8.0
+## Start Live in v0.9.0
 
 1. Compare the SHA-256 checksum and extract the ZIP to a new private folder. Use Windows 11 22H2 or later on x64 with the current x64 Visual C++ runtime. The executables are unsigned.
 2. Run **Tray.exe** without elevation. Hover for available RAM or click for the status and exit menu. Choose only one mode per Windows session.
@@ -23,7 +29,7 @@ Only the foreground executable is queried on startup and foreground changes. The
 Live waits for [Windows memory notifications](https://learn.microsoft.com/en-us/windows/win32/api/memoryapi/nf-memoryapi-creatememoryresourcenotification) and responds to foreground changes and tray interactions. It never enumerates running applications, writes periodic logs, suspends services, trims other processes or controls browser tabs. Browser memory saving stays under the browser's own settings. No browser extension is included or required.
 
 - A low signal turns the icon amber. A high signal restores teal. Windows can signal neither condition in the middle range. The icon keeps its previous state there.
-- A low signal starts one confirmation wait, initially nine seconds. A pair of session counters estimates how often pressure persists. Repeated short episodes lengthen the wait, sustained pressure shortens it. The range is 3–15 seconds. Counters are periodically halved. No online service or model file is involved.
+- A low signal starts one confirmation wait, with an initial base of nine seconds before hardware and workload adjustments. A pair of session counters estimates how often pressure persists. Repeated short episodes lengthen the wait, sustained pressure shortens it. The range is 3–15 seconds. Counters are periodically halved. No online service or model file is involved.
 - Alerts require continued low memory and are limited to one per episode and at least 30 minutes apart. Windows can suppress delivery. The tooltip refreshes on memory events, hover and clicks.
 - Live aims to reduce monitoring overhead. It does not claim credit for RAM released independently by Windows or applications. See [benchmark details](BENCHMARK.md).
 

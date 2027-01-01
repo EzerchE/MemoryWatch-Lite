@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.9.0
+
+- Live adjusts the confirmation of Windows memory pressure using device capacity, available RAM, power source, recent CPU load and learned foreground contexts.
+- The tray menu shows the threshold and its source. Pausing learning clears session and app estimates.
+- Added replay checks for hardware differences, workload changes, stale readings and the effect of predicted app context. No new timers, services, persisted data or controls over other processes.
+
 ## 0.8.0
 
 - Added a bounded next-app model to Live. It learns from Windows foreground changes in the current session without a polling timer.

@@ -5,6 +5,8 @@ const GAP: u64 = 300_000;
 type Name = [u8; 64];
 
 pub struct Model {
+    pub engine: performance::Engine,
+    patterns: [performance::Pattern; N],
     names: [Name; N],
     recent: [u64; N],
     counts: [[u8; N]; N],
@@ -19,6 +21,8 @@ pub struct Model {
 }
 impl Model {
     pub fn clear(&mut self) {
+        self.engine = Default::default();
+        self.patterns.fill(Default::default());
         self.names.fill([0; 64]);
         self.recent.fill(0);
         self.counts.fill([0; N]);
@@ -29,6 +33,7 @@ impl Model {
         self.baseline = 0;
     }
     pub fn break_chain(&mut self) {
+        self.engine.reset_interval();
         self.current = 0;
         self.previous = 0;
     }
@@ -46,6 +51,7 @@ impl Model {
                     .min_by_key(|&j| self.recent[j])
                     .unwrap()
             });
+        self.patterns[i] = Default::default();
         self.names[i] = key;
         self.counts[i].fill(0);
         for row in &mut self.counts {
@@ -71,7 +77,17 @@ impl Model {
         }
         Some((row.iter().position(|&v| v == best)?, best as u32, total))
     }
-    pub fn observe(&mut self, key: Name, wall: u64, awake: u64) {
+    #[cfg(selftest)]
+    fn observe(&mut self, key: Name, wall: u64, awake: u64) {
+        self.event(key, wall, awake, Default::default());
+    }
+    pub fn expected(&self, now: u64) -> Option<u32> {
+        if now.saturating_sub(self.last_wall) > GAP {
+            return None;
+        }
+        self.patterns[self.predict()?.0].estimate()
+    }
+    pub fn event(&mut self, key: Name, wall: u64, awake: u64, s: performance::Snapshot) {
         let gap = wall.saturating_sub(self.last_wall);
         if gap > GAP || gap.saturating_sub(awake.saturating_sub(self.last_awake)) > 2000 {
             self.break_chain();
@@ -81,6 +97,14 @@ impl Model {
         if self.current != 0 && self.names[self.current - 1] == key {
             return;
         }
+        // The interval just ended in the outgoing app's context.
+        let mut initial = performance::Pattern::default();
+        let slot = if self.current == 0 {
+            &mut initial
+        } else {
+            &mut self.patterns[self.current - 1]
+        };
+        self.engine.sample(s, wall, slot);
         // Score BEFORE eviction and before updating any count.
         if let Some((guess, _, _)) = self.predict() {
             self.forecasts += 1;
@@ -138,12 +162,13 @@ impl Model {
         };
         let _ = writeln!(
             text,
-            "switches={} predictions={} hits={} previous_app_hits={} model_bytes={}",
+            "switches={} predictions={} hits={} previous_app_hits={} model_bytes={} intervals={}",
             self.changes,
             self.forecasts,
             self.hits,
             self.baseline,
-            size_of::<Model>()
+            size_of::<Model>(),
+            self.engine.intervals
         );
         write(GetStdHandle(-11i32 as u32), &text.buf[..text.len]);
     }
@@ -157,6 +182,25 @@ pub fn tests() -> bool {
         k[0] = id;
         k
     };
+    // A gains headroom, B loses 200 MiB. At A, anticipate B's dip,
+    // which differs from the session-wide mean of 100 MiB.
+    let mut s = performance::Snapshot::default();
+    s.total = 8000;
+    for i in 1..=9 {
+        s.available = if i % 2 == 1 { 550 } else { 750 };
+        model.event(app(if i % 2 == 1 { 1 } else { 2 }), i * 2000, i * 2000, s);
+    }
+    if model.expected(18000) != Some(200)
+        || model.engine.delay(s, 18000, 9000, model.expected(18000)) != 6000
+        || model.engine.delay(s, 18000, 9000, None) != 9000
+        || model.expected(18001 + GAP).is_some()
+    {
+        return false;
+    }
+    model.clear();
+    if model.engine.intervals != 0 || model.patterns.iter().any(|p| p.estimate().is_some()) {
+        return false;
+    }
     let mut t = 0;
     let mut add = |m: &mut Model, id| {
         t += 100;

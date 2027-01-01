@@ -1,7 +1,7 @@
 # Package only the binaries and documents listed below.
 $ErrorActionPreference = 'Stop'
 Set-Location -LiteralPath $PSScriptRoot
-$release = 'MemoryWatch-Lite-v0.8.0-windows-x64.zip'
+$release = 'MemoryWatch-Lite-v0.9.0-windows-x64.zip'
 $files = @(
     'webview2', 'dist\Tray.exe', 'dist\MemoryWatchLite.exe', 'dist\Adaptive.exe', 'dist\Reclaim.exe',
     'dist\StopWatch.exe', 'dist\SelfTest.exe', 'View.ps1', 'live-load.ps1',

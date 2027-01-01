@@ -147,7 +147,21 @@ unsafe fn live_loop(
     let Some(initial) = status(low) else {
         return 31;
     };
-    state.signal(initial, GetTickCount64());
+    let signal_change = |state: &mut Episode, low: bool, observer: &focus::Observer| {
+        let now = GetTickCount64();
+        state.signal(low, now);
+        if low {
+            state.due = Some(
+                now + observer.model.engine.delay(
+                    performance::read(),
+                    now,
+                    state.model.delay(),
+                    observer.model.expected(now),
+                ),
+            );
+        }
+    };
+    signal_change(&mut state, initial, observer);
     let mut notify = false;
     loop {
         if !tray.update(free(), state.pressure, notify) {
@@ -158,7 +172,10 @@ unsafe fn live_loop(
         let signal = if state.pressure { high } else { low };
         match tray.listen(quit, signal, state.due, state.pressure, observer) {
             0 => return 0,
-            1 => state.signal(!state.pressure, GetTickCount64()),
+            1 => {
+                let low = !state.pressure;
+                signal_change(&mut state, low, observer)
+            }
             2 => {
                 let Some(ongoing) = status(low) else {
                     return 31;

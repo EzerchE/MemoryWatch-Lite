@@ -117,6 +117,8 @@ include!("state.rs");
 mod focus;
 #[cfg(any(tray, selftest))]
 mod habits;
+#[cfg(any(tray, selftest))]
+mod performance;
 #[cfg(tray)]
 mod tray;
 
@@ -741,7 +743,7 @@ unsafe fn run() -> u32 {
     }
     if cfg!(selftest) {
         #[cfg(selftest)]
-        if !habits::tests() || !live_tests() {
+        if !performance::tests() || !habits::tests() || !live_tests() {
             return 20;
         }
         if !state_tests(&mut watch.learner, &mut watch.output)
@@ -790,7 +792,7 @@ unsafe fn run() -> u32 {
     }
     let mut name = [0u16; 64];
     let event = if cfg!(qa) {
-        r"Local\MemoryWatchLite.Test.v8"
+        r"Local\MemoryWatchLite.Test.v9"
     } else {
         r"Local\MemoryWatchLite.Public.v1"
     };

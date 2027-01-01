@@ -210,6 +210,21 @@ impl Tray {
                 buf: &mut buf,
                 len: 0,
             };
+            let now = GetTickCount64();
+            observer.model.engine.describe(
+                performance::read(),
+                now,
+                observer.model.expected(now),
+                &mut text,
+            );
+            AppendMenuW(
+                menu,
+                1,
+                0,
+                wide::<160>(core::str::from_utf8(&text.buf[..text.len]).unwrap_or("Performance"))
+                    .as_ptr(),
+            );
+            text.len = 0;
             observer.model.summary(&mut text, GetTickCount64());
             AppendMenuW(
                 menu,

@@ -4,7 +4,41 @@
 
 Compare matched workloads with and without each change on the same hardware, with power mode held constant. Separate battery and plugged-in runs. Record RAM capacity, storage type and workload. Keep [useful pages](https://learn.microsoft.com/en-us/windows/win32/memory/working-set) resident when memory pressure is low. For repeatable workloads, measure median and p95 time from switching back to an app until it responds to a known action. Track sustained pressure duration, hard faults requiring storage reads, read bytes, CPU time and energy where available. More free RAM alone earns no credit. Reject changes that introduce stalls, lose state or interrupt background work. A foreground event alone cannot establish readiness.
 
-These are evaluation criteria. Live v0.8 does not time user actions or collect system-wide disk traces.
+These are evaluation criteria. Live v0.9 does not time user actions or collect system-wide disk traces.
+
+## v0.9.0 adaptive confirmation
+
+At foreground transitions, Live samples [available physical memory](https://learn.microsoft.com/en-us/windows/win32/api/sysinfoapi/ns-sysinfoapi-memorystatusex), [power source](https://learn.microsoft.com/en-us/windows/win32/api/winbase/ns-winbase-system_power_status) and [CPU times](https://learn.microsoft.com/en-us/windows/win32/api/processthreadsapi/nf-processthreadsapi-getsystemtimes). CPU load uses the busy fraction of elapsed kernel plus user time. Above 64 logical processors the counters cover the calling thread's primary processor group. No sampling timer runs inside Live.
+
+For intervals of 1–120 seconds between distinct apps, each estimate uses the nonnegative drop in available MiB capped at 10% of capacity. After eight examples the new sample gets 1/8 weight. An estimate needs four examples. The next-app estimate takes precedence over the session estimate. App eviction removes the corresponding estimate. Background activity can affect all samples.
+
+Only a Windows low-memory signal schedules a check. These are heuristic settings, evaluated in order.
+
+| Condition | Confirmation delay |
+| --- | --- |
+| Available RAM at or below 2% of capacity | 3 s |
+| At or below 5% of capacity (base clamped to 128–1024 MiB) plus the learned drop | At most 6 s |
+| Otherwise on battery or CPU load at least 85% observed within 30 s | Add 2 s, capped at 15 s |
+| Otherwise, or RAM reading unavailable | Existing 3–15 s episode estimate |
+
+The check still requires low memory to persist. The 30-minute alert cooldown is unchanged. A replay with 8000 MiB total, 550 MiB available and a 9 s base yields 9 s for a 100 MiB session estimate and 6 s for a predicted context with a 200 MiB estimate. Other tests cover stale CPU load, battery, fallback, model reset and the critical threshold on a larger system.
+
+### v0.9.0 desktop measurements
+
+Using the isolated commands below with -Seconds 150 on an 8-logical-processor laptop, the installed monitor continued to run separately. The new model occupied 2616 bytes, up 264 bytes from v0.8. The external sampler took 16 readings.
+
+| Metric | 150 seconds |
+| --- | ---: |
+| Mean private working set | 751.75 KiB |
+| Sampled private working set | 548–832 KiB |
+| Private commit | 1168–1260 KiB |
+| CPU time delta at counter resolution | 0 ms |
+| Read and write byte deltas | 0 / 0 |
+| Observed app switches | 0 |
+
+A second 60-second observation with seven samples averaged 798.86 KiB private working set (780–824 KiB) and 1172–1256 KiB private commit. CPU time and I/O deltas were again zero at counter resolution. Neither run saw eligible transitions. Learning and timing changes were exercised by the controlled replays above.
+
+The measurement excludes tray registration, popup rendering, startup and shutdown. Shared pages are outside the private working set. Ten-second sampling can miss peaks. No memory pressure or user actions were forced. This test measures overhead during quiet use. It cannot establish a speedup, energy savings or accuracy during active switching.
 
 ## v0.8.0 Live and passive learning
 
