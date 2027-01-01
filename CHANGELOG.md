@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.30.0
+
+- Rank startup suggestions by sustained private working set or CPU cost. Require fresh evidence and seven high-cost days. Suppress brief spikes and inexpensive tray clients.
+- Protect background apps linked to foreground processes by parentage or repeated bursts after switching. Mark inferred usage for supported startup clients.
+- Use existing Windows observation wakeups. Keep the 1,005-byte history, migrate compatible data and reset old single-sample cost flags.
+- Keep startup changes subject to explicit confirmation.
+
 ## 0.29.0
 
 - Extend reversible EcoQoS and below-normal CPU priority to eligible dynamically discovered apps after observed returns, three minutes of light CPU activity and pressure confirmation.

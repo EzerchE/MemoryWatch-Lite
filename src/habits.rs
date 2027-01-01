@@ -220,6 +220,7 @@ impl Model {
         stalls: &stall::Detector,
         svc: &services::Monitor,
         e: &energy::Energy,
+        graph: &impact::Graph,
     ) {
         #[link(name = "kernel32", kind = "raw-dylib")]
         extern "system" {
@@ -232,13 +233,13 @@ impl Model {
         };
         let _ = writeln!(
             text,
-            "switches={} predictions={} hits={} previous_app_hits={} model_bytes={} intervals={} applied={} restored={} fault={} cpu_baseline={} cpu_alerts={} seen={} checks={} applied_bg={} tempo={} probes={} stalls={} services={} hosts={} measured={} shared={} linked={} with_links={} commit_mib={} cpu_ms={} context_samples={} ram_forecasts={} guarded={} disk_samples={} disk_forecasts={} build_samples={} disk_checked={} disk_hits={} scans={} minimized={} supported={} learned={} energy_samples={} dc={} rates={} mean_mw={} zones={} max_deci_c={} monitor_eco={} reduced={}",
+            "switches={} predictions={} hits={} previous_app_hits={} model_bytes={} intervals={} applied={} restored={} fault={} cpu_baseline={} cpu_alerts={} seen={} checks={} applied_bg={} tempo={} probes={} stalls={} services={} hosts={} measured={} shared={} linked={} with_links={} commit_mib={} cpu_ms={} context_samples={} ram_forecasts={} guarded={} disk_samples={} disk_forecasts={} build_samples={} disk_checked={} disk_hits={} scans={} minimized={} supported={} learned={} energy_samples={} dc={} rates={} mean_mw={} zones={} max_deci_c={} monitor_eco={} reduced={} link_checks={} link_samples={} link_events={}",
             self.changes,
             self.forecasts,
             self.hits,
             self.baseline,
             size_of::<Model>(),
-            self.engine.intervals,h.applied,h.restored,h.fault as u8,self.engine.alerts.baseline().unwrap_or(101),self.engine.alerts.count,bg.0,bg.1,bg.2,tempo,stalls.checks,stalls.episodes,svc.running,svc.hosts,svc.measured,svc.shared,svc.linked,svc.protected,svc.commit,svc.cpu_ms,self.engine.context.samples,self.engine.context.forecasts,self.engine.context.guarded,self.engine.context.disk_reads,self.engine.context.disk_risks,self.engine.context.builds,self.engine.context.evaluated,self.engine.context.confirmed,scan.0,scan.1,scan.2,scan.3,e.samples,e.on_battery,e.rates,e.watts_sum/e.rates.max(1) as u64,e.zones,e.max_zone,e.eco_samples,e.reduced
+            self.engine.intervals,h.applied,h.restored,h.fault as u8,self.engine.alerts.baseline().unwrap_or(101),self.engine.alerts.count,bg.0,bg.1,bg.2,tempo,stalls.checks,stalls.episodes,svc.running,svc.hosts,svc.measured,svc.shared,svc.linked,svc.protected,svc.commit,svc.cpu_ms,self.engine.context.samples,self.engine.context.forecasts,self.engine.context.guarded,self.engine.context.disk_reads,self.engine.context.disk_risks,self.engine.context.builds,self.engine.context.evaluated,self.engine.context.confirmed,scan.0,scan.1,scan.2,scan.3,e.samples,e.on_battery,e.rates,e.watts_sum/e.rates.max(1) as u64,e.zones,e.max_zone,e.eco_samples,e.reduced,graph.checks,graph.pairs,graph.linked
         );
         write(GetStdHandle(-11i32 as u32), &text.buf[..text.len]);
     }

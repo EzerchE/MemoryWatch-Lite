@@ -114,6 +114,13 @@ pub(super) struct Survey {
     pub qualified: u32,
 }
 impl Survey {
+    pub(super) fn provider(&self, i: usize) -> impact::Process {
+        let e = self.evidence[i];
+        impact::Process {
+            id: e.id,
+            born: e.born,
+        }
+    }
     pub fn discovered(&self, i: usize) -> bool {
         self.automatic & (1 << i) != 0
     }
@@ -436,11 +443,15 @@ pub(super) unsafe fn replay(t: &mut Target, model: &mut habits::Model, id: u32, 
     let Some((born, _)) = times(h) else {
         return false;
     };
+    let mut impact = impact::Probe::default();
     for n in 0..=6 {
         if n != 0 && WaitForSingleObject(h, 30000) != 258 {
             return false;
         }
         let now = GetTickCount64();
+        if !impact.step(id, born, now, n) {
+            return false;
+        }
         let Some(i) = t.register(key, id, born, now) else {
             return false;
         };
@@ -466,6 +477,14 @@ pub(super) unsafe fn replay(t: &mut Target, model: &mut habits::Model, id: u32, 
                 return false;
             }
             if t.cpu_allowed(i, now, true) {
+                return false;
+            }
+            t.protect_provider(i, impact::Process { id, born }, now + 1800000);
+            if t.eligible(i, now, model) {
+                return false;
+            }
+            t.guarded[i].0.born += 1;
+            if !t.eligible(i, now, model) {
                 return false;
             }
             // Replay light CPU work without inducing actual CPU pressure.

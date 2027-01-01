@@ -38,6 +38,7 @@ pub struct Observer {
     pub signals: signals::Reader,
     pub services: services::Monitor,
     pub history: history::History,
+    pub graph: impact::Graph,
     pub stalls: stall::Detector,
     pub target: background::Target,
     pub hint: yielding::Hint,
@@ -72,6 +73,7 @@ impl Observer {
         self.hook = 0;
         self.hint.restore(GetTickCount64());
         self.target.clear();
+        self.graph.reset();
         self.energy.apply(false);
         self.energy = Default::default();
         self.signals.close();
@@ -103,12 +105,13 @@ impl Observer {
                     let s = performance::transition();
                     let change = self.model.event(key, now, awake / 10000, s);
                     let meaningful = !matches!(change, habits::Change::Same);
+                    self.graph.focus(w, pid, &key, now);
                     self.target.pair().focus(w);
                     self.target.transition(change, now);
                     self.target.tick(&self.model);
                     self.target.consider(w, pid, key);
                     if meaningful {
-                        self.learn(&key, now, s.total);
+                        self.learn(&key, now);
                     }
                     self.hint.update(
                         now,
@@ -122,6 +125,7 @@ impl Observer {
         self.hint.restore(GetTickCount64());
         self.target.restore();
         self.target.interrupt();
+        self.graph.interrupt();
         self.model.break_chain();
     }
 }

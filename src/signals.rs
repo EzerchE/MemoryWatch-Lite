@@ -24,6 +24,7 @@ extern "system" {
 }
 #[derive(Default)]
 pub struct Reader {
+    pub family: (u32, u32),
     next: u64,
     build_until: u64,
     bytes: u64,
@@ -85,9 +86,12 @@ impl Reader {
         let n = GetClassNameW(focus::GetForegroundWindow(), class.as_mut_ptr(), 64).max(0) as usize;
         let zoom =
             eq(&class[..n], "ZPContentViewWndClass") || eq(&class[..n], "ZPFloatVideoWndClass");
+        self.family = (0, 0);
         if now >= self.next {
             self.next = now + 12000;
-            if compiler(session) {
+            let mut front = 0;
+            focus::GetWindowThreadProcessId(focus::GetForegroundWindow(), &mut front);
+            if scan(session, front, &mut self.family) {
                 self.build_until = now + 15000;
             }
         }
@@ -101,7 +105,7 @@ impl Reader {
     }
 }
 #[inline(never)]
-unsafe fn compiler(session: u32) -> bool {
+pub(super) unsafe fn scan(session: u32, front: u32, family: &mut (u32, u32)) -> bool {
     let snap = CreateToolhelp32Snapshot(2, 0);
     if snap == -1 {
         return false;
@@ -111,11 +115,16 @@ unsafe fn compiler(session: u32) -> bool {
     let mut ok = Process32FirstW(snap, &mut e);
     let mut found = false;
     while ok != 0 {
+        if e.pid == front && front != 0 {
+            *family = (front, e.parent)
+        }
+        if found && family.0 != 0 {
+            break;
+        }
         let n = e.name.iter().position(|&x| x == 0).unwrap_or(e.name.len());
         if let Some(k) = stem(&e.name[..n]) {
             if workload::compiler(label(&k)) && host_name(e.pid, u64::MAX, session) == Some(k) {
                 found = true;
-                break;
             }
         }
         ok = Process32NextW(snap, &mut e);

@@ -28,14 +28,12 @@ const DAILY: usize = SCORES_END + 3 * (background::COUNT - 10);
 const LEN: usize = DAILY + followup::BYTES + 4;
 fn intact(b: &[u8]) -> bool {
     let n = b.len();
-    ((n == LEGACY && b[..4] == *b"MW17") || (n == LEN && b[..4] == *b"MW27"))
+    ((n == LEGACY && b[..4] == *b"MW17")
+        || (n == LEN && (b[..4] == *b"MW27" || b[..4] == *b"MW30")))
         && checksum(&b[..n - 4]).to_le_bytes() == b[n - 4..]
 }
 fn day() -> u32 {
     (utc_ms() / 86_400_000) as u32
-}
-fn floor(total: u32) -> u32 {
-    (total / 128).clamp(48, 192)
 }
 fn checksum_ok(b: &[u8], today: u32) -> bool {
     intact(b) && today.wrapping_sub(u32::from_le_bytes(b[4..8].try_into().unwrap())) < 30
@@ -106,28 +104,28 @@ unsafe fn registration(i: usize, cmd: &mut [u16; 512]) -> Option<&[u16]> {
     (label(&stem(path)?) == CLIENTS[i].1).then_some(path)
 }
 #[inline(never)]
-unsafe fn commit(pid: u32, path: &[u16], session: u32) -> u32 {
+unsafe fn identify(pid: u32, path: &[u16], session: u32) -> Option<impact::Process> {
     let mut sid = 0;
     if ProcessIdToSessionId(pid, &mut sid) == 0 || sid != session {
-        return 0;
+        return None;
     }
     let h = OpenProcess(0x1000, 0, pid);
     if h == 0 {
-        return 0;
+        return None;
     }
     let mut full = [0; 512];
     let mut n = 512;
-    let mut mem: Mem = zeroed();
-    mem.cb = size_of::<Mem>() as u32;
     let ok = QueryFullProcessImageNameW(h, 0, full.as_mut_ptr(), &mut n) != 0
-        && path == &full[..n as usize]
-        && K32GetProcessMemoryInfo(h, &mut mem, mem.cb) != 0;
+        && path == &full[..n as usize];
+    let sample = times(h);
     CloseHandle(h);
-    if ok {
-        (mem.commit as u64 / M) as u32
-    } else {
-        0
+    if !ok {
+        return None;
     }
+    Some(impact::Process {
+        id: pid,
+        born: sample?.0,
+    })
 }
 #[derive(Default)]
 pub struct History {
@@ -135,11 +133,13 @@ pub struct History {
     today: u32,
     first: u64,
     switches: u32,
-    sampled: bool,
+    pub clients: [impact::Process; 6],
+    session: u32,
     // Bits represent distinct UTC days, newest in bit zero.
     heavy: [u16; 6],
     used: [u16; 6],
-    mib: [u16; 6],
+    indirect: [u16; 6],
+    pub cost: [impact::Cost; 6],
     pub(super) dirty: bool,
     saved: u64,
     pub failed: bool,
@@ -160,13 +160,18 @@ impl History {
         }
         let gap = d.wrapping_sub(self.today);
         self.returns.advance(gap);
-        for v in self.heavy.iter_mut().chain(self.used.iter_mut()) {
+        for v in self
+            .heavy
+            .iter_mut()
+            .chain(self.used.iter_mut())
+            .chain(self.indirect.iter_mut())
+        {
             *v = v.checked_shl(gap).unwrap_or(0) & 0x3fff;
         }
         self.today = d;
         self.first = 0;
         self.switches = 0;
-        self.sampled = false;
+        self.cost.fill(Default::default());
     }
     fn observe(&mut self, name: &str, now: u64) {
         if self.first == 0 {
@@ -179,24 +184,47 @@ impl History {
         }
     }
     fn qualified(&self, now: u64) -> bool {
-        !self.sampled && self.switches >= 20 && now.saturating_sub(self.first) >= 900_000
+        self.switches >= 20 && now.saturating_sub(self.first) >= 900000
     }
-    fn measure(&mut self, i: usize, mib: u32, total: u32) {
-        if total != 0 && mib >= floor(total) {
+    pub fn used_now(&mut self, i: usize, indirect: bool) {
+        self.roll(day());
+        let bits = if indirect {
+            &mut self.indirect
+        } else {
+            &mut self.used
+        };
+        if bits[i] & 1 == 0 {
+            bits[i] |= 1;
+            self.dirty = true
+        }
+    }
+    pub fn rate(&mut self, i: usize, cost: impact::Cost, now: u64) {
+        self.cost[i] = cost;
+        if self.qualified(now) && cost.score >= 100 && self.heavy[i] & 1 == 0 {
             self.heavy[i] |= 1;
-            self.mib[i] = mib.min(65535) as u16;
+            self.dirty = true;
         }
     }
     fn best(&self) -> Option<usize> {
-        (0..CLIENTS.len())
+        let now = unsafe { GetTickCount64() };
+        (0..6)
             .filter(|&i| {
-                self.used[i] == 0 && self.heavy[i] & 1 != 0 && self.heavy[i].count_ones() >= 7
+                let c = self.cost[i];
+                self.used[i] == 0
+                    && self.indirect[i] == 0
+                    && self.heavy[i] & 1 != 0
+                    && self.heavy[i].count_ones() >= 7
+                    && c.score >= 100
+                    && now.saturating_sub(c.at) <= 45000
             })
-            .max_by_key(|&i| self.mib[i])
+            .max_by_key(|&i| (self.cost[i].score, self.heavy[i].count_ones()))
     }
     #[inline(never)]
-    unsafe fn survey(&mut self, session: u32, total: u32) {
-        self.sampled = true;
+    pub unsafe fn bind(&mut self, session: u32) {
+        self.roll(day());
+        self.session = session;
+        let out = &mut self.clients;
+        out.fill(Default::default());
         let mut cmd = [0; 512];
         let mut eligible = [false; 6];
         for i in 0..6 {
@@ -212,24 +240,42 @@ impl History {
         let mut e: Entry = zeroed();
         e.size = size_of::<Entry>() as u32;
         let mut ok = Process32FirstW(snap, &mut e);
-        let mut peak = [0; 6];
+        let mut duplicate = [false; 6];
         while ok != 0 {
             let end = e.name.iter().position(|&v| v == 0).unwrap_or(e.name.len());
             if let Some(key) = stem(&e.name[..end]) {
                 if let Some(i) = CLIENTS.iter().position(|c| c.1 == label(&key)) {
                     if eligible[i] {
                         if let Some(path) = registration(i, &mut cmd) {
-                            peak[i] = peak[i].max(commit(e.pid, path, session));
+                            if let Some(p) = identify(e.pid, path, session) {
+                                if out[i].id != 0 {
+                                    duplicate[i] = true
+                                }
+                                out[i] = p;
+                            }
                         }
                     }
                 }
             }
             ok = Process32NextW(snap, &mut e);
         }
+        let complete = GetLastError() == 18;
         CloseHandle(snap);
         for i in 0..6 {
-            self.measure(i, peak[i], total);
+            if !complete || duplicate[i] {
+                out[i] = Default::default()
+            }
         }
+    }
+    #[inline(never)]
+    unsafe fn still_running(&self, i: usize) -> bool {
+        if cfg!(setup_probe) {
+            return true;
+        }
+        let p = self.clients[i];
+        p.id != 0
+            && registration(i, &mut [0; 512]).and_then(|path| identify(p.id, path, self.session))
+                == Some(p)
     }
     pub unsafe fn status(&self, t: &mut Text) -> bool {
         if self.failed {
@@ -237,13 +283,15 @@ impl History {
             return false;
         }
         if let Some(i) = self.best().filter(|_| self.today == day()) {
-            if registration(i, &mut [0; 512]).is_some() {
+            if self.still_running(i) {
                 let _ = write!(
                     t,
-                    "Review {} at sign-in | {} days, {} MiB commit",
+                    "Review {} at sign-in | {} days, {} MiB resident, {}.{}% core",
                     CLIENTS[i].0,
                     self.heavy[i].count_ones(),
-                    self.mib[i]
+                    self.cost[i].mib,
+                    self.cost[i].cpu / 10,
+                    self.cost[i].cpu % 10
                 );
                 return true;
             }
@@ -298,13 +346,12 @@ impl focus::Observer {
         let ram = performance::transition().total / 1024;
         for i in 0..6 {
             let n = 806 + i * 6;
-            if ram != 0 && ram.to_le_bytes() == b[842..846] {
+            if b[..4] == *b"MW30" && ram != 0 && ram.to_le_bytes() == b[842..846] {
                 h.heavy[i] = u16::from_le_bytes([b[n], b[n + 1]]) & 0x3fff;
-                h.mib[i] = u16::from_le_bytes([b[n + 4], b[n + 5]]);
+                h.indirect[i] = u16::from_le_bytes([b[n + 4], b[n + 5]]) & 0x3fff;
             }
             h.used[i] = u16::from_le_bytes([b[n + 2], b[n + 3]]) & 0x3fff;
         }
-        h.sampled = h.today == today && b[846] == 1 && ram.to_le_bytes() == b[842..846];
         h.roll(today);
         h.restored = true;
         true
@@ -316,7 +363,7 @@ impl focus::Observer {
             return;
         }
         let mut b = [0; LEN];
-        b[..4].copy_from_slice(b"MW27");
+        b[..4].copy_from_slice(b"MW30");
         b[4..8].copy_from_slice(&h.today.to_le_bytes());
         self.model.export(&mut b[8..776]);
         self.target.export(0, &mut b[776..806]);
@@ -324,10 +371,9 @@ impl focus::Observer {
             let n = 806 + i * 6;
             b[n..n + 2].copy_from_slice(&h.heavy[i].to_le_bytes());
             b[n + 2..n + 4].copy_from_slice(&h.used[i].to_le_bytes());
-            b[n + 4..n + 6].copy_from_slice(&h.mib[i].to_le_bytes());
+            b[n + 4..n + 6].copy_from_slice(&h.indirect[i].to_le_bytes());
         }
         b[842..846].copy_from_slice(&(performance::transition().total / 1024).to_le_bytes());
-        b[846] = h.sampled as u8;
         b[847..SCORES_END].copy_from_slice(&self.target.scores());
         self.target.export(10, &mut b[SCORES_END..DAILY]);
         b[DAILY..LEN - 4].copy_from_slice(&h.returns.0);
@@ -337,14 +383,11 @@ impl focus::Observer {
         h.saved = now;
         h.dirty = false;
     }
-    pub unsafe fn learn(&mut self, key: &[u8; 64], now: u64, total: u32) {
+    pub unsafe fn learn(&mut self, key: &[u8; 64], now: u64) {
         let h = &mut self.history;
         h.roll(day());
         h.observe(label(key), now);
-        if h.qualified(now) {
-            h.survey(self.session, total);
-            self.save_history(now);
-        } else if h.saved == 0 || now.saturating_sub(h.saved) >= 300_000 {
+        if h.saved == 0 || now.saturating_sub(h.saved) >= 300_000 {
             self.save_history(now);
         }
     }
@@ -362,7 +405,7 @@ impl focus::Observer {
     }
 }
 pub unsafe fn review(w: H) {
-    if setup::message(w,"Review the suggested app in Windows Startup Apps. Check whether it is enabled and whether you need its background work. Private commit is a sample, not expected RAM savings. Open Settings?",true){
+    if setup::message(w,"Review the suggested app in Windows Startup Apps. Check whether it is enabled and whether you need its background work. The estimate uses sustained private resident memory and CPU samples. Indirect use can be missed. Open Settings?",true){
         if setup::ShellExecuteW(w,0,wide::<48>("ms-settings:startupapps").as_ptr(),0,0,1)<=32{setup::message(w,"Open Settings > Apps > Startup.",false);}
     }
 }
@@ -373,6 +416,9 @@ pub unsafe fn probe(o: &mut focus::Observer) -> u32 {
     a[0] = b'a';
     let mut b = a;
     b[0] = b'b';
+    if !impact::tests() {
+        return 119;
+    }
     let mut raw = [0; LEN];
     if cfg!(history_seed) {
         if read(&mut raw) != Ok(0) {
@@ -395,8 +441,16 @@ pub unsafe fn probe(o: &mut focus::Observer) -> u32 {
             if !h.qualified(1_200_000) {
                 return 102;
             }
-            h.measure(0, 100, 8192);
-            h.measure(1, 100, 32768);
+            let cost = impact::Cost {
+                mib: 200,
+                cpu: 0,
+                score: 150,
+                at: GetTickCount64(),
+            };
+            h.rate(0, cost, 1200000);
+            h.rate(1, impact::Cost { score: 5, ..cost }, 1200000);
+            h.rate(2, impact::Cost { score: 250, ..cost }, 1200000);
+            h.indirect[2] |= 1;
             if d < day() && h.best() != None {
                 return 103;
             }
@@ -421,7 +475,9 @@ pub unsafe fn probe(o: &mut focus::Observer) -> u32 {
 unsafe fn verify(o: &mut focus::Observer, a: [u8; 64], b: [u8; 64], raw: &mut [u8; LEN]) -> u32 {
     if !o.restore_history()
         || !o.history.restored
-        || o.history.best() != Some(0)
+        || o.history.best().is_some()
+        || o.history.heavy[0] != 127
+        || o.history.indirect[2] != 127
         || o.target.scores() != [0xa3; background::COUNT]
         || o.history.returns.0[1] != 1
         || o.history.returns.0[4] != 1
@@ -441,12 +497,38 @@ unsafe fn verify(o: &mut focus::Observer, a: [u8; 64], b: [u8; 64], raw: &mut [u
     if o.model.predict().is_none() {
         return 108;
     }
+    let cost = impact::Cost {
+        score: 110,
+        at: GetTickCount64(),
+        ..Default::default()
+    };
+    o.history.cost[0] = cost;
+    o.history.cost[2] = impact::Cost { score: 220, ..cost };
+    if o.history.best() != Some(0) {
+        return 120;
+    }
+    o.history.indirect[2] = 0;
+    if o.history.best() != Some(2) {
+        return 121;
+    }
+    o.history.used_now(2, true);
     o.history.observe("steam", 1);
     if o.history.best().is_some() {
         return 109;
     }
     if read(raw) != Ok(LEN) || checksum_ok(raw, day() + 30) || checksum_ok(raw, day() - 1) {
         return 110;
+    }
+    raw[..4].copy_from_slice(b"MW27");
+    let old = checksum(&raw[..LEN - 4]);
+    raw[LEN - 4..].copy_from_slice(&old.to_le_bytes());
+    if !write_record(raw)
+        || !o.restore_history()
+        || o.history.heavy[0] != 0
+        || o.history.indirect[2] != 0
+        || o.history.returns.0[1] != 1
+    {
+        return 122;
     }
     raw[..4].copy_from_slice(b"MW17");
     let legacy = checksum(&raw[..860]);
@@ -571,6 +653,9 @@ impl History {
             return None;
         }
         let i = self.best()?;
+        if !self.still_running(i) {
+            return None;
+        }
         let mut b = [0; 512];
         (fetch(i, false, &mut b)? != 0 && fetch(i, true, &mut b) == Some(0)).then_some(i)
     }
@@ -632,7 +717,7 @@ impl History {
         if undo {
             let _=write!(t,"Restore the saved {} sign-in command for this account? Check the path and arguments below. Windows startup settings still apply.",CLIENTS[i].0);
         } else {
-            let _=write!(t,"Remove {} from this account's sign-in entries? No foreground use observed on {} high-memory days. Background features may stop at next sign-in. The running app stays open. The command below is saved locally for Restore.",CLIENTS[i].0,self.heavy[i].count_ones());
+            let _=write!(t,"Remove {} from this account's sign-in entries? No direct or inferred use recorded in the review window. Sustained cost on {} days. Background features may stop at next sign-in. The running app stays open. The command below is saved locally for Restore.",CLIENTS[i].0,self.heavy[i].count_ones());
         }
         if !confirm(
             w,
@@ -672,6 +757,11 @@ pub unsafe fn test_trim() -> bool {
     let mut h = History::default();
     h.roll(day());
     h.heavy[0] = 127;
+    h.cost[0] = impact::Cost {
+        score: 110,
+        at: GetTickCount64(),
+        ..Default::default()
+    };
     let ok = put(0, false, a)
         && h.candidate() == Some(0)
         && !transfer(0, false, b)

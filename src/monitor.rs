@@ -129,6 +129,8 @@ mod followup;
 mod habits;
 #[cfg(tray)]
 mod history;
+#[cfg(tray)]
+mod impact;
 #[cfg(any(tray, selftest))]
 mod performance;
 #[cfg(all(qa, tray))]

@@ -4,7 +4,7 @@ mod discovery;
 mod dynamic;
 #[path = "endpoints.rs"]
 mod endpoints;
-const SLOTS: usize = COUNT + dynamic::EXTRA;
+pub(super) const SLOTS: usize = COUNT + dynamic::EXTRA;
 use super::*;
 use tray::wide;
 #[link(name = "user32", kind = "raw-dylib")]
@@ -302,6 +302,7 @@ impl Policy {
 }
 pub struct Target {
     survey: discovery::Survey,
+    guarded: [(impact::Process, u64); SLOTS],
     policy: Policy,
     seen: [Seen; SLOTS],
     extra: [dynamic::Candidate; dynamic::EXTRA],
@@ -315,6 +316,35 @@ pub struct Target {
     checks: u32,
 }
 impl Target {
+    pub fn provider(&self, i: usize, now: u64) -> impact::Process {
+        if !self.accepts(i) {
+            return Default::default();
+        }
+        if i >= COUNT {
+            let x = &self.extra[i - COUNT];
+            if now.saturating_sub(x.at) <= 90000 {
+                return impact::Process {
+                    id: x.id,
+                    born: x.born,
+                };
+            }
+        }
+        let s = self.seen[i];
+        if s.id != 0 && now.saturating_sub(s.at) <= 1800000 {
+            impact::Process {
+                id: s.id,
+                born: s.born,
+            }
+        } else {
+            self.survey.provider(i)
+        }
+    }
+    pub unsafe fn protect_provider(&mut self, i: usize, p: impact::Process, until: u64) {
+        self.guarded[i] = (p, until);
+        if self.lease.handle != 0 && self.slot == i {
+            self.restore()
+        }
+    }
     pub fn pair(&mut self) -> &mut benefit::Pair {
         &mut self.lease.pair
     }
@@ -612,9 +642,14 @@ impl Target {
         self.lease.pair = Default::default();
         self.policy.clear();
         self.extra = zeroed();
+        self.guarded.fill(Default::default());
         self.seen.fill(Seen::default());
     }
     fn eligible(&self, i: usize, now: u64, model: &habits::Model) -> bool {
+        let (p, until) = self.guarded[i];
+        if now < until && (p.id, p.born) == (self.seen[i].id, self.seen[i].born) {
+            return false;
+        }
         if !self.accepts(i)
             || !self.survey.allows(i, now)
             || !self.seen[i].fresh(now)
