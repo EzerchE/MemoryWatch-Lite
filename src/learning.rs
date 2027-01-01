@@ -1,7 +1,8 @@
-// Session-only feedback. Index zero is reserved for missing identities.
+// Per-application feedback. Index zero is reserved for missing identities.
 const PROFILES: usize = 35;
 #[derive(Default, Copy, Clone)]
 struct Model {
+    updated: u64,
     trials: u32,
     efficiency: u64, // per mille of pre-trim private WS still absent
     weak: u8,
@@ -9,6 +10,7 @@ struct Model {
 }
 impl Model {
     fn learn(&mut self, now: u64, before: u64, minimum: u64) {
+        self.updated = utc_ms();
         let rate = minimum.min(before).saturating_mul(1000) / before.max(1);
         self.efficiency = if self.trials == 0 {
             rate

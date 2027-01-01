@@ -111,6 +111,8 @@ const MAX_APPS: usize = 16;
 include!("analysis.rs");
 include!("hosts.rs");
 include!("learning.rs");
+include!("pool.rs");
+include!("state.rs");
 #[cfg(probe)]
 include!("probe.rs");
 const M: u64 = 1048576;
@@ -158,7 +160,7 @@ struct Slot {
 }
 struct Watch {
     totals: [Tot; MAX_APPS],
-    table: [Slot; 256],
+    table: Pool,
     groups: [[u8; 64]; MAX_APPS],
     group_count: usize,
     history: [[u64; 10]; MAX_APPS],
@@ -167,6 +169,8 @@ struct Watch {
     can_trim: bool,
     hosts: Hosts,
     learner: Learner,
+    state_status: u8,
+    restored: usize,
     session: u32,
     command: [u16; 8192],
     output: [u8; 8192],
@@ -425,12 +429,7 @@ impl Watch {
                 });
             }
             if let Some((born, cpu)) = identity {
-                if let Some(index) = self
-                    .table
-                    .iter()
-                    .position(|s| s.pid == pid)
-                    .or_else(|| self.table.iter().position(|s| s.pid == 0))
-                {
+                if let Some(index) = self.table.find(pid) {
                     let s = &mut self.table[index];
                     if s.pid != pid || s.born != born {
                         *s = Slot {
@@ -549,13 +548,24 @@ impl Watch {
         if cfg!(reclaim) && self.can_trim {
             self.select_helper(now);
         }
-        for s in &mut self.table {
+        for s in self.table.iter_mut() {
             if s.pid != 0 && s.last != now {
                 change(s, false);
                 if !s.owned || times_dead(s) {
                     *s = Slot::default()
                 }
             }
+        }
+        self.table.compact();
+        if cfg!(reclaim)
+            && self.state_status != 2
+            && (self.state_status == 3 || self.totals.iter().any(|t| t.long_checks != 0))
+        {
+            self.state_status = if self.learner.persist(&mut self.output) {
+                1
+            } else {
+                3
+            };
         }
         self.log(free, ram[1])
     }
@@ -586,7 +596,7 @@ impl Watch {
             };
             let result = writeln!(
                 log,
-                "{}-{:02}-{:02}T{:02}:{:02}:{:02},{},{},{},{},{},{},{},{},{},{},{},{},{},{},{},{},{},{},{},{},{},{},{},{},{},{},{},{},{},{}",
+                "{}-{:02}-{:02}T{:02}:{:02}:{:02},{},{},{},{},{},{},{},{},{},{},{},{},{},{},{},{},{},{},{},{},{},{},{},{},{},{},{},{},{},{},{},{}",
                 tm[0],
                 tm[1],
                 tm[3],
@@ -622,7 +632,7 @@ impl Watch {
                 t.skipped,
                 t.trials,
                 t.score/1024,
-                candidate
+                candidate,self.state_status,self.restored
             );
             if result.is_err() {
                 return false;
@@ -666,7 +676,7 @@ unsafe fn save_stream(data: &[u8], hosts: bool) -> bool {
     } else if cfg!(selftest) {
         "selfcheck.csv\0"
     } else {
-        "apps-v4.csv\0"
+        "apps-v5.csv\0"
     };
     for (k, b) in filename.encode_utf16().enumerate() {
         path[ix + 1 + k] = b
@@ -693,10 +703,12 @@ unsafe fn save_stream(data: &[u8], hosts: bool) -> bool {
             h,
             if hosts {
                 b"time,launcher,count,unreadable,privateWSKiB,commitKiB\n"
+            } else if cfg!(poolbench) {
+                b"seconds,poolKiB,privateWSKiB,commitKiB\n"
             } else if cfg!(probe) {
                 b"treatment,beforeKiB,immediateKiB,after60KiB,after120KiB,after300KiB,rewarmedKiB,minKiB,permille,nextScoreKiB\n"
             } else {
-                b"time,availableMiB,pressure,app,count,unreadable,privateWSKiB,commitKiB,delta5minMiB,helpers,helperWSKiB,lowered,loweredWSKiB,state,deltaValid,observed,suspects,maxFloorGrowthMiB,trims,dropKiB,followups,retainedKiB,reboundKiB,errors,checks5m,at5mKiB,minRetainedKiB,deferred,priorTrials,scoreKiB,candidateApp\n"
+                b"time,availableMiB,pressure,app,count,unreadable,privateWSKiB,commitKiB,delta5minMiB,helpers,helperWSKiB,lowered,loweredWSKiB,state,deltaValid,observed,suspects,maxFloorGrowthMiB,trims,dropKiB,followups,retainedKiB,reboundKiB,errors,checks5m,at5mKiB,minRetainedKiB,deferred,priorTrials,scoreKiB,candidateApp,stateStatus,restoredProfiles\n"
             },
         ))
         && write(h, data);
@@ -713,8 +725,17 @@ unsafe fn run() -> u32 {
     if ProcessIdToSessionId(GetCurrentProcessId(), &mut watch.session) == 0 {
         return 1;
     }
+    if cfg!(stateprobe) {
+        return state_probe(watch);
+    }
     if cfg!(selftest) {
-        if !ranking_tests(watch) || !learning_tests() || !host_tests() || !analysis_tests() {
+        if !state_tests(&mut watch.learner, &mut watch.output)
+            || !pool_tests(&mut watch.table)
+            || !ranking_tests(watch)
+            || !learning_tests()
+            || !host_tests()
+            || !analysis_tests()
+        {
             return 18;
         }
         if !pressure(false, 1023)
@@ -772,6 +793,14 @@ unsafe fn run() -> u32 {
         CloseHandle(quit);
         return 3;
     }
+    if cfg!(reclaim) {
+        watch.state_status = if watch.learner.restore(&mut watch.output) {
+            1
+        } else {
+            2
+        };
+        watch.restored = watch.learner.models.iter().filter(|m| m.trials > 0).count();
+    }
     let mut failures = 0;
     loop {
         if watch.tick() {
@@ -783,7 +812,7 @@ unsafe fn run() -> u32 {
             break;
         }
     }
-    for s in &mut watch.table {
+    for s in watch.table.iter_mut() {
         if s.owned {
             change(s, false)
         }

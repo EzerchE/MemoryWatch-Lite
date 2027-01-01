@@ -7,6 +7,9 @@ extern "system" {
 }
 #[cfg(probe)]
 unsafe fn probe() -> u32 {
+    if cfg!(poolbench) {
+        return pool_bench();
+    }
     let mut ram = [0u64; 8];
     ram[0] = 64;
     if GlobalMemoryStatusEx(ram.as_mut_ptr()) == 0 || ram[2] < 512 * M {
@@ -117,5 +120,72 @@ unsafe fn probe() -> u32 {
         0
     } else {
         47
+    }
+}
+
+unsafe fn pool_bench() -> u32 {
+    let mut p: Pool = zeroed();
+    if !p.ensure(CAP) {
+        return 51;
+    }
+    for (i, s) in p.iter_mut().enumerate() {
+        s.pid = i as u32 + 1;
+        s.born = i as u64 + 100;
+    }
+    let mut buf = [0; 512];
+    let mut log = Text {
+        buf: &mut buf,
+        len: 0,
+    };
+    let mut previous = 0;
+    for seconds in [0, 1, 60, 300, 301] {
+        Sleep((seconds - previous) * 1000);
+        previous = seconds;
+        if seconds == 1 {
+            for (i, s) in p.iter_mut().enumerate() {
+                if i % 8 != 7 {
+                    *s = Slot::default();
+                }
+            }
+            if cfg!(treatment) {
+                p.compact();
+            }
+        }
+        if seconds == 301 && !p.ensure(CAP) {
+            return 52;
+        }
+        let mut count = 0;
+        for s in p.iter_mut().filter(|s| s.pid != 0) {
+            count += 1;
+            if s.pid != count * 8 && seconds > 0 || s.born != s.pid as u64 + 99 {
+                return 53;
+            }
+            s.cpu += 1;
+        }
+        if seconds > 0 && count != 32 {
+            return 54;
+        }
+        let mut m: Mem = zeroed();
+        m.cb = size_of::<Mem>() as u32;
+        if K32GetProcessMemoryInfo(-1, &mut m, m.cb) == 0 {
+            return 55;
+        }
+        if writeln!(
+            log,
+            "{},{},{},{}",
+            seconds,
+            p.bytes / 1024,
+            m.private_ws / 1024,
+            m.commit / 1024
+        )
+        .is_err()
+        {
+            return 56;
+        }
+    }
+    if save(&log.buf[..log.len]) {
+        0
+    } else {
+        57
     }
 }

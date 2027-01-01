@@ -1,10 +1,15 @@
 # Read only aggregated data. Run from the extracted release directory.
 $ErrorActionPreference = 'Stop'
-$log = Join-Path $PSScriptRoot 'apps-v4.csv'
+$log = Join-Path $PSScriptRoot 'apps-v5.csv'
 if (!(Test-Path -LiteralPath $log)) { throw 'Start MemoryWatchLite.exe first.' }
 $rows = @(Import-Csv -LiteralPath $log)
 if (!$rows.Count) { throw 'Waiting for a sample. Try again in 30 seconds.' }
 $last = $rows[-1]
+switch ($last.stateStatus) {
+    '1' { "Profiles restored at startup = $($last.restoredProfiles)" }
+    '2' { Write-Warning 'History could not be read. This run uses session-only feedback and preserves the original file.' }
+    '3' { Write-Warning 'History write failed. Reclaim will retry.' }
+}
 "Sample $($last.time) | Available $($last.availableMiB) MiB | Pressure $($last.pressure)"
 $rows | Where-Object { $_.time -eq $last.time } | ForEach-Object {
     [pscustomobject]@{

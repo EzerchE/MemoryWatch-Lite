@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.5.0
+
+- Reclaim now saves completed profile summaries and restores application backoff across restarts. Added local state validation, failure reporting and reset instructions.
+- All monitor modes now allocate process history pages on demand and decommit unused pages after compaction.
+- Added process restart tests, malformed-file checks and a five-minute paired memory pool benchmark. The default mode remains read-only.
+
 ## 0.4.0
 
 - Reclaim ranks eligible helpers using six samples and five-minute feedback per browser or WebView2 launcher. A poor result lowers the score. Two weak results pause that profile for 30 minutes.

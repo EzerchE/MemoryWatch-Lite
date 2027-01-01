@@ -8,3 +8,6 @@ extra-apps.txt
 *.log
 .vscode/
 .idea/
+
+*.mwl
+*.mwl.tmp

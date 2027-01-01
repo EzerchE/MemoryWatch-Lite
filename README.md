@@ -7,7 +7,7 @@ A small Windows x64 monitor for answering a practical question. **Which apps are
 ## Start in read-only mode
 
 1. Extract the ZIP to a new, writable folder for your account. Use Windows 11 22H2 or later with current updates and the x64 Visual C++ runtime. The binaries are unsigned. Compare the ZIP's SHA-256 with the release checksum.
-2. Run **MemoryWatchLite.exe** without administrator rights. It runs without a window. Open **apps-v4.csv** in a text editor or run **View.ps1** in PowerShell for a summary. The first sample appears immediately, then every 30 seconds. If a spreadsheet locks the CSV, close it. After three consecutive sample or write failures the monitor exits.
+2. Run **MemoryWatchLite.exe** without administrator rights. It runs without a window. Open **apps-v5.csv** in a text editor or run **View.ps1** in PowerShell for a summary. The first sample appears immediately, then every 30 seconds. If a spreadsheet locks the CSV, close it. After three consecutive sample or write failures the monitor exits.
 3. Run **StopWatch.exe** to exit. Use it before switching modes or moving files. Delete the extracted folder to uninstall. No installer, service, scheduled task or automatic startup entry is created.
 
 The default executable only observes. It groups Chrome, Edge, Firefox and Edge WebView2 processes by name in the current Windows session.
@@ -51,7 +51,7 @@ The change from 5 to 4 is a hint to the Windows memory manager. Results depend o
 
 Reclaim mode includes adaptive hints. It can also ask [Windows to trim a working set](https://learn.microsoft.com/en-us/windows/win32/api/psapi/nf-psapi-emptyworkingset) for at most one qualifying helper per 30-second pass. This requires less than 1024 MiB available RAM, an eligible crash or storage helper with this program's priority hint, at least 2 MiB of private resident memory and 180 seconds of unchanged CPU and I/O counters. Eligible helpers are ranked by their recent footprint and the application's previous results. The monitor rechecks identity and activity on a separate handle. No main browser process, renderer, custom group or global standby list is targeted.
 
-A helper has a 30-minute cooldown. If at least half of the initial drop returns at follow-up, it is skipped for the rest of that monitored process history. A process restart clears that helper's history. Application feedback lasts until Reclaim exits.
+A helper has a 30-minute cooldown. If at least half of the initial drop returns at follow-up, it is skipped for the rest of that monitored process history. A process restart clears that helper's history. Application feedback is restored separately from local storage.
 
 | Event field | Interpretation |
 | --- | --- |
@@ -65,7 +65,16 @@ A helper has a 30-minute cooldown. If at least half of the initial drop returns 
 
 Check the event rows in View.ps1. The application RAM columns are sampled before that pass's trim. A missing follow-up is inconclusive. The counters are observations, not cumulative savings. Windows can retain pages in cache, page them back in, or trim them independently. Commit is unchanged. A small helper may never qualify. See [test methods and results](BENCHMARK.md).
 
-## How v0.4.0 learns
+## Local history and memory allocation in v0.5.0
+
+Reclaim writes completed five-minute results to **history-v1.mwl** beside the executable. Run it again from the same private folder after a restart. To move between compatible releases, stop the monitor and copy this one file to the new private folder. To reset learning, stop Reclaim and remove the file. Older releases kept learning only in memory and have no saved summaries to import.
+
+- The file stores the profile identifier (including the launcher name for WebView2), trial count, estimated retention, consecutive weak results and UTC update time. It is local, unencrypted and at most 2732 bytes. Keep it private along with the CSV logs. It has no PIDs, command lines, paths or raw samples.
+- Reclaim checks the version, length, checksum and fields, then restores profiles up to 30 days old. It reconstructs the remaining application backoff from elapsed wall time. Future timestamps are skipped. Per-process observations, pending checks and idle timers always start fresh. Old summaries are omitted on the next successful save.
+- Updates are flushed to a new temporary file then replaced in the same directory. View.ps1 shows how many profiles were restored. In **apps-v5.csv**, stateStatus 0 means disabled, 1 means ready, 2 means session-only after a read failure, and 3 means a write will be retried. An unreadable file is left unchanged. Move it aside after stopping Reclaim to start fresh.
+- All monitor modes now commit pages for the process table as needed. After each pass they pack live records and return unused full pages to Windows. Capacity can grow again up to 256 entries. This reduces the monitor's own footprint while demand stays lower.
+
+## How learning works
 
 Only **Reclaim.exe** uses the policy. It keeps a separate in-memory profile for Chrome, Edge and each of up to 32 WebView2 launcher names. Unresolved or excess launchers are skipped for trimming. A shared WebView2 group can have multiple profiles. The local app CSV reports the chosen launcher on decision rows and group totals on follow-up rows. Older CSVs remain untouched.
 
@@ -74,7 +83,7 @@ Only **Reclaim.exe** uses the policy. It keeps a separate in-memory profile for 
 3. Use the first result directly, then give each new result and the previous estimate equal weight. Rank by the six-sample minimum times the weight, with a 10% weight floor. The score is a comparison value. It cannot predict free system RAM.
 4. Block new trims for the same profile during observation. After two consecutive results below 25%, pause that profile for 30 minutes. Missing the early or final check, a gap over 65 seconds or losing the process prevents learning from that attempt. The profile lock on an incomplete observation expires after about 335 seconds.
 
-The model cannot separate Windows' own paging from a trim in live use. The benchmark compares against untreated processes. No model file is saved and the monitor does not read previous logs.
+The model cannot separate Windows' own paging from a trim in live use. The benchmark compares against untreated processes. The monitor never trains from CSV logs.
 
 ## Privacy and development
 

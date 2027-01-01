@@ -1,6 +1,41 @@
 # Measuring working set changes
 
-## What the benchmark tests
+## v0.5.0 process table and persistence tests
+
+Run **.\build.ps1 -WithProbe**, **.\test.ps1** and **.\pool-benchmark.ps1** from the project directory with no public monitor running. The paired pool test takes about five minutes. The older **benchmark.ps1** tests a separate helper-trimming mechanism.
+
+Both pool probes populate the same 256 records. At one second they remove seven of every eight entries. One keeps the full table committed. The other uses the production compaction code to pack 32 live records and decommit unused pages. Both validate and update the survivors at each observation. At 301 seconds they request capacity for all 256 again. The probes measure their own private working set and private commit. No external process is trimmed. This isolates the [Windows reserve and commit pattern](https://learn.microsoft.com/en-us/windows/win32/memory/reserving-and-committing-memory) and [MEM_DECOMMIT](https://learn.microsoft.com/en-us/windows/win32/api/memoryapi/nf-memoryapi-virtualfree).
+
+### Five-minute pool measurements
+
+| Seconds | Full pool KiB | Compact pool KiB | Full private WS KiB | Compact private WS KiB | Full commit KiB | Compact commit KiB |
+| ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| 0 | 64 | 64 | 460 | 460 | 688 | 680 |
+| 1 | 64 | 8 | 464 | 404 | 688 | 624 |
+| 60 | 64 | 8 | 452 | 392 | 664 | 596 |
+| 300 | 64 | 8 | 256 | 200 | 692 | 628 |
+| 301 | 64 | 64 | 264 | 268 | 692 | 684 |
+
+The five-minute private working set difference was 56 KiB. The commit gap grew from 8 to 64 KiB, also a 56 KiB adjusted decrease. The unused pages stayed decommitted until full capacity was requested again. At that point the commit gap returned to its baseline. This is one synthetic paired run using the actual pool code before state persistence was integrated. It measures the monitor's own storage. It cannot establish permanent savings for browsers or other applications.
+
+### Startup comparison
+
+The public binaries were launched in separate directories in order v0.4, v0.5, v0.5, v0.4 per mode. These are single readings about 2.2 seconds after each start. No trim or priority change was recorded.
+
+| Mode | Version | Private working set KiB | Private commit KiB |
+| --- | --- | --- | --- |
+| Read-only | 0.4 | 488, 444 | 724, 676 |
+| Read-only | 0.5 | 440, 404 | 680, 640 |
+| Reclaim | 0.4 | 504, 468 | 724, 688 |
+| Reclaim | 0.5 | 456, 416 | 680, 628 |
+
+Mean private working set fell by 44 KiB in read-only mode and 50 KiB in Reclaim. The sample is too small to predict savings on another machine.
+
+### Restart coverage
+
+Isolated processes write and replace two synthetic profiles, then read them in a new process and in Reclaim. Tests include a corrupted file, elapsed cooldown after simulated uptime reset, stale records and invalid names. These checks restart processes only. The test machine was never rebooted.
+
+## What the helper benchmark tests
 
 On an x64 Windows machine with the Rust MSVC toolchain, run the following from the project root in PowerShell.
 

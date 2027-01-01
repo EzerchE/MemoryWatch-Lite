@@ -7,7 +7,7 @@ function Invoke-Check($name, $expected) {
     if ($p.ExitCode -ne $expected) { throw "$name returned $($p.ExitCode)" }
 }
 try {
-    foreach ($n in 'SelfTest','MemoryWatchLite','Adaptive','Reclaim','StopWatch') {
+    foreach ($n in 'SelfTest','MemoryWatchLite','Adaptive','Reclaim','StopWatch','SeedStateProbe','ReadStateProbe') {
         Copy-Item -LiteralPath "$bin\$n.exe" -Destination $tmp
     }
     Copy-Item -LiteralPath "$PSScriptRoot\View.ps1" -Destination $tmp
@@ -26,7 +26,7 @@ try {
         if ($monitor.HasExited) { throw 'Close the public monitor before testing.' }
         Invoke-Check Adaptive 3
         Invoke-Check Reclaim 3
-        $rows = @(Import-Csv "$tmp\apps-v4.csv")
+        $rows = @(Import-Csv "$tmp\apps-v5.csv")
         foreach($field in 'checks5m','at5mKiB','minRetainedKiB','deferred','priorTrials','scoreKiB'){
             if ($rows.Where({$_.$field -ne '0'}).Count) {throw "Invalid initial learning field $field"}
         }
@@ -48,24 +48,47 @@ try {
     $fixture.checks5m='1'
     $fixture.at5mKiB='3584'
     $fixture.minRetainedKiB='3072'
-    $fixture | Export-Csv "$tmp\apps-v4.csv" -NoTypeInformation -Append
+    $fixture | Export-Csv "$tmp\apps-v5.csv" -NoTypeInformation -Append
     $text = & "$tmp\View.ps1" | Out-String -Width 200
     if ($text -notmatch 'example-browser' -or $text -notmatch '3072') {throw 'Decision view failed'}
+    $state=Join-Path $tmp 'history-v1.mwl'
+    if(Test-Path -LiteralPath $state){throw 'Unexpected state'}
+    Invoke-Check SeedStateProbe 0
+    Invoke-Check SeedStateProbe 0
+    Invoke-Check ReadStateProbe 0
+    $bytes=[IO.File]::ReadAllBytes($state)
+    $bytes[8]=$bytes[8] -bxor 1
+    [IO.File]::WriteAllBytes($state,$bytes)
+    Invoke-Check ReadStateProbe 62
+    $originalHash=(Get-FileHash -LiteralPath $state).Hash
+    $monitor=Start-Process "$tmp\Reclaim.exe" -WindowStyle Hidden -PassThru
+    try {
+        Start-Sleep -Seconds 1
+        if($monitor.HasExited){throw 'Corrupt file prevented safe fallback'}
+        $fallback=Import-Csv "$tmp\apps-v5.csv" | Select-Object -Last 1
+        if($fallback.stateStatus -ne '2' -or $fallback.restoredProfiles -ne '0'){throw 'Unexpected recovery state'}
+    } finally {
+        if(!$monitor.HasExited){Invoke-Check StopWatch 0}
+    }
+    if(!$monitor.WaitForExit(5000) -or (Get-FileHash -LiteralPath $state).Hash -ne $originalHash){throw 'Original file was changed'}
+    Invoke-Check SeedStateProbe 0
     foreach ($mode in 'Adaptive','Reclaim') {
         $monitor = Start-Process "$tmp\$mode.exe" -PassThru -WindowStyle Hidden
         try {
             Start-Sleep -Seconds 1
             if ($monitor.HasExited) { throw "$mode exited unexpectedly" }
-            $sample = @(Import-Csv "$tmp\apps-v4.csv" | Select-Object -Last 4)
+            $sample = @(Import-Csv "$tmp\apps-v5.csv" | Select-Object -Last 4)
+            if($mode -eq 'Reclaim' -and ($sample[-1].stateStatus -ne '1' -or $sample[-1].restoredProfiles -ne '2')){throw 'Restore failed'}
+            if($mode -eq 'Adaptive' -and $sample[-1].stateStatus -ne '0'){throw 'Unexpected state access'}
             if ($sample.Count -ne 4 -or $sample.Where({$_.trims -ne '0' -or $_.lowered -ne '0'}).Count) { throw 'Startup guard failed' }
         } finally {
             if (!$monitor.HasExited) { Invoke-Check StopWatch 0 }
         }
         if (!$monitor.WaitForExit(5000)) { throw 'Mode stop failed' }
     }
-    'PASS: host ancestry, PID reuse, CSV safety, WebView2 totals, cold start, learned ranking, profile isolation, backoff, recovery, five-minute feedback, leak trajectories, reclaim gates, rebound, startup guard, thresholds, classification, priority round trip, configuration, read-only mode, single instance, shutdown.'
+    'PASS: pool compaction, restart restore, cooldown, expiry, corruption, host ancestry, PID reuse, CSV safety, WebView2 totals, cold start, learned ranking, profile isolation, backoff, recovery, five-minute feedback, leak trajectories, reclaim gates, rebound, startup guard, thresholds, classification, priority round trip, configuration, read-only mode, single instance, shutdown.'
 } finally {
-    foreach ($name in 'View.ps1','SelfTest.exe','MemoryWatchLite.exe','Adaptive.exe','Reclaim.exe','StopWatch.exe','apps-v4.csv','webview-hosts.csv','selfcheck.csv','extra-apps.txt') {
+    foreach ($name in 'View.ps1','history-v1.mwl','SeedStateProbe.exe','ReadStateProbe.exe','SelfTest.exe','MemoryWatchLite.exe','Adaptive.exe','Reclaim.exe','StopWatch.exe','apps-v5.csv','webview-hosts.csv','selfcheck.csv','extra-apps.txt') {
         $f = Join-Path $tmp $name
         if (Test-Path -LiteralPath $f) { Remove-Item -LiteralPath $f }
     }
