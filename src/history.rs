@@ -422,3 +422,215 @@ unsafe fn verify(o: &mut focus::Observer, a: [u8; 64], b: [u8; 64], raw: &mut [u
     }
     0
 }
+
+// A user action moves a single known REG_SZ entry. Never run the command.
+// QA points both ends at distinct private test values outside the Run key.
+const BACKUP: &str = if cfg!(qa) {
+    r"Software"
+} else {
+    r"Software\MemoryWatchLite\StartupUndo"
+};
+fn location(i: usize, backup: bool) -> ([u16; 64], [u16; 64]) {
+    if cfg!(qa) {
+        return (
+            wide("Software"),
+            wide(if backup {
+                "MemoryWatchLite.Test.Undo18"
+            } else {
+                "MemoryWatchLite.Test.Run18"
+            }),
+        );
+    }
+    (wide(if backup { BACKUP } else { RUN }), wide(CLIENTS[i].0))
+}
+type Command = [u16; 512];
+#[inline(never)]
+unsafe fn fetch(i: usize, backup: bool, b: &mut Command) -> Option<usize> {
+    let (key, name) = location(i, backup);
+    let mut n = 1024;
+    match setup::RegGetValueW(
+        HKCU,
+        key.as_ptr(),
+        name.as_ptr(),
+        2,
+        0,
+        b.as_mut_ptr(),
+        &mut n,
+    ) {
+        2 => Some(0),
+        0 if n >= 4 && n <= 1024 && n % 2 == 0 => {
+            let len = n as usize / 2;
+            let cmd = &b[..len];
+            if cmd[len - 1] != 0 || cmd[..len - 1].iter().any(|&c| c < 32) {
+                return None;
+            }
+            let path = executable(cmd)?;
+            if label(&stem(path)?) != CLIENTS[i].1 {
+                return None;
+            }
+            Some(len)
+        }
+        _ => None,
+    }
+}
+unsafe fn put(i: usize, backup: bool, cmd: &[u16]) -> bool {
+    let (key, name) = location(i, backup);
+    setup::RegSetKeyValueW(
+        HKCU,
+        key.as_ptr(),
+        name.as_ptr(),
+        1,
+        cmd.as_ptr(),
+        (cmd.len() * 2) as u32,
+    ) == 0
+}
+unsafe fn erase(i: usize, backup: bool) -> bool {
+    let (key, name) = location(i, backup);
+    setup::RegDeleteKeyValueW(HKCU, key.as_ptr(), name.as_ptr()) == 0
+}
+#[inline(never)]
+unsafe fn transfer(i: usize, undo: bool, expected: &[u16]) -> bool {
+    let mut buf = [0; 512];
+    let matches = |b: &mut Command, side| {
+        fetch(i, side, b) == Some(expected.len()) && b[..expected.len()] == *expected
+    };
+    if expected.is_empty() || !matches(&mut buf, undo) {
+        return false;
+    }
+    match fetch(i, !undo, &mut buf) {
+        Some(0) => {
+            if !put(i, !undo, expected) {
+                return false;
+            }
+        }
+        Some(n) if buf[..n] == *expected => {} // interrupted move or identical re-registration
+        _ => return false,
+    }
+    matches(&mut buf, !undo) && matches(&mut buf, undo) && erase(i, undo)
+}
+impl History {
+    unsafe fn candidate(&self) -> Option<usize> {
+        if self.failed || self.today != day() {
+            return None;
+        }
+        let i = self.best()?;
+        let mut b = [0; 512];
+        (fetch(i, false, &mut b)? != 0 && fetch(i, true, &mut b) == Some(0)).then_some(i)
+    }
+    pub unsafe fn trim_menu(&self, parent: H, sub: H) {
+        let mut b = [0; 512];
+        let best = self.candidate();
+        if best.is_none() {
+            tray::AppendMenuW(sub, 1, 0, wide::<48>("No eligible startup app").as_ptr());
+        }
+        for i in 0..CLIENTS.len() {
+            let undo = fetch(i, true, &mut b).is_some_and(|n| n != 0);
+            if !undo && best != Some(i) {
+                continue;
+            }
+            let mut buf = [0; 96];
+            let mut t = Text {
+                buf: &mut buf,
+                len: 0,
+            };
+            let _ = write!(
+                t,
+                "{} {}...",
+                if undo { "Restore" } else { "Disable" },
+                CLIENTS[i].0
+            );
+            tray::AppendMenuW(
+                sub,
+                0,
+                500 + i + if undo { 10 } else { 0 },
+                wide::<96>(core::str::from_utf8(&t.buf[..t.len]).unwrap_or("Review")).as_ptr(),
+            );
+        }
+        tray::AppendMenuW(
+            parent,
+            16,
+            sub as usize,
+            wide::<48>("Trim startup").as_ptr(),
+        );
+    }
+    #[inline(never)]
+    pub unsafe fn trim(&self, w: H, item: i32) {
+        if cfg!(qa) {
+            return;
+        }
+        let undo = item >= 510;
+        let i = (item % 10) as usize;
+        if i >= CLIENTS.len() || (!undo && self.candidate() != Some(i)) {
+            return;
+        }
+        let mut cmd = [0; 512];
+        let Some(n) = fetch(i, undo, &mut cmd).filter(|&n| n > 0) else {
+            return;
+        };
+        let mut buf = [0; 320];
+        let mut t = Text {
+            buf: &mut buf,
+            len: 0,
+        };
+        if undo {
+            let _=write!(t,"Restore the saved {} sign-in command for this account? Check the path and arguments below. Windows startup settings still apply.",CLIENTS[i].0);
+        } else {
+            let _=write!(t,"Remove {} from this account's sign-in entries? No foreground use observed on {} high-memory days. Background features may stop at next sign-in. The running app stays open. The command below is saved locally for Restore.",CLIENTS[i].0,self.heavy[i].count_ones());
+        }
+        if !confirm(
+            w,
+            core::str::from_utf8(&t.buf[..t.len]).unwrap_or("Change startup?"),
+            &cmd[..n],
+        ) {
+            return;
+        }
+        if !transfer(i, undo, &cmd[..n]) {
+            setup::message(w,"Could not finish the change. Check Windows Startup Apps. A changed entry will not be overwritten.",false);
+        }
+    }
+}
+#[inline(never)]
+unsafe fn confirm(w: H, msg: &str, cmd: &[u16]) -> bool {
+    let mut body = wide::<850>(msg);
+    let n = msg.encode_utf16().count();
+    body[n..n + 2].copy_from_slice(&[10, 10]);
+    body[n + 2..n + 2 + cmd.len()].copy_from_slice(cmd);
+    setup::MessageBoxW(
+        w,
+        body.as_ptr(),
+        wide::<64>("MemoryWatch Lite - Trim startup").as_ptr(),
+        0x124,
+    ) == 6
+}
+#[cfg(all(qa, setup_probe))]
+pub unsafe fn test_trim() -> bool {
+    let mut buf = [0; 512];
+    if fetch(0, false, &mut buf) != Some(0) || fetch(0, true, &mut buf) != Some(0) {
+        return false;
+    }
+    let original = wide::<96>(r#""C:\Test Client\steam.exe" -silent"#);
+    let changed = wide::<96>(r#""C:\Test Client\steam.exe" -new"#);
+    let a = &original[..original.iter().position(|&x| x == 0).unwrap() + 1];
+    let b = &changed[..changed.iter().position(|&x| x == 0).unwrap() + 1];
+    let mut h = History::default();
+    h.roll(day());
+    h.heavy[0] = 127;
+    let ok = put(0, false, a)
+        && h.candidate() == Some(0)
+        && !transfer(0, false, b)
+        && transfer(0, false, a)
+        && h.candidate().is_none()
+        && fetch(0, false, &mut buf) == Some(0)
+        && put(0, false, b)
+        && !transfer(0, true, a)
+        && fetch(0, false, &mut buf) == Some(b.len())
+        && buf[..b.len()] == *b
+        && erase(0, false)
+        && transfer(0, true, a)
+        && fetch(0, true, &mut buf) == Some(0)
+        && fetch(0, false, &mut buf) == Some(a.len())
+        && buf[..a.len()] == *a;
+    erase(0, false);
+    erase(0, true);
+    ok
+}

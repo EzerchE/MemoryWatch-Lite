@@ -6,6 +6,23 @@ Compare matched workloads with and without each change on the same hardware, wit
 
 These are evaluation criteria. Live does not time user actions or collect system-wide disk traces.
 
+## v0.18.0 adaptive CPU priority and startup cleanup
+
+Over 120 seconds the passive desktop run observed eight switches, five valid learning intervals and 62 window probes. No stall, supported target, idle check or priority change occurred. The installed version stayed open while the release was built. The isolated observer suppresses tray registration, user history writes and changes to other apps.
+
+| Metric | Result |
+| --- | ---: |
+| Samples at ten-second intervals | 13 |
+| Private working set, mean | 386.8 KiB |
+| Sampled private working set | 108 to 892 KiB |
+| Private commit | 1256 to 1344 KiB |
+| CPU time increase | 15.625 ms |
+| Process read and write byte deltas | 0 / 0 |
+
+Sampling excludes startup and can miss peaks. The baseline was still warming up. This observation measures the monitor's overhead only. It cannot demonstrate energy savings, faster startup or improved responsiveness.
+
+The isolated Windows process test used synthetic eligibility, time and activity signals with a real idle process. It verified EcoQoS and below-normal CPU class, restoration on activity, preservation of a third-party priority override, and independent memory priority recovery. Rapid switching and prior quick-return penalties blocked CPU eligibility in the policy test. Separate registry fixtures verified removal, command preservation, rejection of conflicting entries and restoration outside the real Run key. No actual sign-in or user startup change was tested. Learning, stalls, setup, exclusions and signed update rollback passed.
+
 ## v0.17.0 persistent learning and startup review
 
 During a 120-second desktop run, an isolated monitor observed five switches, three valid intervals, 45 window probes and no stalls. No next-app prediction, startup recommendation or background priority change occurred. The installed monitor kept running. The isolated observer suppresses tray registration, other-process changes and user history writes. The release was built during observation.

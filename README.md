@@ -1,6 +1,6 @@
-# MemoryWatch Lite v0.17.0
+# MemoryWatch Lite v0.18.0
 
-A lightweight Windows assistant that remembers app switching patterns locally, protects likely returns, checks foreground stalls and suggests startup apps to review.
+A lightweight Windows assistant that learns app habits locally, adjusts CPU and memory priorities for supported idle apps, checks foreground stalls and lets you trim startup entries with undo.
 
 [Download for Windows x64](https://github.com/EzerchE/MemoryWatch-Lite/releases/latest/download/MemoryWatchLite.exe) · [Buy me a coffee](https://buymeacoffee.com/ezerche) · [Türkçe](https://github.com/EzerchE/MemoryWatch-Lite/blob/main/README.tr.md)
 
@@ -23,6 +23,10 @@ If verification fails the running copy stays in place. If the replacement fails 
 ## Startup suggestions
 
 **Status** shows the strongest candidate. Select it and confirm to open Windows Startup Apps. Check whether it is enabled and whether you need background downloads, sync or playback. MemoryWatch never disables startup entries automatically.
+
+In **Settings → Trim startup**, choose **Disable** for the suggested client. Review the displayed command and arguments, then confirm. Only that per-user Run entry is removed. Running applications, services and scheduled tasks stay untouched.
+
+**Restore** uses a separate plain-text backup of the original command and arguments under HKCU\Software\MemoryWatchLite\StartupUndo. Pausing learning preserves this backup. Review the command before restoring. If a changed entry is detected the operation stops. Windows startup preferences still apply after restoration. An app may recreate its own entry.
 
 Recognized per-user Run entries cover Steam, Spotify, Epic Games Launcher, GOG Galaxy, Battle.net and EA Desktop. After 20 foreground observations spanning at least 15 minutes in a session, one review per UTC day takes a single process snapshot if a supported registration exists. The running image path must match exactly. A suggestion needs no observed foreground use in the last 14 days and at least seven distinct days including today above the memory threshold. This threshold is 1/128 of physical RAM bounded to 48–192 MiB. The displayed figure is sampled private commit for one process. It cannot establish actual launch at sign-in or predict RAM savings.
 
@@ -50,6 +54,12 @@ No training step is needed. The local model starts with a two-minute grace perio
 
 Returning within one minute of a confirmed hint adds extra protection for that app. Repeated quick returns increase it in three steps. Returning at least three minutes after a later hint reduces it by one step. Silence earns no credit. Uncertain focus or a detected sleep gap cancels pending observations. Return protection uses foreground events and no cloud model.
 
+### EcoQoS and CPU priority
+
+With **Automatic optimization** enabled, a recent CPU sample must reach 85% and exceed the learned baseline by at least ten percentage points after eight valid intervals. The app needs at least two observed returns, a low quick-return score and no extra protection penalty. Rapid switching, active work and the predicted next app block CPU changes.
+
+The same minimized-window and 15-second CPU and I/O inactivity checks apply. System load must still average at least 75% during confirmation. Only normal-priority processes with Windows-managed throttling qualify for [EcoQoS](https://learn.microsoft.com/en-us/windows/win32/api/processthreadsapi/nf-processthreadsapi-setprocessinformation) and below-normal CPU priority for up to about ten seconds. CPU and memory hints are mutually exclusive per target. Activity, foreground return or a load sample below 60% triggers early restoration. External priority changes are respected. **Status** counts EcoQoS applications. A forced monitor exit can prevent restoration.
+
 At low headroom (5% of RAM, bounded to 128–1024 MiB), a foreground change or Windows memory signal can start an idle check. All visible windows must be minimized. Live protects the active app and predicted next app. It checks process creation time and requires unchanged CPU and I/O counters for 15 seconds. Only one instance can receive a below-normal memory hint at once, for up to ten seconds under normal scheduling, with a two-minute cooldown. Returning to the app, activity, recovery or opening the menu requests restoration. **Status** shows idle checks and applied hints.
 
 Changing the automatic switch or exclusions saves only a bit mask under HKCU\Software\MemoryWatchLite (BackgroundV1), including in portable mode. The selection applies to the current Windows user across launches. Pause learning to stop discovery and clear recent contexts.
@@ -58,10 +68,10 @@ Windows decides which pages to reclaim. Reading them back can cause delays. A fo
 
 ## Local learning and controls
 
-**Learn app switches** is on by default. Portable and installed copies share HabitsV1 under HKCU\Software\MemoryWatchLite. The 864-byte record contains numeric hashes of up to 24 executable names, transition weights, return protection scores, a RAM size bucket and daily usage and memory indicators for supported startup clients. Hashes are unencrypted and can be matched against known names. No window titles, keystrokes, URLs, executable paths or individual events are saved. No telemetry.
+**Learn app switches** is on by default. Portable and installed copies share HabitsV1 under HKCU\Software\MemoryWatchLite. The 864-byte record contains numeric hashes of up to 24 executable names, transition weights, return protection scores, a RAM size bucket and daily usage and memory indicators for supported startup clients. Hashes are unencrypted and can be matched against known names. This summary excludes window titles, keystrokes, URLs, executable paths and individual events. The optional startup undo backup is separate. No telemetry.
 
 Changes are saved at first observation, about every five minutes during switches, at daily review and on normal exit. On load, weights halve per full week since the last save. Records at least 30 days old are ignored. Predictions require the destination to be observed again this session. Turning learning off erases the summary and pauses monitoring and automatic optimization until you turn it on again. **Monitor memory hints** controls the monitor's own memory priority.
 
-The 1–2 MiB design target covers private resident memory. [Measurements](https://github.com/EzerchE/MemoryWatch-Lite/blob/v0.17.0/BENCHMARK.md) describe test conditions and limits. [Developer diagnostics](https://github.com/EzerchE/MemoryWatch-Lite/blob/v0.17.0/DIAGNOSTICS.md) remain in the source repository.
+The 1–2 MiB design target covers private resident memory. [Measurements](https://github.com/EzerchE/MemoryWatch-Lite/blob/v0.18.0/BENCHMARK.md) describe test conditions and limits. [Developer diagnostics](https://github.com/EzerchE/MemoryWatch-Lite/blob/v0.18.0/DIAGNOSTICS.md) remain in the source repository.
 
-[Noncommercial license](https://github.com/EzerchE/MemoryWatch-Lite/blob/v0.17.0/LICENSE) · [Support development](https://buymeacoffee.com/ezerche)
+[Noncommercial license](https://github.com/EzerchE/MemoryWatch-Lite/blob/v0.18.0/LICENSE) · [Support development](https://buymeacoffee.com/ezerche)

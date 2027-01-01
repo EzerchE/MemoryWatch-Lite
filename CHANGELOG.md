@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.18.0
+
+- Apply temporary EcoQoS and below-normal CPU priority to eligible idle apps under sustained load. Respect learned return patterns, existing settings and exclusions.
+- Add Settings → Trim startup with named confirmation and local undo for supported sign-in entries.
+- Test CPU rollback, external priority changes, startup removal, conflict detection and restoration using isolated fixtures.
+
 ## 0.17.0
 
 - Remember weighted app transitions and return protection in an 864-byte per-user summary. Pause learning to erase it and persist the pause.

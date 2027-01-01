@@ -172,6 +172,10 @@ impl Policy {
         }
         self.switched = now;
     }
+    fn cold(&self, i: usize) -> bool {
+        let a = &self.apps[i];
+        a.samples >= 2 && a.penalty == 0 && a.quick < 8 && self.tempo < 16
+    }
     fn ready(&self, i: usize, now: u64) -> bool {
         let a = &self.apps[i];
         a.away != 0 && now.saturating_sub(a.away) >= a.guard(self.tempo)
@@ -212,7 +216,10 @@ impl Target {
         self.enabled() && self.prefs & (1 << i) == 0
     }
     pub fn restored(&self) -> bool {
-        self.lease.until == 0
+        self.lease.until == 0 && !self.lease.cpu.held()
+    }
+    pub fn eco_count(&self) -> u32 {
+        self.lease.cpu.count
     }
     pub fn deadline(&self) -> Option<u64> {
         (self.lease.next != 0).then_some(self.lease.next)
@@ -327,6 +334,8 @@ impl Target {
             && (self.restored() || WaitForSingleObject(self.lease.handle, 0) == 0)
         {
             CloseHandle(self.lease.handle);
+            self.lease.cpu.class = false;
+            self.lease.cpu.eco = false;
             self.lease.handle = 0;
             self.lease.next = 0;
             self.lease.until = 0;
@@ -352,16 +361,21 @@ impl Target {
             return;
         }
         let now = GetTickCount64();
+        let pressure = model.engine.cpu_pressure(now);
         if self.lease.handle == 0 {
             if now < self.lease.cooldown
                 || !self.seen.iter().any(|s| s.id != 0)
-                || !Lease::tight(performance::transition())
+                || (!pressure && !Lease::tight(performance::transition()))
             {
                 return;
             }
             for offset in 0..APPS.len() {
                 let i = (self.cursor + offset) % APPS.len();
                 if !self.eligible(i, now, model) {
+                    continue;
+                }
+                let cpu = pressure && self.policy.cold(i);
+                if !cpu && !Lease::tight(performance::transition()) {
                     continue;
                 }
                 let app = self.seen[i];
@@ -377,6 +391,8 @@ impl Target {
                     CloseHandle(h);
                     continue;
                 }
+                self.lease.cpu_mode = cpu;
+                self.lease.load = performance::transition();
                 self.slot = i;
                 self.cursor = (i + 1) % APPS.len();
                 self.lease.handle = h;
@@ -390,7 +406,11 @@ impl Target {
         let app = self.seen[self.slot];
         if !self.eligible(self.slot, now, model)
             || WaitForSingleObject(self.lease.handle, 0) != 258
-            || !Lease::tight(performance::transition())
+            || (if self.lease.cpu_mode {
+                !pressure || !self.policy.cold(self.slot)
+            } else {
+                !Lease::tight(performance::transition())
+            })
             || !app.minimized()
             || times(self.lease.handle).map(|x| x.0) != Some(app.born)
         {
@@ -398,6 +418,15 @@ impl Target {
             return;
         }
         let before = self.lease.count;
+        if self.lease.cpu_mode && self.lease.next != 0 && now >= self.lease.next {
+            let sample = performance::transition();
+            let floor = if self.lease.until == 0 { 75 } else { 60 };
+            if sample.load(self.lease.load).unwrap_or(0) < floor {
+                self.restore();
+                return;
+            }
+            self.lease.load = sample;
+        }
         self.lease.step(now);
         if self.lease.count != before {
             self.policy.apps[self.slot].hinted = now;
@@ -419,7 +448,80 @@ unsafe fn activity(h: H) -> Option<[u64; 4]> {
     Some([times(h)?.1, io[0], io[1], io[2]])
 }
 
+#[link(name = "kernel32", kind = "raw-dylib")]
+extern "system" {
+    fn GetPriorityClass(h: H) -> u32;
+    fn SetPriorityClass(h: H, class: u32) -> i32;
+}
+const NORMAL: u32 = 0x20;
+const BELOW: u32 = 0x4000;
+const AUTO: [u32; 3] = [1, 0, 0];
+const ECO: [u32; 3] = [1, 1, 1];
+unsafe fn qos(h: H) -> Option<[u32; 3]> {
+    let mut v = AUTO;
+    (GetProcessInformation(h, 4, v.as_mut_ptr(), 12) != 0).then_some(v)
+}
+#[derive(Default)]
+struct CpuLease {
+    class: bool,
+    eco: bool,
+    count: u32,
+}
+impl CpuLease {
+    fn held(&self) -> bool {
+        self.class || self.eco
+    }
+    unsafe fn intact(&self, h: H) -> bool {
+        self.class && self.eco && GetPriorityClass(h) == BELOW && qos(h) == Some(ECO)
+    }
+    unsafe fn apply(&mut self, h: H) -> bool {
+        if self.held() || GetPriorityClass(h) != NORMAL || qos(h) != Some(AUTO) {
+            return false;
+        }
+        if SetProcessInformation(h, 4, ECO.as_ptr(), 12) == 0 {
+            return false;
+        }
+        self.eco = true;
+        if qos(h) == Some(ECO) && GetPriorityClass(h) == NORMAL && SetPriorityClass(h, BELOW) != 0 {
+            self.class = true;
+            if self.intact(h) {
+                self.count = self.count.saturating_add(1);
+                return true;
+            }
+        }
+        self.undo(h);
+        false
+    }
+    unsafe fn undo(&mut self, h: H) {
+        // Only undo the exact settings we still own. Preserve external overrides.
+        if self.class {
+            match GetPriorityClass(h) {
+                0 => {}
+                BELOW => {
+                    if SetPriorityClass(h, NORMAL) != 0 && GetPriorityClass(h) == NORMAL {
+                        self.class = false;
+                    }
+                }
+                _ => self.class = false,
+            }
+        }
+        if self.eco {
+            match qos(h) {
+                None => {}
+                Some(ECO) => {
+                    if SetProcessInformation(h, 4, AUTO.as_ptr(), 12) != 0 && qos(h) == Some(AUTO) {
+                        self.eco = false;
+                    }
+                }
+                _ => self.eco = false,
+            }
+        }
+    }
+}
 struct Lease {
+    cpu: CpuLease,
+    cpu_mode: bool,
+    load: performance::Snapshot,
     handle: H,
     next: u64,
     until: u64,
@@ -431,6 +533,16 @@ struct Lease {
 impl Lease {
     pub unsafe fn restore(&mut self) {
         self.next = 0;
+        if self.cpu_mode {
+            self.cpu.undo(self.handle);
+            if self.cpu.held() {
+                self.failed = true;
+                self.next = GetTickCount64() + 2000;
+            } else {
+                self.until = 0;
+            }
+            return;
+        }
         if self.until == 0 {
             return;
         }
@@ -462,7 +574,14 @@ impl Lease {
             return;
         };
         if self.until != 0 {
-            if now >= self.until || current != self.baseline || priority(h) != Some(4) {
+            if now >= self.until
+                || current != self.baseline
+                || (if self.cpu_mode {
+                    !self.cpu.intact(h)
+                } else {
+                    priority(h) != Some(4)
+                })
+            {
                 self.restore();
             } else {
                 self.next = (now + 2000).min(self.until);
@@ -492,6 +611,16 @@ impl Lease {
         }
         self.cooldown = now + 120000;
         if cfg!(qa) && !cfg!(bg_probe) {
+            return;
+        }
+        if self.cpu_mode {
+            if !self.cpu.apply(h) {
+                self.restore();
+                return;
+            }
+            self.until = now + 10000;
+            self.count += 1;
+            self.next = now + 2000;
             return;
         }
         if SetProcessInformation(h, 0, &4, 4) == 0 {
@@ -630,6 +759,20 @@ pub unsafe fn probe(t: &mut Target, model: &mut habits::Model) -> u32 {
     {
         return 71;
     }
+    let policy = &mut t.policy;
+    policy.apps[0].samples = 2;
+    if !policy.cold(0) {
+        return 120;
+    }
+    policy.apps[0].penalty = 1;
+    if policy.cold(0) {
+        return 121;
+    }
+    policy.apps[0].penalty = 0;
+    policy.tempo = 16;
+    if policy.cold(0) {
+        return 122;
+    }
     let t = &mut t.lease;
     t.handle = h;
     let mut s = performance::Snapshot::default();
@@ -649,6 +792,34 @@ pub unsafe fn probe(t: &mut Target, model: &mut habits::Model) -> u32 {
     if t.next != 0 || priority(h) != Some(5) || t.count != 0 {
         return 72;
     }
+    if GetPriorityClass(h) != NORMAL {
+        return 123;
+    }
+    if qos(h) != Some(AUTO) {
+        return 124;
+    }
+    t.cpu_mode = true;
+    t.step(20000);
+    t.step(35000);
+    if !t.cpu.intact(h) || t.cpu.count != 1 || priority(h) != Some(5) {
+        t.restore();
+        return 125;
+    }
+    t.baseline[1] = t.baseline[1].wrapping_add(1);
+    t.step(36000);
+    if t.cpu.held() || GetPriorityClass(h) != NORMAL || qos(h) != Some(AUTO) {
+        return 126;
+    }
+    if !t.cpu.apply(h) || SetPriorityClass(h, 0x40) == 0 {
+        return 127;
+    }
+    t.restore();
+    if GetPriorityClass(h) != 0x40 || qos(h) != Some(AUTO) || SetPriorityClass(h, NORMAL) == 0 {
+        return 128;
+    }
+    t.cpu_mode = false;
+    t.count = 0;
+    t.cooldown = 0;
     let event = CreateEventW(0, 1, 0, core::ptr::null());
     t.step(GetTickCount64());
     WaitForSingleObject(event, 15100);

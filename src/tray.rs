@@ -293,14 +293,15 @@ impl Tray {
             let (_, checks, applied) = observer.target.counts();
             let _ = write!(
                 t,
-                "{}  |  {} idle checks, {} hints",
+                "{}  |  {} checks, {} hints ({} EcoQoS)",
                 if observer.target.tempo() >= 16 {
                     "Rapid switching"
                 } else {
                     "Adaptive"
                 },
                 checks,
-                applied
+                applied,
+                observer.target.eco_count()
             );
             info(&t);
         } else {
@@ -340,6 +341,10 @@ impl Tray {
         let sub = CreatePopupMenu();
         if sub != 0 {
             observer.target.menu(settings, sub, observer.active());
+        }
+        let trim = CreatePopupMenu();
+        if trim != 0 {
+            observer.history.trim_menu(settings, trim);
         }
         root
     }
@@ -384,8 +389,9 @@ impl Tray {
             10=>self.mute_cpu=!self.mute_cpu,
             15=>setup::license(w),
             16=>history::review(w),
+            500..=505|510..=515=>observer.history.trim(w,item),
             7|400..=409=>observer.target.change(w,item),
-            8=>{if setup::message(w,"Adaptive Windows performance assistant. Remembers local app patterns, checks stalls and suggests startup reviews in Status. Pause learning to erase saved habits. Checks GitHub only on request. Noncommercial use.\n\nSupport development at buymeacoffee.com/ezerche?",true){setup::support(w);}},
+            8=>{if setup::message(w,"Adaptive Windows performance assistant. Learns app habits, checks stalls and adjusts CPU and memory priorities. Settings > Trim startup lets you review and undo sign-in changes. Pause learning to erase saved habits. Checks GitHub only on request. Noncommercial use.\n\nSupport development at buymeacoffee.com/ezerche?",true){setup::support(w);}},
             _=>{}
         }
         let exit = item == 1 || self.handoff;
@@ -526,7 +532,8 @@ pub unsafe fn test_menu() -> bool {
         && GetMenuItemID(settings, 0) == 5
         && GetMenuItemID(settings, 1) == 14
         && GetMenuItemID(settings, 6) == 7
-        && GetMenuItemCount(GetSubMenu(settings, 7)) == 10;
+        && GetMenuItemCount(GetSubMenu(settings, 7)) == 10
+        && GetSubMenu(settings, 8) != 0;
     DestroyMenu(root);
     ok
 }

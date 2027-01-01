@@ -42,7 +42,7 @@ extern "system" {
 }
 #[link(name = "user32", kind = "raw-dylib")]
 extern "system" {
-    fn MessageBoxW(w: H, body: *const u16, title: *const u16, flags: u32) -> i32;
+    pub fn MessageBoxW(w: H, body: *const u16, title: *const u16, flags: u32) -> i32;
 }
 #[link(name = "shell32", kind = "raw-dylib")]
 extern "system" {
@@ -382,7 +382,8 @@ pub unsafe fn check() -> bool {
     if prefs(None) != Some(0) {
         return false;
     }
-    let ok = background::Target::test_settings()
+    let ok = history::test_trim()
+        && background::Target::test_settings()
         && prefs(Some(0x80000021)) == Some(0x80000021)
         && prefs(None) == Some(0x80000021);
     let deleted = RegDeleteKeyValueW(

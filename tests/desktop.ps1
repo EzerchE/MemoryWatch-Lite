@@ -8,7 +8,7 @@ try {
     $env:MWL_TEST_ROOT=$root
     $setup=Start-Process "$qa\SetupProbe.exe" -WindowStyle Hidden -Wait -PassThru
     if($setup.ExitCode -or (Get-FileHash $copy).Hash -ne (Get-FileHash "$qa\SetupProbe.exe").Hash){throw "Setup probe failed $($setup.ExitCode)"}
-    'PASS setup, menu, exclusions, optimization switch and preference reload'
+    'PASS startup removal, conflict protection, undo, setup, menu, exclusions, optimization switch and preference reload'
     foreach($probe in 'HistorySeedProbe','HistoryReadProbe'){
         $result=Start-Process "$qa\$probe.exe" -WindowStyle Hidden -Wait -PassThru
         if($result.ExitCode){throw "$probe failed $($result.ExitCode)"}
@@ -22,7 +22,7 @@ try {
     Start-Sleep -Seconds 1
     $check=Start-Process "$qa\BackgroundProbe.exe" -WindowStyle Hidden -Wait -PassThru
     if($check.ExitCode){throw "Background probe failed $($check.ExitCode)"}
-    "PASS eligibility, predicted app protection, activity rejection, idle confirmation, priority and restoration in $($check.ExitTime-$check.StartTime)"
+    "PASS EcoQoS, CPU class, rollback, external override, eligibility, predicted app protection, activity rejection, idle confirmation, priority and restoration in $($check.ExitTime-$check.StartTime)"
     if(!$idle.WaitForExit(12000) -or $idle.ExitCode){throw 'Fixture did not exit cleanly'}
 } finally {
     $env:MWL_TEST_ROOT=$null

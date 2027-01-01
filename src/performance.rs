@@ -140,6 +140,14 @@ impl Engine {
         self.at = now;
         self.prev = s;
     }
+    #[cfg(tray)]
+    pub fn cpu_pressure(&self, now: u64) -> bool {
+        self.busy(now)
+            && self
+                .alerts
+                .baseline()
+                .is_some_and(|avg| self.cpu >= avg + 10)
+    }
     fn busy(&self, now: u64) -> bool {
         self.cpu_at != 0 && now.saturating_sub(self.cpu_at) <= 30000 && self.cpu >= 85
     }
