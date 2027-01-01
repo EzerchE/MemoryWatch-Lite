@@ -339,7 +339,7 @@ impl Tray {
             19=>update::admin_report(w,observer.services.measured,observer.services.hosts),
             500..=505|510..=515=>observer.history.trim(w,item),
             7|400..=418|430..=437=>{observer.target.change(w,item);if !observer.target.enabled(){observer.energy.apply(false);}},
-            8=>{if setup::message(w,"Adaptive Windows assistant. Learns plugged-in and battery usage separately. Left-click for live status and actions. Protects VPN and remote workloads. Checks indirect use and sustained cost before suggesting startup changes. Adapts CPU and memory priority under pressure. Adapts to battery and heat. Native Rust updates at sign-in. Optional sustained service load analysis. See Settings to opt out. Noncommercial use.\n\nSupport development at buymeacoffee.com/ezerche?",true){setup::support(w);}},
+            8=>{if setup::message(w,"Adaptive Windows assistant. Remembers separate plugged-in and battery usage profiles locally. Left-click for live status and actions. Protects VPN and remote workloads. Checks indirect use and sustained cost before suggesting startup changes. Adapts CPU and memory priority under pressure. Adapts to battery and heat. Native Rust updates at sign-in. Optional sustained service load analysis. See Settings to opt out. Noncommercial use.\n\nSupport development at buymeacoffee.com/ezerche?",true){setup::support(w);}},
             _=>{}
         }
         let exit = item == 1 || self.handoff;
@@ -394,6 +394,7 @@ impl Tray {
                 observer
                     .energy
                     .refresh(now, observer.stalls.idle, observer.target.enabled());
+                observer.save_energy(now);
                 if observer.energy.mode == 2 {
                     observer.target.workload_until = now + 5000;
                     observer.target.restore();
@@ -434,6 +435,8 @@ impl Tray {
                         &mut observer.history,
                     );
                 }
+                #[cfg(qa)]
+                panel::trial(self.data.window, observer, pressure, now);
                 panel::refresh(observer, pressure);
                 observer.services.batch();
                 continue;
@@ -524,6 +527,10 @@ impl Tray {
                 }
             }
         }
+    }
+    #[cfg(qa)]
+    pub unsafe fn panel_ok(&self) -> bool {
+        panel::trial_ok()
     }
     pub unsafe fn close(&mut self) {
         if self.added {

@@ -1,6 +1,6 @@
-# MemoryWatch Lite v0.33.0
+# MemoryWatch Lite v0.34.0
 
-A lightweight Rust assistant for Windows that learns plugged-in and battery usage separately. Its status window ranks issues and explains which actions are in effect.
+A lightweight Rust assistant for Windows that learns separate plugged-in and battery profiles and remembers them across restarts. Its status window ranks issues and explains which actions are in effect.
 
 [Download for Windows x64](https://github.com/EzerchE/MemoryWatch-Lite/releases/latest/download/MemoryWatchLite.exe) · [Buy me a coffee](https://buymeacoffee.com/ezerche) · [Türkçe](https://github.com/EzerchE/MemoryWatch-Lite/blob/main/README.tr.md)
 
@@ -12,7 +12,9 @@ Checks appear in severity order with text labels. Red indicates critical conditi
 
 ## Plugged-in and battery profiles
 
-Two in-memory profiles track CPU load and app switching pace separately. After four valid active intervals per source, bounded averages adapt to changing habits. Power transitions and long gaps skip the comparison. Unusually rapid switches or high load request early restoration and defer new background priority hints. During quiet periods idle checks may stretch to 8 seconds on AC or 15 on battery. Pending stall confirmations keep their deadlines. These profiles reset on restart or when learning stops.
+Two local profiles track CPU load and app switching pace separately. After four valid active intervals per source, bounded averages adapt to changing habits. Power transitions and long gaps skip the comparison. Unusually rapid switches or high load request early restoration and defer new background priority hints. During quiet periods idle checks may stretch to 8 seconds on AC or 15 on battery. Pending stall confirmations keep their deadlines. The profiles survive normal exit and restart. The status header indicates when a usable profile has been restored. **Details** reports both restored flags and sample counts. If local history is unavailable, the window reports session-only learning.
+
+The existing local record gains eight bytes per power source for average CPU use, average switches per 15 seconds, sample weight (up to 12), last training day and a reserved byte. The first and fourth samples trigger checkpoints. Further updates share the normal save cycle of roughly five minutes and normal exit. Abrupt shutdown can lose changes since the last save. An unused source expires independently after 30 UTC days. A different RAM size bucket, invalid fields or a future date prevent reuse. Current temperatures, drain readings, boosts and temporary protection decisions are never replayed. Turning off **Learn app switches** clears both profiles with the rest of the history.
 
 ## VPN and remote access
 
@@ -56,7 +58,7 @@ Exit any older monitor. Download **MemoryWatchLite.exe** to a writable local fol
 
 With **Start at Windows sign-in** enabled, the installed copy defaults to **Auto-update at sign-in**. On first run v0.20 upgrades its recognized older startup entry. From the next sign-in it checks GitHub once about 90 seconds after launch. A newer verified release installs without another prompt. Only MemoryWatch restarts. Turn this off under **Settings → Auto-update at sign-in**. Disabling and re-enabling Windows startup enables automatic updates again.
 
-Portable and manual launches skip automatic checks. Use **Check and update** for a manual check. Upgrade from v0.12 or earlier manually once. The previous release uses its own updater to reach v0.33.0. Subsequent updates use the same EXE as a short-lived Rust worker with Windows WinHTTP and CNG. It verifies the pinned signature, SHA-256 digest and EXE version. An up-to-date check downloads just the manifest. Automatic checks are silent and retry next sign-in if offline. The app launches no PowerShell for updates.
+Portable and manual launches skip automatic checks. Use **Check and update** for a manual check. Upgrade from v0.12 or earlier manually once. The previous release uses its own updater to reach v0.34.0. Subsequent updates use the same EXE as a short-lived Rust worker with Windows WinHTTP and CNG. It verifies the pinned signature, SHA-256 digest and EXE version. An up-to-date check downloads just the manifest. Automatic checks are silent and retry next sign-in if offline. The app launches no PowerShell for updates.
 
 If verification fails the running copy stays in place. If the replacement fails to launch or exits during startup, the helper attempts to restore the previous copy. If startup remains uncertain, it leaves the backup beside the EXE. Exit Live before recovering a backup manually. No update service, scheduled task or periodic network check is installed.
 
@@ -170,10 +172,10 @@ Windows decides which pages to reclaim. Reading them back can cause delays. A fo
 
 ## Local learning and controls
 
-**Learn app switches** is on by default. Portable and installed copies share HabitsV1 under HKCU\Software\MemoryWatchLite. The 1,005-byte record contains numeric hashes of up to 24 executable names, transition weights, return protection scores, a RAM size bucket and daily direct use, indirect use and sustained cost flags for supported startup clients. Hashes are unencrypted and can be matched against known names. This summary excludes window titles, keystrokes, URLs, executable paths and individual events. The optional startup undo backup is separate. No telemetry.
+**Learn app switches** is on by default. Portable and installed copies share HabitsV1 under HKCU\Software\MemoryWatchLite. The 1,021-byte record contains numeric hashes of up to 24 executable names, transition weights, return protection scores, a RAM size bucket and daily direct use, indirect use and sustained cost flags for supported startup clients. Hashes are unencrypted and can be matched against known names. This summary excludes window titles, keystrokes, URLs, executable paths and individual events. The optional startup undo backup is separate. No telemetry.
 
-Changes are saved at first observation, about every five minutes during switches and on normal exit. On load, weights halve per full week since the last save. Records at least 30 days old are ignored. Predictions require the destination to be observed again this session. Turning learning off erases the summary and pauses monitoring and automatic optimization until you turn it on again. **Monitor memory hints** controls the monitor's own memory priority. Upgrading resets old single-sample cost days while preserving direct usage and compatible habit data. Relationship pairs and process IDs stay in memory.
+Changes are saved at first observation, about every five minutes during switching or energy learning and on normal exit. On load, weights halve per full week since the last save. Records at least 30 days old are ignored. Predictions require the destination to be observed again this session. Turning learning off erases the summary and pauses monitoring and automatic optimization until you turn it on again. **Monitor memory hints** controls the monitor's own memory priority. Upgrading preserves compatible v0.33.0 history. Power profile storage starts with v0.34.0. Relationship pairs and process IDs stay in memory.
 
-The 1–2 MiB design target covers private resident memory. [Measurements](https://github.com/EzerchE/MemoryWatch-Lite/blob/v0.33.0/BENCHMARK.md) describe test conditions and limits. [Developer diagnostics](https://github.com/EzerchE/MemoryWatch-Lite/blob/v0.33.0/DIAGNOSTICS.md) remain in the source repository.
+The 1–2 MiB design target covers private resident memory. [Measurements](https://github.com/EzerchE/MemoryWatch-Lite/blob/v0.34.0/BENCHMARK.md) describe test conditions and limits. [Developer diagnostics](https://github.com/EzerchE/MemoryWatch-Lite/blob/v0.34.0/DIAGNOSTICS.md) remain in the source repository.
 
-[Noncommercial license](https://github.com/EzerchE/MemoryWatch-Lite/blob/v0.33.0/LICENSE) · [Support development](https://buymeacoffee.com/ezerche)
+[Noncommercial license](https://github.com/EzerchE/MemoryWatch-Lite/blob/v0.34.0/LICENSE) · [Support development](https://buymeacoffee.com/ezerche)

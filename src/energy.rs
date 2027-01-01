@@ -1,4 +1,4 @@
-//! Session-only energy model. All temperature values refer to Windows thermal zones.
+//! Persist only bounded usage averages, never live power readings or actions. All temperature values refer to Windows thermal zones.
 #[cfg(tray)]
 use super::*;
 #[cfg(tray)]
@@ -138,6 +138,9 @@ impl Trend {
 #[cfg_attr(selftest, allow(dead_code))]
 pub struct Energy {
     profiles: [Profile; 2],
+    changed: bool,
+    checkpoint: bool,
+    pub loaded: [bool; 2],
     prev: super::performance::Snapshot,
     switches: u32,
     pub mode: u8,
@@ -175,10 +178,109 @@ impl Average {
 }
 #[derive(Default)]
 struct Profile {
+    #[cfg_attr(selftest, allow(dead_code))]
+    day: u32,
     active: Average,
     pace: Average,
 }
 impl Energy {
+    #[cfg(tray)]
+    pub fn checkpoint(&mut self, today: u32) -> Option<bool> {
+        if !core::mem::take(&mut self.changed) {
+            return None;
+        }
+        self.profiles[self.reading.dc as usize].day = today;
+        Some(core::mem::take(&mut self.checkpoint))
+    }
+    #[cfg(tray)]
+    pub fn encode(&self, out: &mut [u8]) {
+        for (p, b) in self.profiles.iter().zip(out.chunks_exact_mut(8)) {
+            b[..4].copy_from_slice(&p.day.to_le_bytes());
+            b[4..].copy_from_slice(&[p.active.mean as u8, p.pace.mean as u8, p.active.n, 0]);
+        }
+    }
+    #[cfg(tray)]
+    pub fn decode(&mut self, data: &[u8], today: u32) {
+        for (i, b) in data.chunks_exact(8).take(2).enumerate() {
+            let day = u32::from_le_bytes(b[..4].try_into().unwrap());
+            let n = b[6];
+            if day == 0
+                || today.wrapping_sub(day) >= 30
+                || !(1..=12).contains(&n)
+                || b[4] > 100
+                || b[5] > 60
+                || b[7] != 0
+            {
+                continue;
+            }
+            self.profiles[i] = Profile {
+                day,
+                active: Average {
+                    mean: b[4] as u32,
+                    n,
+                },
+                pace: Average {
+                    mean: b[5] as u32,
+                    n,
+                },
+            };
+            self.loaded[i] = true;
+        }
+    }
+    #[cfg(history_probe)]
+    pub fn fixture(&mut self, today: u32) {
+        let mut now = 0;
+        for dc in [false, true] {
+            let r = Reading {
+                ac: !dc,
+                dc,
+                ..Default::default()
+            };
+            for _ in 0..6 {
+                now += 15000;
+                if !dc {
+                    self.switched();
+                    self.switched()
+                }
+                self.train(r, now, false, Some(if dc { 12 } else { 42 }));
+                self.record(r, now, false);
+                self.checkpoint(today);
+            }
+        }
+    }
+    #[cfg(history_probe)]
+    pub fn verified(&self, today: u32) -> bool {
+        let [a, b] = &self.profiles;
+        if self.loaded != [true, true]
+            || (a.active.mean, a.pace.mean, a.active.n) != (42, 2, 5)
+            || (b.active.mean, b.pace.mean, b.active.n) != (12, 0, 5)
+            || self.mode != 0
+            || self.owned
+            || self.last != 0
+        {
+            return false;
+        }
+        let mut data = [0; 16];
+        self.encode(&mut data);
+        for (i, val) in [(4, 101), (5, 61), (6, 0), (6, 13), (7, 1)] {
+            let mut bad = data;
+            bad[i] = val;
+            let mut e = Self::default();
+            e.decode(&bad, today);
+            if e.loaded != [false, true] {
+                return false;
+            }
+        }
+        for date in [today - 30, today + 1] {
+            data[..4].copy_from_slice(&date.to_le_bytes());
+            let mut e = Self::default();
+            e.decode(&data, today);
+            if e.loaded != [false, true] {
+                return false;
+            }
+        }
+        true
+    }
     fn record(&mut self, r: Reading, now: u64, idle: bool) {
         let gap = now.saturating_sub(self.last) > 60000;
         if gap || self.reading.dc != r.dc {
@@ -262,7 +364,9 @@ impl Energy {
         }
         if !idle {
             p.active.push(load);
-            p.pace.push(pace)
+            p.pace.push(pace);
+            self.changed = true;
+            self.checkpoint |= matches!(p.active.n, 1 | 4);
         }
     }
     #[cfg(tray)]

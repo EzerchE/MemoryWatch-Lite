@@ -215,7 +215,21 @@ unsafe fn run_live(quit: H, observer: &mut focus::Observer) -> u32 {
                 &observer.graph,
             );
         }
-        let failed = cfg!(qa) && !observer.active();
+        #[allow(unused_mut)]
+        let mut failed = cfg!(qa) && !observer.active();
+        #[cfg(qa)]
+        {
+            let mut flag = [0; 2];
+            if setup::GetEnvironmentVariableW(
+                tray::wide::<24>("MWL_PANEL_TRIAL").as_ptr(),
+                flag.as_mut_ptr(),
+                2,
+            ) == 1
+                && flag[0] == 49
+            {
+                failed |= !tray.panel_ok();
+            }
+        }
         if observer.active() {
             observer.save_history(GetTickCount64());
         }

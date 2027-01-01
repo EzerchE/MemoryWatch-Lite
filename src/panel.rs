@@ -49,7 +49,7 @@ const HEIGHT: i32 = 474;
 static mut WINDOW: H = 0;
 static mut TR: Option<bool> = None;
 static mut VIEW: Option<View> = None;
-#[derive(Clone, Copy)]
+#[derive(Clone, Copy, PartialEq, Eq)]
 struct Row {
     level: usize,
     label: &'static str,
@@ -75,7 +75,10 @@ impl Row {
         }
     }
 }
+#[derive(PartialEq, Eq)]
 struct View {
+    restored: bool,
+    failed: bool,
     tr: bool,
     active: bool,
     learned: u8,
@@ -375,6 +378,8 @@ unsafe fn snapshot(o: &focus::Observer, pressure: bool) -> View {
         active,
         rows,
         summary,
+        restored: known && e.loaded[dc as usize],
+        failed: o.history.failed,
         learned: if dc { dc_n } else { ac_n },
         dc,
     }
@@ -447,6 +452,17 @@ unsafe fn paint(dc: H, v: &View) {
                 "Resume learning in Settings",
                 "Öğrenmeyi Ayarlar'dan başlatabilirsiniz",
             )
+        } else if v.failed {
+            l(
+                "History unavailable · learning for this session",
+                "Geçmiş kullanılamıyor · yalnızca bu oturumda öğreniyorum",
+            )
+        } else if v.restored && v.learned >= 4 {
+            if v.dc {
+                l("Battery profile restored", "Pil profili geri yüklendi")
+            } else {
+                l("Plugged-in profile restored", "Priz profili geri yüklendi")
+            }
         } else if v.learned < 4 {
             if v.dc {
                 l("Learning your battery usage", "Pil kullanımını öğreniyorum")
@@ -548,6 +564,10 @@ unsafe extern "system" fn proc(w: H, m: u32, a: usize, b: isize) -> isize {
             };
             if dc != 0 {
                 if let Some(v) = (*core::ptr::addr_of!(VIEW)).as_ref() {
+                    #[cfg(qa)]
+                    {
+                        PAINTS += 1;
+                    }
                     paint(dc, v)
                 }
             }
@@ -584,8 +604,11 @@ pub unsafe fn close() {
 }
 pub unsafe fn refresh(o: &focus::Observer, pressure: bool) {
     if WINDOW != 0 && IsIconic(WINDOW) == 0 {
-        VIEW = Some(snapshot(o, pressure));
-        InvalidateRect(WINDOW, 0, 0);
+        let next = snapshot(o, pressure);
+        if (*core::ptr::addr_of!(VIEW)).as_ref() != Some(&next) {
+            VIEW = Some(next);
+            InvalidateRect(WINDOW, 0, 0);
+        }
     }
 }
 unsafe fn create(owner: H) -> H {
@@ -684,6 +707,11 @@ pub unsafe fn details(o: &focus::Observer) {
         ac,
         dc,
         o.energy.idle_ms() / 1000
+    );
+    let _ = writeln!(
+        t,
+        "Restored profiles | AC {} | Battery {}",
+        o.energy.loaded[0], o.energy.loaded[1]
     );
     report(WINDOW, core::str::from_utf8(&t.buf[..t.len]).unwrap_or(""));
 }
@@ -796,4 +824,62 @@ unsafe fn render(w: H, export: bool) -> bool {
     DeleteObject(bm);
     DeleteDC(dc);
     ok
+}
+
+#[cfg(qa)]
+static mut PAINTS: u32 = 0;
+#[cfg(qa)]
+static mut START: u64 = 0;
+#[cfg(qa)]
+static mut STAGE: u32 = 0;
+#[cfg(qa)]
+static mut SEEN: u32 = 0;
+#[cfg(qa)]
+pub unsafe fn trial(owner: H, o: &focus::Observer, pressure: bool, now: u64) {
+    #[link(name = "user32", kind = "raw-dylib")]
+    extern "system" {
+        fn IsWindowVisible(w: H) -> i32;
+    }
+    if STAGE == 0 {
+        let mut flag = [0; 2];
+        STAGE = if setup::GetEnvironmentVariableW(
+            wide::<24>("MWL_PANEL_TRIAL").as_ptr(),
+            flag.as_mut_ptr(),
+            2,
+        ) == 1
+            && flag[0] == 49
+        {
+            1
+        } else {
+            4
+        };
+        START = now;
+    }
+    let elapsed = now.saturating_sub(START);
+    if STAGE == 1 && elapsed >= 23000 {
+        WINDOW = create(owner);
+        if WINDOW == 0 {
+            STAGE = 4;
+            return;
+        }
+        VIEW = Some(snapshot(o, pressure));
+        ShowWindow(WINDOW, 8);
+        ShowWindow(WINDOW, 8);
+        STAGE = 2;
+    }
+    if STAGE == 2 {
+        if WINDOW == 0 || IsWindowVisible(WINDOW) == 0 || IsIconic(WINDOW) != 0 {
+            STAGE = 4;
+            return;
+        }
+        SEEN += 1;
+        if elapsed >= 98000 {
+            close();
+            STAGE = 3;
+        }
+    }
+}
+#[cfg(qa)]
+pub unsafe fn trial_ok() -> bool {
+    STAGE == 3 && PAINTS > 0 && SEEN >= 5 && WINDOW == 0
 }

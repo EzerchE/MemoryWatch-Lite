@@ -1,11 +1,14 @@
 # Isolated real-desktop observation. Never signal the public instance.
-param([ValidateRange(10,3600)][int]$Seconds=300)
+param([ValidateRange(10,3600)][int]$Seconds=300,[switch]$Panel)
 $ErrorActionPreference='Stop'
 $root=Split-Path $PSScriptRoot
 $bin=Join-Path $root 'dist\qa'
 $report=Join-Path $bin ("aggregate-"+[guid]::NewGuid().ToString('N')+'.txt')
+if($Panel -and $Seconds -lt 120){throw 'Panel trial requires 120 seconds'}
+if($Panel){$env:MWL_PANEL_TRIAL='1'}
 $p=Start-Process -FilePath "$bin\Tray.exe" -WindowStyle Hidden -PassThru -RedirectStandardOutput $report
 try {
+    $env:MWL_PANEL_TRIAL=$null
     Start-Sleep -Seconds 2
     if($p.HasExited){throw 'Test monitor did not start. Check for another isolated test.'}
     $metrics="$report.metrics"

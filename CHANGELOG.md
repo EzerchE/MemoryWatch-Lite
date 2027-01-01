@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.34.0
+
+- Save separate AC and battery usage averages in the existing checksummed user history. Preserve compatible earlier records and expire each power profile independently.
+- Report profile restoration and unavailable history in the native panel. Skip repaints when the displayed status has not changed.
+- Add a visible-panel desktop test and cross-process profile checks. Temporary readings and actions remain session-local.
+
 ## 0.33.0
 
 - Learn active CPU load and switching pace separately on AC and battery. Back off in quiet periods and protect bursts of interaction.

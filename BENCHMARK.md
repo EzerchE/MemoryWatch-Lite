@@ -6,6 +6,22 @@ Compare matched workloads with and without each change on the same hardware, wit
 
 These are evaluation criteria. Live does not time user actions or collect system-wide disk traces.
 
+## v0.34.0 persistent power profiles and visible panel
+
+**One live desktop session.** The isolated Rust monitor sampled real Windows activity on AC. It opened its native panel without activating it at the first check after 23 seconds and closed it after 98 seconds. The test requires a rendered panel, repeated visibility checks, no minimization and successful closure. Separate readers measured the same process before, during and after display.
+
+| Phase | Window | Samples | Mean private resident | Peak sampled resident | Peak private commit | CPU time |
+| --- | --- | ---: | ---: | ---: | ---: | ---: |
+| Closed | 4-19 s | 3 | 1,410 KiB | 1,416 KiB | 2,012 KiB | 15.625 ms |
+| Open | 34-89 s | 7 | 1,005 KiB | 1,632 KiB | 2,232 KiB | 125 ms |
+| After closing | 112-132 s | 3 | 772 KiB | 784 KiB | 2,192 KiB | 15.625 ms |
+
+The open interval used 0.23% of one logical CPU. Windows working set residency varied considerably within this run. The lower open mean does not establish a memory saving. The 1-2 MiB design target refers to private resident pages. Private commit exceeded 2 MiB and shared Windows libraries are excluded. Across 140 seconds, 15 samples averaged 1,028 KiB private resident with 281.25 ms of CPU time. Eight AC profile samples were learned. Three app switches, two tunnel activity signals, two remote activity signals, no stalls and no background changes were recorded. The desktop test disables production registry writes and external priority changes.
+
+**Cross-process tests.** A writer trained separate AC and battery profiles on controlled inputs and saved them to the isolated registry value. Another process verified the exact averages and counts without restoring temporary actions. Tests also covered invalid ranges, independent expiration, future dates, checksum failure, learning pause and migration from MW17, MW27 and MW30. No physical reboot or battery runtime measurement was performed.
+
+**Distribution.** The EXE is 176,128 bytes. A live update check took 917 ms and 46.88 ms CPU, peaking at 13,020 KiB total working set and 2,828 KiB sampled private commit in the transient updater.
+
 ## v0.33.0 power profiles and native status window
 
 **Desktop, panel closed.** A 150-second isolated run on AC averaged 862 KiB private resident over 16 samples, with a 1,400 KiB sampled peak and 2,036 KiB peak sampled private commit. CPU time was 187.5 ms (0.125% of one logical CPU). Read/write byte deltas were zero. There were 74 responsiveness checks, ten power samples, zero app switches, zero adaptive intervals and no external priority changes. No freezes were detected. This first run preceded a change to the technical details dialog, which stayed closed.
