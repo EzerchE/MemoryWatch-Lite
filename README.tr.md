@@ -4,25 +4,21 @@ Windows x64 için taşınabilir RAM izleyicisi. Bellek azaldığında hangi uygu
 
 [Son sürümü indir](https://github.com/EzerchE/MemoryWatch-Lite/releases/latest) · [Projeyi destekle](https://buymeacoffee.com/ezerche) · [English](README.md)
 
-## Kullanım
+## Live v0.7.0 kullanımı
 
-1. ZIP dosyasını hesabınıza ait, yazma izni olan yeni bir klasöre çıkarın. Güncellenmiş Windows 11 22H2 veya üzeri ve x64 Visual C++ çalışma zamanı gerekir. Uygulama imzasızdır. İndirdiğiniz ZIP dosyasının SHA-256 değerini sürüm sayfasındaki değerle karşılaştırın.
-2. **MemoryWatchLite.exe** dosyasını yönetici izni vermeden açın. Pencere açılmaz. İlk ölçüm hemen, diğerleri 30 saniyede bir **apps-v5.csv** dosyasına yazılır. Özet için PowerShell üzerinden **View.ps1** çalıştırabilirsiniz.
-3. **StopWatch.exe** izleyiciyi kapatır. Kaldırmak için izleyiciyi durdurup klasörü silebilirsiniz. Otomatik başlangıç kaydı eklenmez.
+1. ZIP dosyasının SHA-256 değerini doğrulayın ve hesabınıza ait yeni bir klasöre çıkarın. Windows 11 22H2 veya üzeri ve x64 Visual C++ çalışma zamanı gerekir. Uygulama imzasızdır.
+2. Yönetici izni vermeden **Tray.exe** çalıştırın. Simgenin üzerine gelerek kullanılabilir RAM'i okuyun. Menü için simgeye tıklayın. Aynı oturumda yalnızca bir mod çalışır.
+3. Mod değiştirmeden veya güncellemeden önce menüden çıkın ya da **StopWatch.exe** çalıştırın. Paket otomatik başlangıç kaydı veya servis oluşturmaz.
 
-Chrome, Edge, Firefox ve WebView2 ayrı gruplar halinde izlenir. **extra-apps.example.txt** dosyasını **extra-apps.txt** adıyla kopyalayıp her satıra bir programın adını .exe uzantısı olmadan girin. Ardından izleyiciyi yeniden açın. En fazla 12 ek uygulama desteklenir.
+Live, Windows'un bellek sinyallerini bekler. Düşük bellek sinyalinde simge kehribar rengine döner. Yeterli bellek sinyalinde tekrar turkuaz olur. Ara bölgede son durum korunur. İşlem taraması ve düzenli CSV kaydı yapılmaz. Tarayıcı kendi bellek ayarlarını kullanır. Eklenti gerekmez.
 
-## v0.6.0 seçenekleri
+İlk bildirim kontrolü düşük bellek sinyalinden dokuz saniye sonra yapılır. İki yerel sayaç, kısa ve uzun süren bellek baskısı dönemlerine göre beklemeyi 3–15 saniye arasında ayarlar. Her dönem için en fazla bir uyarı gösterilir ve iki uyarı arasında en az 30 dakika geçer. Sayaçlar oturum sonunda sıfırlanır. Live servisleri dondurmaz, sekmeleri kapatmaz ve başka uygulamaların belleğini boşaltmaz.
 
-**Tray.exe** salt okunur izleyiciyi sistem tepsisi simgesiyle çalıştırır. Tek bir izleme modu seçin. Simgeye gelince kullanılabilir bellek, tıklayınca durum ve çıkış menüsü görünür. Turkuaz normal durumu, kehribar bellek baskısını gösterir. Art arda iki ölçümde kullanılabilir bellek 1024 MiB altında kalırsa sessiz bildirim istenir. Aynı baskı döneminde uyarı tekrarlanmaz ve uyarılar arasında en az 30 dakika geçer. Windows bildirimi engelleyebilir.
+## İsteğe bağlı tanılama
 
-**Chrome ve Chromium tabanlı Edge** için eklenti bağımsız çalışır. ZIP dosyasını çıkardıktan sonra **chrome://extensions** veya **edge://extensions** sayfasında izin veriliyorsa geliştirici modunu açın. **Paketlenmemiş öğe yükle** seçeneğiyle **chrome** klasörünü seçin. Diğer Chromium tarayıcılarında aynı API desteği gerekir.
+**MemoryWatchLite.exe** uygulama bazında ölçüm için kullanılır. İlk ölçümü hemen, diğerlerini 30 saniyede bir **apps-v5.csv** dosyasına yazar. **View.ps1** özeti gösterir. Aşağıdaki uygulama ölçümleri ve günlükler yalnızca örnekleme yapan modlarda geçerlidir.
 
-1. Yalnızca yeniden yüklenebilir bir sayfada eklentiyi açın ve **Select this page** düğmesine tıklayın.
-2. Aynı pencerede başka bir sekmeye geçin. İki dakika içinde eklentiyi yeniden açın, alan adını doğrulayın ve **Unload selected page** ile onaylayın.
-3. Sekmeye dönünce sayfa yeniden yüklenir. Vazgeçmek için **Cancel selection** seçeneğini kullanın.
-
-**Kaydedilmemiş veriler kaybolabilir.** Projeler, görüşmeler, yüklemeler ve devam eden işler için kullanmayın. Eklenti yaygın form ve medya öğelerini, etkin, sabitlenmiş, gruplu ve ses çalan sekmeleri engeller. Her arka plan işini algılayamaz. Otomatik sekme boşaltmaz. Seçim bilgisi tarayıcı oturumunda tutulur. İzleyiciye veri gönderilmez.
+Chrome, Edge, Firefox ve WebView2 ayrı gruplar halinde izlenir. **extra-apps.example.txt** dosyasını **extra-apps.txt** adıyla kopyalayıp her satıra bir program adını .exe uzantısı olmadan yazın. En fazla 12 ek uygulama izlenebilir.
 
 **WebView2** için [WinForms bileşeni](webview2/README.md) yalnızca bunu kendi koduna ekleyen uygulamalarda çalışır. Uygulama, yeniden oluşturulabilir bir görünümü gizledikten ve güvenli olduğunu doğruladıktan sonra serbest bırakabilir. Başka uygulamaların içeriğine müdahale edilmez.
 

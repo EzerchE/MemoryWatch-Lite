@@ -1,24 +1,40 @@
 # Measuring working set changes
 
-## v0.6.0 browser, host and notification area
+## v0.7.0 Live on a working Windows desktop
 
-Each pair used independent, temporary profiles on Windows x64. The test page touched 32 MiB of JavaScript data. The adjusted decrease equals the treated process group's drop from baseline minus the control group's drop from baseline. These are single paired runs, sensitive to Windows paging and unrelated activity. Private working set and private commit are separate metrics. Do not add them or extrapolate to other pages.
+Run **.\live-load.ps1 -MonitorId (Get-Process Tray).Id -IncludeChrome** in PowerShell 7 with one running Tray process. The separate sampler uses process counters at 15-second intervals for five minutes. Omit -IncludeChrome to skip browser totals. No URLs, page contents or application command lines are collected. Sample output stays on the console.
 
-### Chrome for Testing 148.0.7778.96
+### Installed Live pilot
 
-The control page remained loaded. The second page was discarded using [chrome.tabs.discard](https://developer.chrome.com/docs/extensions/reference/api/tabs#method-discard), verified at 3, 60 and 300 seconds, then reactivated. The server saw one control request and two treatment requests. Measurements sum the test browser and direct children only. Timings are approximate because sampling itself takes time.
+This five-minute observation used the installed Live pilot from which v0.7.0 was developed. Other work, including compilation and a short overlapping comparison, continued. The sampler and build tools have their own overhead outside the monitored process.
 
-| Point | Control private WS KiB | Discard private WS KiB | Control commit KiB | Discard commit KiB |
-| --- | ---: | ---: | ---: | ---: |
-| Before | 233612 | 243496 | 367440 | 374428 |
-| 3 s | 216616 | 182980 | 349072 | 305312 |
-| 60 s | 57064 | 47644 | 340876 | 286628 |
-| 300 s | 39364 | 36120 | 350712 | 279512 |
-| Return | 75280 | 116996 | 372396 | 355036 |
+| Metric | Observation |
+| --- | ---: |
+| Samples | 21 |
+| Private working set, mean | 558 KiB |
+| Private working set, range | 336–936 KiB |
+| Private commit, range | 2072–2240 KiB |
+| CPU time delta | 62.5 ms |
+| Process read / write byte deltas | 0 / 0 |
 
-The five-minute adjusted drop was **13128 KiB private WS** and **78188 KiB private commit**. The WS advantage disappeared on return. During this run the sampler switched from the default process handle to a limited query handle for the same counters. The paired run preceded the change to handle replacement tab IDs. Short checks after that fix passed in Chrome for Testing and Microsoft Edge 160.0.4443.35, including rejection of an input field and the active tab, discard confirmation and a second page load. No compatibility claim is made for other Chromium builds.
+CPU time corresponds to about 0.021% of one logical CPU over the interval. Process I/O counters cover multiple device types. They cannot establish physical SSD activity. GPU utilization and battery effects were not measured.
 
-To reproduce, build first, set TEST_BROWSER to an absolute Chrome for Testing or Edge executable path and run **node tests/browser.cjs** with Node 22.4+ and pwsh on Windows. Set LONG=1 for five minutes. Run another instance with CONTROL=1 and LONG=1 for comparison. The harness adds a loopback-only host grant, fixture driver and background worker to a temporary extension copy. It calls the selection and release functions directly. The released extension has no host permissions or worker. Interactive toolbar permission grants and the popup layout were not tested manually.
+Chrome private working set moved from 1221068 to 661636 KiB. Process counts varied from 18 to 22. Workload changes and operating system paging were uncontrolled. Live did not command any tab discard or memory trim. No external RAM saving can be attributed to Live from this run.
+
+### Paired monitoring overhead
+
+To compare the scheduling change on the same desktop, v0.6.0 (7bad813) and the v0.7.0 test build ran side by side under separate stop events. Tray registration and balloon delivery were suppressed in both. Both created a message window. The previous version still sampled processes and logged every 30 seconds. The first comparison was stopped early and excluded. The figures below come from the completed 75-second run with six readings per process, 15 seconds apart after startup.
+
+| Counter | v0.6.0 | v0.7.0 Live |
+| --- | ---: | ---: |
+| Mean private working set | 844 KiB | 796 KiB |
+| CPU time delta | 31.25 ms | 0 ms |
+| Process write byte delta | 1037 | 0 |
+| Process read byte delta | 0 | 0 |
+
+The mean difference was 48 KiB or 5.7% of the earlier monitor's footprint. A zero CPU delta means no change at timer resolution. This comparison excludes shell icon overhead and cannot predict savings under different workloads. No service, user application or tab was frozen or closed.
+
+## Historical v0.6.0 host and tray results
 
 ### WebView2 Runtime 159.0.4402.78
 

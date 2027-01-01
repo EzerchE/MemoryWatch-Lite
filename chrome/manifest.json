@@ -1,8 +1,0 @@
-{
-  "manifest_version": 3,
-  "name": "MemoryWatch Lite",
-  "version": "0.6.0",
-  "description": "Manually unload a selected, reloadable background page. No automatic tab management.",
-  "permissions": ["activeTab", "scripting", "storage"],
-  "action": { "default_popup": "popup.html", "default_title": "MemoryWatch Lite" }
-}

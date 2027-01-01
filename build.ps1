@@ -1,5 +1,5 @@
 # Build portable x64 binaries with the linker included in Rust for Windows.
-param([switch]$WithProbe)
+param([switch]$WithProbe,[switch]$IsolatedTests)
 $ErrorActionPreference = 'Stop'
 Set-Location -LiteralPath $PSScriptRoot
 $toolchain = rustc --print sysroot
@@ -23,8 +23,14 @@ if ($WithProbe) {
 }
 foreach ($item in $targets.GetEnumerator()) {
     $options = @()
+    $out='dist'
+    if($IsolatedTests){
+        $options+=@('--cfg','qa')
+        $out='dist\qa'
+        [void](New-Item -ItemType Directory -Path $out -Force)
+    }
     if ($item.Value) { foreach ($flag in $item.Value.Split(',')) { $options += @('--cfg',$flag) } }
-    if ($item.Key -like "*Probe") { $options += @("-A","dead_code") }
-    rustc @common @options -o "dist\$($item.Key).exe" src\monitor.rs
+    if ($item.Key -like "*Probe" -or $item.Key -eq "Tray") { $options += @("-A","dead_code") }
+    rustc @common @options -o "$out\$($item.Key).exe" src\monitor.rs
     if ($LASTEXITCODE) { throw "Failed to build $($item.Key)" }
 }

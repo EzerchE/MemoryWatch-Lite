@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.7.0
+
+- Tray.exe now runs Live. It waits for Windows memory signals and adjusts notification timing with a small session model. No periodic app scanning or CSV logging in Live.
+- Removed the browser extension and its test harness. Browser memory saving remains independent.
+- Added an external resource sampler and isolated test builds that leave the installed monitor running without extra tray icons.
+- Preserved the separate sampled modes, WebView2 adapter and existing Reclaim profile format.
+
 ## 0.6.0
 
 - Added a manual Chromium extension with one-page selection, a second confirmation and checks for interactive content.

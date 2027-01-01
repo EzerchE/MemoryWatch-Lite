@@ -1,32 +1,25 @@
 # MemoryWatch Lite
 
-A small Windows x64 monitor for answering a practical question. **Which apps are using physical RAM when the machine runs low?**
+**MemoryWatch Lite Live** watches for Windows memory pressure from the notification area. Use the separate diagnostic modes when you need per-app measurements.
 
 [Download the portable ZIP](https://github.com/EzerchE/MemoryWatch-Lite/releases/latest) · [Buy me a coffee](https://buymeacoffee.com/ezerche) · [Türkçe](README.tr.md)
 
-## Start in read-only mode
+## Start Live in v0.7.0
 
-1. Extract the ZIP to a new, writable folder for your account. Use Windows 11 22H2 or later with current updates and the x64 Visual C++ runtime. The binaries are unsigned. Compare the ZIP's SHA-256 with the release checksum.
-2. Run **MemoryWatchLite.exe** without administrator rights. It runs without a window. Open **apps-v5.csv** in a text editor or run **View.ps1** in PowerShell for a summary. The first sample appears immediately, then every 30 seconds. If a spreadsheet locks the CSV, close it. After three consecutive sample or write failures the monitor exits.
-3. Run **StopWatch.exe** to exit. Use it before switching modes or moving files. Delete the extracted folder to uninstall. No installer, service, scheduled task or automatic startup entry is created.
+1. Compare the SHA-256 checksum and extract the ZIP to a new private folder. Use Windows 11 22H2 or later on x64 with the current x64 Visual C++ runtime. The executables are unsigned.
+2. Run **Tray.exe** without elevation. Hover for available RAM or click for the status and exit menu. Choose only one mode per Windows session.
+3. Exit from the menu or run **StopWatch.exe** before changing modes or upgrading. The package creates no startup entry or service. To uninstall, remove any shortcut you made and delete the extracted folder.
 
-The default executable only observes. It groups Chrome, Edge, Firefox and Edge WebView2 processes by name in the current Windows session.
+Live waits for [Windows memory notifications](https://learn.microsoft.com/en-us/windows/win32/api/memoryapi/nf-memoryapi-creatememoryresourcenotification) and tray interactions. It never scans applications, writes periodic logs, suspends services, trims other processes or controls browser tabs. Browser memory saving stays under the browser's own settings. No browser extension is included or required.
 
-## Optional components in v0.6.0
+- A low signal turns the icon amber. A high signal restores teal. Windows can signal neither condition in the middle range. The icon keeps its previous state there.
+- A low signal starts one confirmation wait, initially nine seconds. A pair of session counters estimates how often pressure persists. Repeated short episodes lengthen the wait, sustained pressure shortens it. The range is 3–15 seconds. Counters are periodically halved. No online service or model file is involved.
+- Alerts require continued low memory and are limited to one per episode and at least 30 minutes apart. Windows can suppress delivery. The tooltip refreshes on memory events, hover and clicks.
+- Live aims to reduce monitoring overhead. It does not claim credit for RAM released independently by Windows or applications. See [benchmark details](BENCHMARK.md).
 
-**Tray.exe** runs the read-only monitor with a native notification area icon. Choose it instead of another monitor mode. Hover for available memory, click for status or exit. Teal indicates normal memory and amber indicates pressure. A quiet Windows notification is requested after two consecutive readings below 1024 MiB. Alerts are limited to one per pressure episode and at least 30 minutes apart. Windows can suppress notifications. The default monitor needs no tray process.
+## Optional diagnostic modes
 
-### Chrome and Chromium-based Edge
-
-The independent Manifest V3 extension uses the browser's [tabs.discard API](https://developer.chrome.com/docs/extensions/reference/api/tabs#method-discard). It works without the Windows executable. Other Chromium browsers must support the same APIs. Only Chrome for Testing and Microsoft Edge were exercised. This integration does not change Firefox or Safari.
-
-1. Extract the release. In **chrome://extensions** or **edge://extensions**, enable Developer mode if allowed, choose **Load unpacked** and select the **chrome** folder. Keep that folder in place.
-2. Open a disposable HTTP or HTTPS page. Click the extension and choose **Select this page**. Switch to another tab in the same window, reopen the extension within two minutes, check the hostname and choose **Unload selected page**. Cancel to keep it loaded.
-3. Return to the original tab to reload it. Remove the extension from the extensions page to uninstall.
-
-**Unsaved state can be lost.** Never select projects, calls, work in progress or pages you cannot reload. The checks cannot recognize all state, including custom editors or background jobs. The extension refuses active targets at release, protected or grouped tabs, pinned tabs, audible pages, incognito, document changes and common forms, frames and media. Browser policies may block this operation. It never chooses a different tab automatically.
-
-There is no background worker or permanent site access. The popup uses activeTab, scripting and storage. A single hostname, time, random token and tab, window and document IDs remain in browser session storage until use, cancellation, expiry check or session end. The selection expires after two minutes. A temporary isolated script checks for common edits and navigation. The extension sends nothing to the monitor.
+**MemoryWatchLite.exe** observes Chrome, Edge, Firefox and WebView2 in the current Windows session. It samples immediately and every 30 seconds thereafter. Review **apps-v5.csv** or run **View.ps1** in the extracted directory. Close programs locking the logs. Three consecutive failures stop a sampled monitor. The app counters, CSV logs, threshold rules and extra group configuration described below apply only to sampled modes.
 
 ### WebView2 for developers
 
@@ -109,7 +102,7 @@ The model cannot separate Windows' own paging from a trim in live use. The bench
 
 No network requests or telemetry. Each CSV contains local timestamps, application group names and numerical statistics. It starts over at approximately 1 MiB. Keep logs private. Do not attach raw logs to public issues. Command lines are never written to the log. No driver is installed.
 
-Build from a fresh checkout in PowerShell with stable Rust for x86_64-pc-windows-msvc. Run **.\build.ps1** then **.\test.ps1** with the public monitor stopped. The build uses the Rust-supplied linker. The smoke tests run in an isolated temporary directory. SelfTest.exe tests the priority round trip on itself.
+Build from a fresh checkout with stable Rust for x86_64-pc-windows-msvc and PowerShell 7. Run **.\build.ps1** for release binaries. Run **.\build.ps1 -IsolatedTests** followed by **.\test.ps1 -IsolatedTests** for a separate test namespace with tray icons suppressed. The smoke tests use a temporary directory. SelfTest.exe tests priority changes on itself.
 
 [Windows memory counters](https://learn.microsoft.com/en-us/windows/win32/api/psapi/ns-psapi-process_memory_counters_ex2) · [Memory priority](https://learn.microsoft.com/en-us/windows/win32/api/processthreadsapi/ns-processthreadsapi-memory_priority_information)
 

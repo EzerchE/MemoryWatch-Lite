@@ -1,5 +1,7 @@
+param([switch]$IsolatedTests)
 $ErrorActionPreference = 'Stop'
 $bin = Join-Path $PSScriptRoot 'dist'
+if($IsolatedTests){$bin=Join-Path $bin 'qa'}
 $tmp = New-Item -ItemType Directory -Path (Join-Path ([IO.Path]::GetTempPath()) ("mw-test-" + [guid]::NewGuid().ToString('N')))
 function Invoke-Check($name, $expected) {
     $p = Start-Process -FilePath "$tmp\$name.exe" -WindowStyle Hidden -PassThru
@@ -7,10 +9,18 @@ function Invoke-Check($name, $expected) {
     if ($p.ExitCode -ne $expected) { throw "$name returned $($p.ExitCode)" }
 }
 try {
-    foreach ($n in 'SelfTest','MemoryWatchLite','Adaptive','Reclaim','StopWatch','SeedStateProbe','ReadStateProbe') {
+    foreach ($n in 'SelfTest','Tray','MemoryWatchLite','Adaptive','Reclaim','StopWatch','SeedStateProbe','ReadStateProbe') {
         Copy-Item -LiteralPath "$bin\$n.exe" -Destination $tmp
     }
     Copy-Item -LiteralPath "$PSScriptRoot\View.ps1" -Destination $tmp
+    $monitor=Start-Process "$tmp\Tray.exe" -PassThru -WindowStyle Hidden
+    try{
+        Start-Sleep -Seconds 2
+        if($monitor.HasExited){throw 'Tray could not start. Use an isolated test build.'}
+        Invoke-Check MemoryWatchLite 3
+        if (Get-ChildItem -LiteralPath $tmp -Filter '*.csv'){throw 'Live unexpectedly wrote a log'}
+    } finally {if(!$monitor.HasExited){Invoke-Check StopWatch 0}}
+    if(!$monitor.WaitForExit(5000) -or $monitor.ExitCode){throw 'Live shutdown failed'}
     Invoke-Check SelfTest 0
     if (@(Import-Csv "$tmp\selfcheck.csv").Count -ne 4) { throw 'Unexpected default groups' }
     "example-app","Example-App","Chrome" | Set-Content "$tmp\extra-apps.txt" -Encoding ascii
@@ -48,7 +58,7 @@ try {
     $fixture.checks5m='1'
     $fixture.at5mKiB='3584'
     $fixture.minRetainedKiB='3072'
-    $fixture | Export-Csv "$tmp\apps-v5.csv" -NoTypeInformation -Append
+    $fixture | Export-Csv "$tmp\apps-v5.csv" -Append
     $text = & "$tmp\View.ps1" | Out-String -Width 200
     if ($text -notmatch 'example-browser' -or $text -notmatch '3072') {throw 'Decision view failed'}
     $state=Join-Path $tmp 'history-v1.mwl'
@@ -86,9 +96,9 @@ try {
         }
         if (!$monitor.WaitForExit(5000)) { throw 'Mode stop failed' }
     }
-    'PASS: pool compaction, restart restore, cooldown, expiry, corruption, host ancestry, PID reuse, CSV safety, WebView2 totals, cold start, learned ranking, profile isolation, backoff, recovery, five-minute feedback, leak trajectories, reclaim gates, rebound, startup guard, thresholds, classification, priority round trip, configuration, read-only mode, single instance, shutdown.'
+    'PASS: Live event model, Live start/stop, log-free operation, pool compaction, restart restore, cooldown, expiry, corruption, host ancestry, PID reuse, CSV safety, WebView2 totals, cold start, learned ranking, profile isolation, backoff, recovery, five-minute feedback, leak trajectories, reclaim gates, rebound, startup guard, thresholds, classification, priority round trip, configuration, read-only mode, single instance, shutdown.'
 } finally {
-    foreach ($name in 'View.ps1','history-v1.mwl','SeedStateProbe.exe','ReadStateProbe.exe','SelfTest.exe','MemoryWatchLite.exe','Adaptive.exe','Reclaim.exe','StopWatch.exe','apps-v5.csv','webview-hosts.csv','selfcheck.csv','extra-apps.txt') {
+    foreach ($name in 'View.ps1','history-v1.mwl','SeedStateProbe.exe','ReadStateProbe.exe','SelfTest.exe','Tray.exe','MemoryWatchLite.exe','Adaptive.exe','Reclaim.exe','StopWatch.exe','apps-v5.csv','webview-hosts.csv','selfcheck.csv','extra-apps.txt') {
         $f = Join-Path $tmp $name
         if (Test-Path -LiteralPath $f) { Remove-Item -LiteralPath $f }
     }

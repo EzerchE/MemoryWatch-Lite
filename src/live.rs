@@ -1,0 +1,187 @@
+#[link(name = "kernel32", kind = "raw-dylib")]
+extern "system" {
+    fn CreateMemoryResourceNotification(kind: u32) -> H;
+    fn QueryMemoryResourceNotification(h: H, state: *mut i32) -> i32;
+}
+unsafe fn status(h: H) -> Option<bool> {
+    let mut on = 0;
+    (QueryMemoryResourceNotification(h, &mut on) != 0).then_some(on != 0)
+}
+// Beta-Bernoulli estimator of pressure episodes still low after confirmation.
+// Bounded learning per session. No app identifiers or history stored.
+struct Prediction {
+    persistent: u32,
+    transient: u32,
+}
+impl Prediction {
+    fn delay(&self) -> u64 {
+        3000 + 12000 * self.transient as u64 / (self.persistent + self.transient) as u64
+    }
+    fn record(&mut self, lasting: bool) {
+        if self.persistent + self.transient >= 32 {
+            self.persistent = (self.persistent + 1) / 2;
+            self.transient = (self.transient + 1) / 2;
+        }
+        if lasting {
+            self.persistent += 1;
+        } else {
+            self.transient += 1;
+        }
+    }
+}
+
+struct Episode {
+    model: Prediction,
+    pressure: bool,
+    due: Option<u64>,
+    last: Option<u64>,
+}
+impl Episode {
+    fn new() -> Self {
+        Self {
+            model: Prediction {
+                persistent: 1,
+                transient: 1,
+            },
+            pressure: false,
+            due: None,
+            last: None,
+        }
+    }
+    fn signal(&mut self, low: bool, now: u64) {
+        if low == self.pressure {
+            return;
+        }
+        self.pressure = low;
+        if low {
+            self.due = Some(now + self.model.delay());
+        } else if self.due.take().is_some() {
+            self.model.record(false);
+        }
+    }
+    fn confirm(&mut self, now: u64, low: bool) -> bool {
+        if !self.due.is_some_and(|deadline| now >= deadline) {
+            return false;
+        }
+        self.due = None;
+        self.model.record(low);
+        if !low || self.last.is_some_and(|t| now.saturating_sub(t) < 1800000) {
+            return false;
+        }
+        self.last = Some(now);
+        true
+    }
+}
+#[cfg(selftest)]
+fn live_tests() -> bool {
+    unsafe {
+        for kind in [0, 1] {
+            let h = CreateMemoryResourceNotification(kind);
+            if h == 0 {
+                return false;
+            }
+            let valid = status(h).is_some();
+            CloseHandle(h);
+            if !valid {
+                return false;
+            }
+        }
+    }
+    let mut e = Episode::new();
+    e.signal(true, 0);
+    if e.due != Some(9000) || e.confirm(8999, true) {
+        return false;
+    }
+    e.signal(false, 8999);
+    if e.due.is_some() || e.model.delay() <= 9000 {
+        return false;
+    }
+    e.signal(true, 10000);
+    if !e.confirm(30000, true) || e.confirm(30001, true) {
+        return false;
+    }
+    e.signal(false, 40000);
+    e.signal(true, 50000);
+    if e.confirm(70000, true) {
+        return false;
+    }
+    e.signal(false, 80000);
+    e.signal(true, 1800000);
+    if !e.confirm(1830000, true) {
+        return false;
+    }
+    e.signal(false, 1900000);
+    e.signal(true, 2000000);
+    if e.confirm(4000000, false) {
+        return false;
+    }
+    for _ in 0..100 {
+        e.model.record(true);
+    }
+    if e.model.delay() >= 5000 {
+        return false;
+    }
+    for _ in 0..100 {
+        e.model.record(false);
+    }
+    e.model.delay() > 12000 && e.model.delay() <= 15000
+}
+#[cfg(tray)]
+unsafe fn free() -> u64 {
+    let mut ram = [0u64; 8];
+    ram[0] = 64;
+    if GlobalMemoryStatusEx(ram.as_mut_ptr()) == 0 {
+        return 0;
+    }
+    ram[2] / M
+}
+#[cfg(tray)]
+unsafe fn live_loop(quit: H, low: H, high: H, tray: &mut tray::Tray) -> u32 {
+    let mut state = Episode::new();
+    let Some(initial) = status(low) else {
+        return 31;
+    };
+    state.signal(initial, GetTickCount64());
+    let mut notify = false;
+    loop {
+        if !tray.update(free(), state.pressure, notify) {
+            return 22;
+        }
+        notify = false;
+        // Wait for the opposite signal. A level-triggered handle stays signalled.
+        let signal = if state.pressure { high } else { low };
+        match tray.listen(quit, signal, state.due, state.pressure) {
+            0 => return 0,
+            1 => state.signal(!state.pressure, GetTickCount64()),
+            2 => {
+                let Some(ongoing) = status(low) else {
+                    return 31;
+                };
+                notify = state.confirm(GetTickCount64(), ongoing);
+            }
+            _ => return 33,
+        }
+    }
+}
+#[cfg(tray)]
+unsafe fn run_live(quit: H) -> u32 {
+    let low = CreateMemoryResourceNotification(0);
+    let high = CreateMemoryResourceNotification(1);
+    let mut tray: tray::Tray = zeroed();
+    let result = if low == 0 || high == 0 {
+        31
+    } else if !tray.open() {
+        21
+    } else {
+        live_loop(quit, low, high, &mut tray)
+    };
+    tray.close();
+    if low != 0 {
+        CloseHandle(low);
+    }
+    if high != 0 {
+        CloseHandle(high);
+    }
+    CloseHandle(quit);
+    result
+}
