@@ -225,5 +225,8 @@ unsafe fn run_live(quit: H, observer: &mut focus::Observer) -> u32 {
         CloseHandle(high);
     }
     CloseHandle(quit);
+    if tray.handoff {
+        return setup::start_installed();
+    }
     result
 }

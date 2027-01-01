@@ -1,23 +1,22 @@
-# MemoryWatch Lite v0.12.0
+# MemoryWatch Lite v0.13.0
 
-A lightweight Windows performance assistant. It learns which apps you switch between, checks memory pressure and can give Windows room to favor active work. Portable by default. No account, service or browser extension.
+A lightweight Windows performance assistant. It learns which apps you switch between, checks memory pressure and can give Windows room to favor active work. Choose portable mode or install for your account. No account, service or browser extension.
 
-[Download for Windows x64](https://github.com/EzerchE/MemoryWatch-Lite/releases/latest) · [Buy me a coffee](https://buymeacoffee.com/ezerche) · [Türkçe](https://github.com/EzerchE/MemoryWatch-Lite/blob/main/README.tr.md)
+[Download for Windows x64](https://github.com/EzerchE/MemoryWatch-Lite/releases/latest/download/MemoryWatchLite.exe) · [Buy me a coffee](https://buymeacoffee.com/ezerche) · [Türkçe](https://github.com/EzerchE/MemoryWatch-Lite/blob/main/README.tr.md)
 
-## Start in one click
+## One file, two ways to run
 
-Exit any older monitor from its tray menu first. Verify SHA256SUMS.txt against the ZIP, extract it and run **MemoryWatchLite.exe** without elevation. Requires Windows 11 22H2 or later, x64 and the x64 Visual C++ runtime. The executable is unsigned.
+Exit any older monitor. Download **MemoryWatchLite.exe** to a writable local folder and run it without elevation. Windows 11 22H2 or later, x64 and the x64 Visual C++ runtime are required. The first download is not Authenticode signed. Compare its SHA-256 with the official release notes.
 
-- **Portable** — Use the tray icon to see available RAM, power source and local predictions. Exit from the menu. Portable mode creates no startup entry.
-- **Install for this user** — Copies this EXE to %LOCALAPPDATA%\MemoryWatchLite and opens that folder. You can choose automatic startup separately. The portable session stays active until you exit it. Launch the installed copy next time.
-- **Start at Windows sign-in** — Toggle this from the installed copy. It uses your account's Run key. Remove old shortcuts separately to avoid duplicate launches.
-- **Upgrade or remove** — For removal, first turn off sign-in from the installed copy. Exit and delete just the installed EXE. For upgrades, exit and replace that EXE with the new one. Setup never overwrites an existing file.
+- **Portable** runs from the current folder and makes no startup entry. Each manual launch of the downloaded file offers the choice again.
+- **Install for this user** copies the EXE to %LOCALAPPDATA%\MemoryWatchLite Desktop and runs that copy. Tick **Start at Windows sign-in** if desired. The installed copy opens directly.
+- **Settings** contains sign-in, app learning, CPU alerts, memory hints and optional background assistance. In portable mode choose **Install and start at sign-in** to enable startup. Sign-in is persistent. Learning and alert controls apply to this session.
+- **Status** shows CPU load, memory headroom, switch predictions, About and License. Opening the menu ends any temporary priority hints early.
+- **Remove** by disabling sign-in from the installed copy, choosing **Exit** and deleting that EXE. Setup never overwrites existing files. Only confirmed, recognized older MemoryWatch startup entries can be migrated.
 
-## One-click GitHub updates
+## Check and update
 
-Choose **Check GitHub and install signed update** from the tray. One click authorizes download and restart if a newer stable version is available. Keep the original filename in a writable local directory. A successful restart clears the session model and any background selection. Live requests priority restoration before exiting.
-
-The embedded helper runs only on demand with Windows PowerShell 5.1. It checks the release signature using a pinned public key and verifies both ZIP and executable hashes before closing Live. The initial EXE has no Windows Authenticode signature. Download your first copy directly from this repository. Versions before 0.12 require one manual upgrade.
+Upgrade from v0.12 or earlier manually once. Future versions use **Check and update** to verify a signed GitHub manifest and download the EXE directly. Only MemoryWatch restarts. Keep the filename unchanged. The helper uses Windows PowerShell 5.1 only on request. The release key is pinned inside the app. No scheduled background downloads. The update restores managed priorities before exiting and starts a fresh learning session.
 
 If verification fails the running copy stays in place. If the replacement fails to launch or exits during startup, the helper attempts to restore the previous copy. If startup remains uncertain, it leaves the backup beside the EXE. Exit Live before recovering a backup manually. No update service, scheduled task or periodic network check is installed.
 
@@ -29,7 +28,7 @@ The menu shows the learned average and qualifying episodes. Quiet desktops with 
 
 ## Optional background assistance
 
-Off by default. Choose **Choose a background app** and switch to a supported app within 30 seconds. Confirm the executable and process ID. Only choose an idle app with no ongoing work. Minimize all of its windows. Supported names include Notepad, Paint, Calculator, Photos, Character Map, SumatraPDF and IrfanView. Eligibility depends on executable name and Windows permissions.
+Off by default. Under **Settings**, select **Choose a background app** and switch to a supported app within 30 seconds. Confirm the executable and process ID. Only choose an idle app with no ongoing work. Minimize all of its windows. Supported names include Notepad, Paint, Calculator, Photos, Character Map, SumatraPDF and IrfanView. Eligibility depends on executable name and Windows permissions.
 
 When available RAM falls to 5% of physical capacity (threshold limited to 128–1024 MiB), Live checks the selected instance. It skips the current or predicted next app. After 15 seconds with unchanged CPU and I/O counters it can lower that process's memory priority for ten seconds. Activity, returning to the app or opening the menu requests early restoration. The cooldown is two minutes. Use **Remove** in the tray menu to forget the selection. Selection ends with the session.
 
@@ -39,8 +38,8 @@ Windows decides which pages to reclaim. Reading them back can cause delays. A fo
 
 Up to 24 normalized executable names and their switch patterns stay in RAM. The menu shows the leading next app and its weighted share. The threshold uses observed system-wide drops in available RAM. Background activity can influence it. No window titles, keystrokes, browsing history, telemetry or activity logs. Only manual updates contact GitHub and its download hosts. Support links open your browser only on request.
 
-**Disable automatic memory hints** stops the monitor's own temporary priority changes. **Pause learning and clear history** also removes the background selection and clears the session model. Restarting begins fresh.
+Unchecking **Automatic memory hints** stops the monitor's own temporary priority changes. Unchecking **Learn app switches** also removes the background selection and clears the session model. Restarting begins fresh.
 
-The 1–2 MiB design target covers private resident memory. [Measurements](https://github.com/EzerchE/MemoryWatch-Lite/blob/v0.12.0/BENCHMARK.md) describe test conditions and limits. [Developer diagnostics](https://github.com/EzerchE/MemoryWatch-Lite/blob/v0.12.0/DIAGNOSTICS.md) remain in the source repository.
+The 1–2 MiB design target covers private resident memory. [Measurements](https://github.com/EzerchE/MemoryWatch-Lite/blob/v0.13.0/BENCHMARK.md) describe test conditions and limits. [Developer diagnostics](https://github.com/EzerchE/MemoryWatch-Lite/blob/v0.13.0/DIAGNOSTICS.md) remain in the source repository.
 
-[Noncommercial license](https://github.com/EzerchE/MemoryWatch-Lite/blob/v0.12.0/LICENSE) · [Support development](https://buymeacoffee.com/ezerche)
+[Noncommercial license](https://github.com/EzerchE/MemoryWatch-Lite/blob/v0.13.0/LICENSE) · [Support development](https://buymeacoffee.com/ezerche)

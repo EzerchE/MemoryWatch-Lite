@@ -1,5 +1,6 @@
 param([switch]$IsolatedTests)
 $ErrorActionPreference = 'Stop'
+if(!$IsolatedTests){throw 'Use -IsolatedTests to keep the public monitor untouched.'}
 $bin = Join-Path $PSScriptRoot 'dist'
 if($IsolatedTests){$bin=Join-Path $bin 'qa'}
 $tmp = New-Item -ItemType Directory -Path (Join-Path ([IO.Path]::GetTempPath()) ("mw-test-" + [guid]::NewGuid().ToString('N')))

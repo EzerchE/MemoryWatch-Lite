@@ -1,10 +1,10 @@
 # Developer diagnostics
 
-These optional tools are built from source. The diagnostic dist/MemoryWatchLite.exe differs from the Live executable in the public ZIP.
+These optional tools are built from source. The diagnostic dist/Diagnostic.exe is separate from the public MemoryWatchLite.exe.
 
 ## Optional diagnostic modes
 
-**MemoryWatchLite.exe** observes Chrome, Edge, Firefox and WebView2 in the current Windows session. It samples immediately and every 30 seconds thereafter. Review **apps-v5.csv** or run **View.ps1** in the extracted directory. Close programs locking the logs. Three consecutive failures stop a sampled monitor. The app counters, CSV logs, threshold rules and extra group configuration described below apply only to sampled modes.
+**Diagnostic.exe** observes Chrome, Edge, Firefox and WebView2 in the current Windows session. It samples immediately and every 30 seconds thereafter. Review **apps-v5.csv** or run **View.ps1** in the extracted directory. Close programs locking the logs. Three consecutive failures stop a sampled monitor. The app counters, CSV logs, threshold rules and extra group configuration described below apply only to sampled modes.
 
 ### WebView2 for developers
 

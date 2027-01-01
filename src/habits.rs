@@ -184,13 +184,13 @@ impl Model {
         };
         let _ = writeln!(
             text,
-            "switches={} predictions={} hits={} previous_app_hits={} model_bytes={} intervals={} applied={} restored={} fault={}",
+            "switches={} predictions={} hits={} previous_app_hits={} model_bytes={} intervals={} applied={} restored={} fault={} cpu_baseline={} cpu_alerts={}",
             self.changes,
             self.forecasts,
             self.hits,
             self.baseline,
             size_of::<Model>(),
-            self.engine.intervals,h.applied,h.restored,h.fault as u8
+            self.engine.intervals,h.applied,h.restored,h.fault as u8,self.engine.alerts.baseline().unwrap_or(101),self.engine.alerts.count
         );
         write(GetStdHandle(-11i32 as u32), &text.buf[..text.len]);
     }

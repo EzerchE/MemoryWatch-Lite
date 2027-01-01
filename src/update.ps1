@@ -20,7 +20,7 @@ function Read-ReleaseBytes([string]$url,[int]$max) {
 }
 function Confirm-Manifest([byte[]]$raw,[string]$pin){
     $text=[Text.Encoding]::ASCII.GetString($raw)
-    if($text -cnotmatch '\A(MWL1\|windows-x64\|((?:0|[1-9]\d{0,3})\.(?:0|[1-9]\d{0,3})\.(?:0|[1-9]\d{0,3}))\|([A-F0-9]{64})\|([A-F0-9]{64}))\|([a-zA-Z0-9+/]{512})\z'){throw 'Invalid release format'}
+    if($text -cnotmatch '\A(MWL2\|windows-x64\|((?:0|[1-9]\d{0,3})\.(?:0|[1-9]\d{0,3})\.(?:0|[1-9]\d{0,3}))\|([A-F0-9]{64}))\|([a-zA-Z0-9+/]{512})\z'){throw 'Invalid release format'}
     $parts=$Matches
     $params=New-Object Security.Cryptography.RSAParameters
     $params.Modulus=[Convert]::FromBase64String($pin)
@@ -28,27 +28,17 @@ function Confirm-Manifest([byte[]]$raw,[string]$pin){
     $rsa=[Security.Cryptography.RSACng]::new()
     try{
         $rsa.ImportParameters($params)
-        if(!$rsa.VerifyData([Text.Encoding]::ASCII.GetBytes($parts[1]),[Convert]::FromBase64String($parts[5]),[Security.Cryptography.HashAlgorithmName]::SHA256,[Security.Cryptography.RSASignaturePadding]::Pkcs1)){throw 'Release signature rejected'}
+        if(!$rsa.VerifyData([Text.Encoding]::ASCII.GetBytes($parts[1]),[Convert]::FromBase64String($parts[4]),[Security.Cryptography.HashAlgorithmName]::SHA256,[Security.Cryptography.RSASignaturePadding]::Pkcs1)){throw 'Release signature rejected'}
     }finally{$rsa.Dispose()}
-    return @{Version=[version]$parts[2];Archive=$parts[3];Image=$parts[4]}
+    return @{Version=[version]$parts[2];Image=$parts[3]}
 }
 function Get-Digest($inputData){
     $sha=[Security.Cryptography.SHA256]::Create()
     try{return [BitConverter]::ToString($sha.ComputeHash($inputData)).Replace('-','')}finally{$sha.Dispose()}
 }
 function Get-Image([byte[]]$bytes,$manifest){
-    if((Get-Digest $bytes) -cne $manifest.Archive){throw 'Archive mismatch'}
-    Add-Type -AssemblyName System.IO.Compression
-    $zip=[IO.Compression.ZipArchive]::new([IO.MemoryStream]::new($bytes))
-    try{
-        $entry=$zip.GetEntry('MemoryWatchLite.exe')
-        if($zip.Entries.Count -ne 2 -or !$zip.GetEntry('README.md') -or !$entry -or $entry.Length -gt 4194304 -or $entry.Length -lt 1024){throw 'Unexpected archive layout'}
-        $output=[IO.MemoryStream]::new()
-        $entry.Open().CopyTo($output)
-        $image=$output.ToArray()
-        if($image.Length -ne $entry.Length -or (Get-Digest $image) -cne $manifest.Image){throw 'Image mismatch'}
-        return ,$image
-    }finally{$zip.Dispose()}
+    if($bytes.Length -lt 1024 -or $bytes.Length -gt 4194304 -or (Get-Digest $bytes) -cne $manifest.Image){throw 'Image mismatch'}
+    return ,$bytes
 }
 function Open-Ready([int]$id){
     return [Threading.EventWaitHandle]::OpenExisting('Local\MWL.Ready.'+$id)
@@ -59,6 +49,7 @@ function Start-Verified([string]$path,[string]$expected){
         if((Get-Digest $guard) -cne $expected){throw 'Changed executable'}
         $info=[Diagnostics.ProcessStartInfo]::new($path)
         $info.UseShellExecute=$false
+        $info.Arguments='--resume'
         $info.WorkingDirectory=[IO.Path]::GetDirectoryName($path)
         return [Diagnostics.Process]::Start($info)
     }finally{$guard.Dispose()}
@@ -123,10 +114,10 @@ function Invoke-Release([int]$ownerId,[string]$pin,[version]$localVersion){
     if(!$mutex.WaitOne(0)){return}
     try{
         [Net.ServicePointManager]::SecurityProtocol=[Net.SecurityProtocolType]::Tls12
-        $manifest=Confirm-Manifest (Read-ReleaseBytes ($base+'latest/download/update-v1.txt') 2048) $pin
+        $manifest=Confirm-Manifest (Read-ReleaseBytes ($base+'latest/download/update-v2.txt') 2048) $pin
         $v=$manifest.Version
         if($v -le $localVersion){return 'No newer signed release is available.'}
-        $url=$base+'download/v'+$v+'/MemoryWatch-Lite-v'+$v+'-windows-x64.zip'
+        $url=$base+'download/v'+$v+'/MemoryWatchLite.exe'
         $image=Get-Image (Read-ReleaseBytes $url 4194304) $manifest
         Install-Image $owner $image $manifest
     }finally{$mutex.ReleaseMutex();$mutex.Dispose()}

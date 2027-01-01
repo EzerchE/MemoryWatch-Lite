@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.13.0
+
+- Download one executable. The first dialog offers portable mode, per-user installation and optional Windows sign-in.
+- Five tray entries with separate Status and Settings submenus. CPU alerts can be muted without clearing learning.
+- Direct signed EXE updates use update-v2.txt. Install this version manually once when upgrading from v0.12 or earlier.
+- [Support development](https://buymeacoffee.com/ezerche)
+
 ## 0.12.0
 
 - Added a manual, one-click GitHub update with pinned release signatures, ZIP and image verification, graceful restart and startup recovery.

@@ -3,7 +3,7 @@ $ErrorActionPreference='Stop'
 $qa=Join-Path (Split-Path $PSScriptRoot) 'dist\qa'
 $root=Join-Path $qa ([guid]::NewGuid().ToString('N'))
 [void](New-Item -ItemType Directory -Path $root)
-$copy=Join-Path $root 'MemoryWatchLite\MemoryWatchLite.exe'
+$copy=Join-Path $root 'MemoryWatchLite Desktop\MemoryWatchLite.exe'
 try {
     $env:MWL_TEST_ROOT=$root
     $setup=Start-Process "$qa\SetupProbe.exe" -WindowStyle Hidden -Wait -PassThru

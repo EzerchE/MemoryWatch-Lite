@@ -2,7 +2,6 @@
 $ErrorActionPreference='Stop'
 $root=Split-Path $PSScriptRoot
 . "$root\src\update.ps1"
-Add-Type -AssemblyName System.IO.Compression
 $qa=Join-Path $root 'dist\qa'
 $work=Join-Path $qa ('upgrade-'+[guid]::NewGuid().ToString('N'))
 [void](New-Item -ItemType Directory -Path $work)
@@ -10,23 +9,15 @@ $target=Join-Path $work 'MemoryWatchLite.exe'
 $fixture=Join-Path $qa 'Tray.exe'
 $version=(Get-Item $fixture).VersionInfo.ProductVersion
 $imageBytes=[IO.File]::ReadAllBytes($fixture)
-$buffer=[IO.MemoryStream]::new()
-$zip=[IO.Compression.ZipArchive]::new($buffer,[IO.Compression.ZipArchiveMode]::Create,$true)
-$entry=$zip.CreateEntry('MemoryWatchLite.exe').Open()
-$entry.Write($imageBytes,0,$imageBytes.Length)
-$entry.Dispose()
-[void]$zip.CreateEntry('README.md')
-$zip.Dispose()
-$archiveBytes=$buffer.ToArray()
 $testKey=[Security.Cryptography.RSACng]::new(3072)
 $testPin=[Convert]::ToBase64String($testKey.ExportParameters($false).Modulus)
-$message='MWL1|windows-x64|'+$version+'|'+(Get-Digest $archiveBytes)+'|'+(Get-Digest $imageBytes)
+$message='MWL2|windows-x64|'+$version+'|'+(Get-Digest $imageBytes)
 $signature=$testKey.SignData([Text.Encoding]::ASCII.GetBytes($message),[Security.Cryptography.HashAlgorithmName]::SHA256,[Security.Cryptography.RSASignaturePadding]::Pkcs1)
 $testKey.Dispose()
 $manifestBytes=[Text.Encoding]::ASCII.GetBytes($message+'|'+[Convert]::ToBase64String($signature))
 function Read-ReleaseBytes($url,$max){
-    if($url -ceq 'https://github.com/EzerchE/MemoryWatch-Lite/releases/latest/download/update-v1.txt'){return ,$manifestBytes}
-    if($url -ceq ('https://github.com/EzerchE/MemoryWatch-Lite/releases/download/v'+$version+'/MemoryWatch-Lite-v'+$version+'-windows-x64.zip')){return ,$archiveBytes}
+    if($url -ceq 'https://github.com/EzerchE/MemoryWatch-Lite/releases/latest/download/update-v2.txt'){return ,$manifestBytes}
+    if($url -ceq ('https://github.com/EzerchE/MemoryWatch-Lite/releases/download/v'+$version+'/MemoryWatchLite.exe')){return ,$imageBytes}
     throw 'Unexpected URL'
 }
 function Assert-Rejected([scriptblock]$action){
@@ -49,13 +40,14 @@ try{
     $bad[24]=$bad[24] -bxor 1
     Assert-Rejected {Confirm-Manifest $bad $testPin}
     Assert-Rejected {Confirm-Manifest $manifestBytes (Get-Content "$root\release.pub" -Raw).Trim()}
-    $bad=$archiveBytes.Clone()
+    $bad=$imageBytes.Clone()
     $bad[100]=$bad[100] -bxor 1
     Assert-Rejected {Get-Image $bad $meta}
+    Assert-Rejected {Get-Image ([byte[]](1,2,3)) $meta}
     $wrong=$meta.Clone()
     $wrong.Image='0'*64
-    Assert-Rejected {Get-Image $archiveBytes $wrong}
-    'PASS manifest pin, signature, archive and image tampering'
+    Assert-Rejected {Get-Image $imageBytes $wrong}
+    'PASS manifest pin, signature, size and image tampering'
     $originalStart=(Get-Command Start-Verified).ScriptBlock
     function Start-Verified($path,$expected){
         if($script:rejectLaunch){$script:rejectLaunch=$false;throw 'Simulated failed launch'}

@@ -829,7 +829,7 @@ unsafe fn run() -> u32 {
     }
     let mut name = [0u16; 64];
     let event = if cfg!(qa) {
-        r"Local\MemoryWatchLite.Test.v12"
+        r"Local\MemoryWatchLite.Test.v13"
     } else {
         r"Local\MemoryWatchLite.Public.v1"
     };
@@ -853,6 +853,18 @@ unsafe fn run() -> u32 {
     }
     #[cfg(tray)]
     {
+        #[cfg(not(qa))]
+        match setup::first_run() {
+            0 => {
+                CloseHandle(quit);
+                return 0;
+            }
+            2 => {
+                CloseHandle(quit);
+                return setup::start_installed();
+            }
+            _ => {}
+        }
         return run_live(quit, &mut watch.observer);
     }
     #[cfg(not(tray))]

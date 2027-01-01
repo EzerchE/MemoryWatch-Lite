@@ -1,10 +1,10 @@
 # Geliştirici tanılama araçları
 
-Bu araçlar kaynak koddan derlenir. dist/MemoryWatchLite.exe tanılama aracıdır. Yayımlanan ZIP aynı dosya adıyla Live sürümünü içerir.
+Bu araçlar kaynak koddan derlenir. dist/Diagnostic.exe tanılama aracıdır. Yayımlanan uygulama MemoryWatchLite.exe adıyla sunulur.
 
 ## İsteğe bağlı tanılama
 
-**MemoryWatchLite.exe** uygulama bazında ölçüm için kullanılır. İlk ölçümü hemen, diğerlerini 30 saniyede bir **apps-v5.csv** dosyasına yazar. **View.ps1** özeti gösterir. Aşağıdaki uygulama ölçümleri ve günlükler yalnızca örnekleme yapan modlarda geçerlidir.
+**Diagnostic.exe** uygulama bazında ölçüm için kullanılır. İlk ölçümü hemen, diğerlerini 30 saniyede bir **apps-v5.csv** dosyasına yazar. **View.ps1** özeti gösterir. Aşağıdaki uygulama ölçümleri ve günlükler yalnızca örnekleme yapan modlarda geçerlidir.
 
 Chrome, Edge, Firefox ve WebView2 ayrı gruplar halinde izlenir. **extra-apps.example.txt** dosyasını **extra-apps.txt** adıyla kopyalayıp her satıra bir program adını .exe uzantısı olmadan yazın. En fazla 12 ek uygulama izlenebilir.
 

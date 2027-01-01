@@ -21,10 +21,9 @@ try {
     if($modulus -cne (Get-Content $public -Raw).Trim()){throw 'Wrong signing key'}
     if($Initialize){"Pinned RSA $($rsa.KeySize) public key. Export policy $($key.ExportPolicy)";return}
     $version=(Get-Content VERSION -Raw).Trim()
-    $zip="dist\MemoryWatch-Lite-v$version-windows-x64.zip"
-    $bin='dist\Tray.exe'
+    $bin='dist\MemoryWatchLite.exe'
     if((Get-Item $bin).VersionInfo.ProductVersion -ne $version){throw 'Rebuild release'}
-    $payload="MWL1|windows-x64|$version|$((Get-FileHash $zip).Hash)|$((Get-FileHash $bin).Hash)"
+    $payload="MWL2|windows-x64|$version|$((Get-FileHash $bin).Hash)"
     $sig=$rsa.SignData([Text.Encoding]::ASCII.GetBytes($payload),[Security.Cryptography.HashAlgorithmName]::SHA256,[Security.Cryptography.RSASignaturePadding]::Pkcs1)
-    [IO.File]::WriteAllText((Join-Path $PSScriptRoot 'dist\update-v1.txt'),$payload+'|'+[Convert]::ToBase64String($sig))
+    [IO.File]::WriteAllText((Join-Path $PSScriptRoot 'dist\update-v2.txt'),$payload+'|'+[Convert]::ToBase64String($sig))
 }finally{$rsa.Dispose();$key.Dispose()}

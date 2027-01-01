@@ -131,6 +131,8 @@ pub struct Tray {
     data: IconData,
     normal: H,
     amber: H,
+    pub handoff: bool,
+    mute_cpu: bool,
     ready: H,
     added: bool,
 }
@@ -204,133 +206,139 @@ impl Tray {
         self.data.window
     }
     #[inline(never)]
-    unsafe fn menu(&self, observer: &mut focus::Observer) -> bool {
-        let w = self.data.window;
-        let menu = CreatePopupMenu();
-        if menu == 0 {
-            return false;
-        }
-        AppendMenuW(menu, 1, 0, self.data.tip.as_ptr());
-        AppendMenuW(menu, 0x800, 0, core::ptr::null());
-        if observer.active() {
-            observer.target.menu(menu);
-            let mut buf = [0; 160];
-            let mut text = Text {
-                buf: &mut buf,
-                len: 0,
-            };
-            let now = GetTickCount64();
-            let a = &observer.model.engine.alerts;
-            if let Some(base) = a.baseline() {
-                let _ = write!(
-                    text,
-                    "Usual CPU load {}% | Unusual episodes {}",
-                    base, a.count
-                );
-                AppendMenuW(
-                    menu,
-                    1,
-                    0,
-                    wide::<100>(core::str::from_utf8(&text.buf[..text.len]).unwrap_or("CPU"))
-                        .as_ptr(),
-                );
-                text.len = 0;
-            } else {
-                AppendMenuW(menu, 1, 0, wide::<64>("Learning typical CPU load").as_ptr());
+    unsafe fn build_menu(&self, observer: &focus::Observer) -> H {
+        let root = CreatePopupMenu();
+        let status = CreatePopupMenu();
+        let settings = CreatePopupMenu();
+        if root == 0 || status == 0 || settings == 0 {
+            for h in [root, status, settings] {
+                if h != 0 {
+                    DestroyMenu(h);
+                }
             }
+            return 0;
+        }
+        let add = |m: H, flags: u32, id: usize, s: &str| {
+            AppendMenuW(m, flags, id, wide::<160>(s).as_ptr());
+        };
+        let mut b = [0; 160];
+        let mut t = Text {
+            buf: &mut b,
+            len: 0,
+        };
+        let _ = write!(t, "Status   {} MiB free", free());
+        add(
+            root,
+            16,
+            status as usize,
+            core::str::from_utf8(&t.buf[..t.len]).unwrap_or("Status"),
+        );
+        add(root, 16, settings as usize, "Settings");
+        add(root, 0, 9, "Check and update");
+        add(root, 0, 4, "Buy me a coffee");
+        add(root, 0x800, 0, "");
+        add(root, 0, 1, "Exit");
+        AppendMenuW(status, 1, 0, self.data.tip.as_ptr());
+        let info = |line: &Text| {
+            add(
+                status,
+                1,
+                0,
+                core::str::from_utf8(&line.buf[..line.len]).unwrap_or("Status"),
+            )
+        };
+        if observer.active() {
+            let a = &observer.model.engine.alerts;
+            t.len = 0;
+            if let Some(base) = a.baseline() {
+                let _ = write!(t, "Usual CPU {}%  |  {} episodes", base, a.count);
+            } else {
+                let _ = write!(t, "Learning CPU load");
+            }
+            info(&t);
+            t.len = 0;
+            let now = GetTickCount64();
             observer.model.engine.describe(
                 performance::read(),
                 now,
                 observer.model.expected(now),
-                &mut text,
+                &mut t,
             );
-            AppendMenuW(
-                menu,
-                1,
-                0,
-                wide::<160>(core::str::from_utf8(&text.buf[..text.len]).unwrap_or("Performance"))
-                    .as_ptr(),
-            );
-            text.len = 0;
+            info(&t);
+            t.len = 0;
+            observer.model.summary(&mut t, now);
+            info(&t);
+            t.len = 0;
+            observer.model.stats(&mut t);
+            info(&t);
+            t.len = 0;
             let _ = write!(
-                text,
-                "Self memory hints: {} | Applied {} | Restored {}",
-                if observer.hint.fault {
-                    "Unavailable"
-                } else if observer.hint.disabled {
-                    "Off"
-                } else {
-                    "Auto"
-                },
-                observer.hint.applied,
-                observer.hint.restored
+                t,
+                "Memory hints  |  {} applied, {} restored",
+                observer.hint.applied, observer.hint.restored
             );
-            AppendMenuW(
-                menu,
-                1,
-                0,
-                wide::<160>(
-                    core::str::from_utf8(&text.buf[..text.len]).unwrap_or("Self memory hints"),
-                )
-                .as_ptr(),
-            );
-            if !observer.hint.fault {
-                AppendMenuW(
-                    menu,
-                    0,
-                    3,
-                    wide::<64>(if observer.hint.disabled {
-                        "Enable automatic memory hints"
-                    } else {
-                        "Disable automatic memory hints"
-                    })
-                    .as_ptr(),
-                );
-            }
-            text.len = 0;
-            observer.model.summary(&mut text, GetTickCount64());
-            AppendMenuW(
-                menu,
-                1,
-                0,
-                wide::<160>(core::str::from_utf8(&text.buf[..text.len]).unwrap_or("Learning"))
-                    .as_ptr(),
-            );
-            text.len = 0;
-            observer.model.stats(&mut text);
-            AppendMenuW(
-                menu,
-                1,
-                0,
-                wide::<160>(core::str::from_utf8(&text.buf[..text.len]).unwrap_or("")).as_ptr(),
-            );
-            AppendMenuW(
-                menu,
-                0,
-                2,
-                wide::<48>("Pause learning and clear history").as_ptr(),
-            );
+            info(&t);
         } else {
-            AppendMenuW(menu, 0, 2, wide::<48>("Start app learning").as_ptr());
+            add(status, 1, 0, "Learning paused");
         }
-        AppendMenuW(menu, 0x800, 0, core::ptr::null());
-        AppendMenuW(
-            menu,
-            0,
-            9,
-            wide::<64>("Check GitHub and install signed update").as_ptr(),
+        add(status, 0x800, 0, "");
+        add(status, 0, 8, "About");
+        add(status, 0, 15, "License");
+        setup::options(settings);
+        add(settings, 0x800, 0, "");
+        add(
+            settings,
+            if observer.active() { 8 } else { 0 },
+            2,
+            "Learn app switches",
         );
-        setup::options(menu);
-        AppendMenuW(menu, 0, 4, wide::<64>("Buy me a coffee - ezerche").as_ptr());
-        AppendMenuW(menu, 0, 8, wide::<64>("About MemoryWatch Lite").as_ptr());
-        AppendMenuW(menu, 0, 1, wide::<32>("Exit MemoryWatch Lite").as_ptr());
+        let flag = |on: bool| {
+            if !observer.active() {
+                1
+            } else if on {
+                8
+            } else {
+                0
+            }
+        };
+        add(settings, flag(!self.mute_cpu), 10, "CPU alerts");
+        add(
+            settings,
+            if observer.hint.fault {
+                1
+            } else {
+                flag(!observer.hint.disabled)
+            },
+            3,
+            "Automatic memory hints",
+        );
+        if observer.active() {
+            observer.target.menu(settings);
+        } else {
+            add(settings, 1, 0, "Choose a background app...");
+        }
+        root
+    }
+    #[inline(never)]
+    unsafe fn menu(&mut self, observer: &mut focus::Observer) -> bool {
+        let w = self.data.window;
+        let menu = self.build_menu(observer);
+        if menu == 0 {
+            return false;
+        }
         let mut point = [0; 2];
         GetCursorPos(point.as_mut_ptr());
         SetForegroundWindow(w);
         let item = TrackPopupMenu(menu, 0x182, point[0], point[1], 0, w, 0);
         if item == 2 {
             if observer.active() {
-                observer.stop();
+                if setup::message(
+                    w,
+                    "Pause learning, clear local history and remove the selected background app?",
+                    true,
+                ) {
+                    observer.stop();
+                }
             } else {
                 observer.start(w);
             }
@@ -342,12 +350,14 @@ impl Tray {
         match item{
             9=>{if !update::launch(){setup::message(w,"Windows PowerShell could not start. Download the ZIP from the official release page.",false);}},
             4=>setup::support(w),
-            5|6=>setup::action(w,item),
+            5|6|13|14=>{if observer.target.restored(){self.handoff=setup::action(w,item);}},
+            10=>self.mute_cpu=!self.mute_cpu,
+            15=>setup::license(w),
             7=>observer.target.choose(w),
             8=>{if setup::message(w,"Adaptive Windows performance assistant. Learns local CPU patterns, monitors memory pressure and helps idle apps yield memory. Checks GitHub only on request. Noncommercial use.\n\nSupport development at buymeacoffee.com/ezerche?",true){setup::support(w);}},
             _=>{}
         }
-        let exit = item == 1;
+        let exit = item == 1 || self.handoff;
         PostMessageW(w, 0, 0, 0);
         DestroyMenu(menu);
         exit
@@ -422,7 +432,7 @@ impl Tray {
                         let a = &mut observer.model.engine.alerts;
                         if a.pending {
                             a.pending = false;
-                            if !pressure && !cfg!(qa) {
+                            if !pressure && !self.mute_cpu && !cfg!(qa) {
                                 self.data.flags = 0x10;
                                 self.data.title = wide("Unusually high CPU load");
                                 self.data.info=wide("CPU use stayed above your usual range across app switches. If work feels slow, check Task Manager before starting more tasks.");
@@ -456,4 +466,28 @@ impl Tray {
         DestroyIcon(self.normal);
         DestroyIcon(self.amber);
     }
+}
+
+#[cfg(all(qa, setup_probe))]
+#[inline(never)]
+pub unsafe fn test_menu() -> bool {
+    #[link(name = "user32", kind = "raw-dylib")]
+    extern "system" {
+        fn GetMenuItemCount(menu: H) -> i32;
+        fn GetSubMenu(menu: H, pos: i32) -> H;
+        fn GetMenuItemID(menu: H, pos: i32) -> u32;
+    }
+    let t: Tray = zeroed();
+    let observer = &*core::ptr::addr_of!(DATA).cast::<Watch>();
+    let root = t.build_menu(&observer.observer);
+    let settings = GetSubMenu(root, 1);
+    let ok = GetMenuItemCount(root) == 6
+        && GetSubMenu(root, 0) != 0
+        && settings != 0
+        && GetMenuItemID(root, 2) == 9
+        && GetMenuItemID(root, 5) == 1
+        && GetMenuItemID(settings, 0) == 5
+        && GetMenuItemID(settings, 1) == 14;
+    DestroyMenu(root);
+    ok
 }

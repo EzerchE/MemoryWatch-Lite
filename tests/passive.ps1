@@ -14,6 +14,6 @@ try {
 }
 if(!$p.WaitForExit(6000) -or $p.ExitCode){throw 'Observation failed'}
 $line=Get-Content -LiteralPath $report -Raw
-if($line -notmatch '^switches=\d+ predictions=\d+ hits=\d+ previous_app_hits=\d+ model_bytes=\d+ intervals=\d+ applied=\d+ restored=\d+ fault=0\s*$'){throw 'Missing or invalid aggregate'}
+if($line -notmatch '^switches=\d+ predictions=\d+ hits=\d+ previous_app_hits=\d+ model_bytes=\d+ intervals=\d+ applied=\d+ restored=\d+ fault=0 cpu_baseline=\d+ cpu_alerts=\d+\s*$'){throw 'Missing or invalid aggregate'}
 $line
 Remove-Item -LiteralPath $report

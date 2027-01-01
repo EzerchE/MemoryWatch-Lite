@@ -6,6 +6,16 @@ Compare matched workloads with and without each change on the same hardware, wit
 
 These are evaluation criteria. Live does not time user actions or collect system-wide disk traces.
 
+## v0.13.0 compact desktop release
+
+The four-minute pre-change baseline used the v0.12 engine with extra aggregate reporting. It saw 22 switches, 12 valid intervals, a learned CPU baseline of 36% and no CPU alerts. One of three next-app predictions was correct. The observed peak private working set was 876 KiB.
+
+The v0.13 isolated run lasted 100 seconds with 11 samples. Private working set ranged from 68 to 892 KiB and private commit from 1248 to 1336 KiB. The process observed seven switches and four valid intervals. The CPU model was still warming up. A value of 101 in the QA baseline field denotes insufficient samples. No sustained anomaly was forced. The test does not establish that a balloon appeared. Shared pages, the update helper, dialogs, interactive menus and tray registration are outside these measurements.
+
+The isolated dialog and menu probe checks the portable default and presence of the install controls, two submenus and five top-level actions. No production sign-in value is changed. The update fixture tests a separate image, temporary signature and rollback. For post-release testing, tests\verify-release.ps1 checks the public EXE. In a session with no other monitor, tests\live-update.ps1 uses a simulated earlier version number with a real signed download, replacement and launch.
+
+For future releases update VERSION, both guides, file details and changelog. Build, package and sign with the original key. Publish MemoryWatchLite.exe and update-v2.txt on the stable GitHub release. Do not reuse the previous archive-based protocol.
+
 ## v0.12.0 signed updates and learned CPU alerts
 
 Two separate isolated sessions measured private resident pages every ten seconds. The installed monitor remained running independently. Measurements exclude icon registration, interactive menus, startup and the on-demand PowerShell process.

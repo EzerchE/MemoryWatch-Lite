@@ -1,23 +1,22 @@
-# MemoryWatch Lite v0.12.0
+# MemoryWatch Lite v0.13.0
 
 Windows için hafif bir performans yardımcısı. Uygulamalar arasındaki geçişlerinizi öğrenir, bellek baskısını izler ve seçtiğiniz boşta kalan uygulamanın bellek önceliğini kısa süreliğine düşürebilir. Amaç, etkin işlerinize kaynak bırakmaktır.
 
-[Windows x64 indir](https://github.com/EzerchE/MemoryWatch-Lite/releases/latest) · [Geliştirmeyi destekle](https://buymeacoffee.com/ezerche) · [English](https://github.com/EzerchE/MemoryWatch-Lite)
+[Windows x64 indir](https://github.com/EzerchE/MemoryWatch-Lite/releases/latest/download/MemoryWatchLite.exe) · [Geliştirmeyi destekle](https://buymeacoffee.com/ezerche) · [English](https://github.com/EzerchE/MemoryWatch-Lite)
 
-## Başlarken
+## Tek dosya, iki çalışma biçimi
 
-Önce eski sürümden tepsi menüsüyle çıkın. ZIP dosyasının SHA-256 özetini doğrulayın, arşivi çıkarın ve **MemoryWatchLite.exe** dosyasını yönetici yetkisi vermeden çalıştırın. Windows 11 22H2 veya üzeri, x64 ve x64 Visual C++ çalışma zamanı gerekir. EXE imzasızdır.
+Eski sürüm açıksa menüsünden çıkın. **MemoryWatchLite.exe** dosyasını yazılabilir bir klasöre indirip yönetici izni vermeden açın. Windows 11 22H2 veya üzeri, x64 ve Visual C++ x64 çalışma zamanı gerekir. İlk EXE'nin Authenticode imzası yoktur. SHA-256 değerini sürüm notlarıyla karşılaştırın.
 
-- **Taşınabilir kullanım** — Çalıştırmanız yeterli. Kurulum ve başlangıç kaydı yapılmaz. Durum ve ayarlar için tepsi simgesine tıklayın.
-- **Install for this user** — EXE'yi %LOCALAPPDATA%\MemoryWatchLite klasörüne kopyalar ve klasörü açar. Otomatik başlatma ayrı bir seçimdir. Açık taşınabilir kopya siz çıkana kadar çalışır. Sonraki açılışta kurulu kopyayı kullanın.
-- **Start at Windows sign-in** — Kurulu kopyanın menüsünden Windows oturum açılışında çalışmayı açıp kapatın. Eski başlangıç kısayollarını ayrıca kontrol edin.
-- **Kaldırma veya güncelleme** — Kaldırmadan önce kurulu kopyada otomatik başlatmayı kapatın. Menüden çıkıp yalnızca kurulu EXE'yi silin. Güncellemek için çıktıktan sonra EXE'yi yeni dosyayla değiştirin. Kurulum mevcut dosyaların üzerine yazmaz.
+- **Portable** dosyanın bulunduğu klasörde çalışır ve başlangıç kaydı oluşturmaz. İndirilen dosyayı elle açtığınızda tercih yeniden sorulur.
+- **Install for this user** dosyayı %LOCALAPPDATA%\MemoryWatchLite Desktop klasörüne kopyalar ve kurulu sürümü çalıştırır. İsterseniz **Start at Windows sign-in** kutusunu işaretleyin. Kurulu kopya doğrudan açılır.
+- **Settings** menüsünde başlangıç, öğrenme, CPU uyarıları, bellek önceliği ve arka plan uygulaması ayarları vardır. Taşınabilir kullanımdan otomatik başlangıca geçmek için **Install and start at sign-in** seçeneğini kullanın. Başlangıç tercihi kalıcıdır. Öğrenme ve uyarı ayarları oturum içindir.
+- **Status** menüsünde CPU ve bellek durumu, tahminler, sürüm ve lisans bulunur. Menü açıldığında geçici öncelik değişiklikleri geri alınır.
+- Kaldırmak için kurulu kopyada otomatik başlatmayı kapatın, **Exit** ile çıkın ve kurulu EXE'yi silin. Kurulum mevcut dosyaların üzerine yazmaz. Tanınan eski başlangıç kaydı yalnızca onayınızla değiştirilir.
 
-## Tek tıkla GitHub güncellemesi
+## Tek tıkla güncelleme
 
-Tepsi menüsündeki **Check GitHub and install signed update** seçeneği daha yeni kararlı bir sürüm bulursa indirip uygulamayı yeniden başlatır. Dosya adını değiştirmeyin. Klasör yerel ve yazılabilir olmalıdır. Yeniden başlatma sonrası öğrenme sıfırdan başlar ve seçili arka plan uygulaması unutulur. Live çıkmadan önce öncelikleri geri yüklemeyi dener.
-
-Windows PowerShell 5.1 yalnızca istek üzerine çalışır. Gömülü açık anahtarla sürüm imzasını, ardından ZIP ve EXE özetlerini doğrular. İlk EXE'nin Windows Authenticode imzası yoktur. İlk kopyayı resmî GitHub sayfasından indirin. 0.12 öncesinden geçiş bir kez elle yapılır.
+v0.12 veya daha eski bir sürümden bir kez elle geçin. Bundan sonra **Check and update** seçeneği GitHub'daki sürüm imzasını ve EXE özetini doğrular. Yalnızca MemoryWatch yeniden başlar. Dosya adını değiştirmeyin. Windows PowerShell 5.1 yardımcısı sadece istek üzerine çalışır. Açık anahtar uygulamaya gömülüdür. Güncellemeden önce öncelikler geri yüklenir, yeni oturumda öğrenme sıfırdan başlar.
 
 Doğrulama başarısızsa güncelleme yapılmaz. Yeni sürüm başlatılamazsa veya açılışta kapanırsa yardımcı işlem eski sürüme dönmeyi dener. Açılış doğrulanamazsa yedek EXE'nin yanında kalır. Elle geri yüklemeden önce Live'ı kapatın. Sürekli çalışan güncelleme servisi veya zamanlanmış görev yoktur.
 
@@ -37,6 +36,6 @@ Windows hangi sayfaların RAM'den çıkarılacağına karar verir. Yeniden okuma
 
 ## Öğrenme ve gizlilik
 
-En fazla 24 uygulama adı ve geçiş alışkanlıkları yalnızca RAM'de tutulur. Pencere başlıkları, tuşlar ve adresler okunmaz. Telemetri ve etkinlik günlüğü yoktur. **Disable automatic memory hints** izleyicinin kendi öncelik değişikliklerini kapatır. **Pause learning and clear history** öğrenmeyi durdurur, uygulama seçimini kaldırır ve geçmişi siler. Yeniden başlatıldığında öğrenme sıfırdan başlar.
+En fazla 24 uygulama adı ve geçiş alışkanlıkları yalnızca RAM'de tutulur. Pencere başlıkları, tuşlar ve adresler okunmaz. Telemetri ve etkinlik günlüğü yoktur. **Automatic memory hints** seçimini kaldırmak izleyicinin kendi öncelik değişikliklerini kapatır. **Learn app switches** seçimini kaldırmak öğrenmeyi durdurur, uygulama seçimini kaldırır ve geçmişi siler. Yeniden başlatıldığında öğrenme sıfırdan başlar.
 
-[Ölçümler](https://github.com/EzerchE/MemoryWatch-Lite/blob/v0.12.0/BENCHMARK.md) · [Geliştirici araçları](https://github.com/EzerchE/MemoryWatch-Lite/blob/v0.12.0/DIAGNOSTICS.tr.md) · [Ticari olmayan kullanım lisansı](https://github.com/EzerchE/MemoryWatch-Lite/blob/v0.12.0/LICENSE) · [Kahve ısmarla](https://buymeacoffee.com/ezerche)
+[Ölçümler](https://github.com/EzerchE/MemoryWatch-Lite/blob/v0.13.0/BENCHMARK.md) · [Geliştirici araçları](https://github.com/EzerchE/MemoryWatch-Lite/blob/v0.13.0/DIAGNOSTICS.tr.md) · [Ticari olmayan kullanım lisansı](https://github.com/EzerchE/MemoryWatch-Lite/blob/v0.13.0/LICENSE) · [Kahve ısmarla](https://buymeacoffee.com/ezerche)

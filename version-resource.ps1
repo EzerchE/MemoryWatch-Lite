@@ -52,7 +52,7 @@ $values=[ordered]@{
     ProductVersion="$Version"
     OriginalFilename='MemoryWatchLite.exe'
     CompanyName='MemoryWatch Lite contributors'
-    Comments='Learned CPU alerts and signed GitHub updates | https://buymeacoffee.com/ezerche'
+    Comments='Portable or installed | CPU alerts and signed updates | https://buymeacoffee.com/ezerche'
     LegalCopyright='Copyright MemoryWatch Lite contributors. Noncommercial use.'
 }
 foreach($pair in $values.GetEnumerator()){
@@ -73,5 +73,42 @@ $size=$stream.Position-64
 Align-Block
 $stream.Position=32
 Write-Dword $size
+# Entry dialog (RT_DIALOG 101). Stored as a resource, no UI toolkit.
+$stream.Position=$stream.Length
+$header=$stream.Position
+Write-Dword 0
+Write-Dword 32
+foreach($v in 65535,5,65535,101){Write-Word $v}
+Write-Dword 0
+Write-Word 48
+Write-Word 1033
+Write-Dword 0
+Write-Dword 0
+$start=$stream.Position
+Write-Dword 0x80C808C0L
+Write-Dword 0
+foreach($v in 7,0,0,246,120,0,0){Write-Word $v}
+Write-Wide "MemoryWatch Lite  $Version"
+Write-Word 9
+Write-Wide 'Segoe UI'
+function Write-Control($id,$class,$bits,$x,$y,$width,$height,$title){
+    Align-Block
+    Write-Dword (0x50000000 -bor $bits)
+    Write-Dword 0
+    foreach($v in $x,$y,$width,$height,$id,65535,$class){Write-Word $v}
+    Write-Wide $title
+    Write-Word 0
+}
+Write-Control 100 130 0 12 9 224 12 'How would you like to run MemoryWatch Lite?'
+Write-Control 10 128 65545 12 27 220 12 'Portable'
+Write-Control 101 130 0 24 40 213 12 'Run here without installing or changing startup.'
+Write-Control 11 128 65545 12 55 220 12 'Install for this user'
+Write-Control 12 128 65539 24 70 208 12 'Start at Windows sign-in'
+Write-Control 1 128 65537 116 94 56 17 'Continue'
+Write-Control 2 128 65536 178 94 56 17 'Cancel'
+$length=$stream.Position-$start
+Align-Block
+$stream.Position=$header
+Write-Dword $length
 [IO.File]::WriteAllBytes($OutputPath,$stream.ToArray())
 $w.Dispose()

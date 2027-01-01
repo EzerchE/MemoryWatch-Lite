@@ -6,8 +6,8 @@ $root=Split-Path $PSScriptRoot
 $base='https://github.com/EzerchE/MemoryWatch-Lite/releases/'
 $pin=(Get-Content "$root\release.pub" -Raw).Trim()
 $v=(Get-Content "$root\VERSION" -Raw).Trim()
-$manifest=Confirm-Manifest (Read-ReleaseBytes ($base+'latest/download/update-v1.txt') 2048) $pin
+$manifest=Confirm-Manifest (Read-ReleaseBytes ($base+'latest/download/update-v2.txt') 2048) $pin
 if($manifest.Version.ToString() -cne $v){throw 'Unexpected live version'}
-$payload=Get-Image (Read-ReleaseBytes ($base+'download/v'+$v+'/MemoryWatch-Lite-v'+$v+'-windows-x64.zip') 4194304) $manifest
-if((Get-Digest $payload) -cne (Get-FileHash "$root\dist\Tray.exe").Hash){throw 'Unexpected binary'}
-"PASS live signature, version, archive, EXE and local build match v$v"
+$payload=Get-Image (Read-ReleaseBytes ($base+'download/v'+$v+'/MemoryWatchLite.exe') 4194304) $manifest
+if((Get-Digest $payload) -cne (Get-Digest ([IO.File]::ReadAllBytes("$root\dist\Tray.exe")))){throw 'Unexpected binary'}
+"PASS live signature, version, EXE and local build match v$v"

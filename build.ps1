@@ -1,5 +1,5 @@
 # Build portable x64 binaries with the linker included in Rust for Windows.
-param([switch]$WithProbe,[switch]$IsolatedTests,[switch]$ReplayOnly)
+param([switch]$WithProbe,[switch]$IsolatedTests,[switch]$ReplayOnly,[switch]$LiveOnly)
 $ErrorActionPreference = 'Stop'
 Set-Location -LiteralPath $PSScriptRoot
 $version=(Get-Content VERSION -Raw).Trim()
@@ -15,8 +15,10 @@ $common = @('--edition','2021','--target','x86_64-pc-windows-msvc',
     '-C','opt-level=s','-C','link-arg=/ENTRY:start','-C','link-arg=/NODEFAULTLIB',
     '-C','link-arg=/DYNAMICBASE','-C','link-arg=/NXCOMPAT','-C','link-arg=/Brepro',
     '-C','strip=symbols')
-$targets = [ordered]@{ MemoryWatchLite=''; Tray='tray'; Adaptive='adaptive'; Reclaim='adaptive,reclaim'; StopWatch='stop'; SelfTest='selftest'; SeedStateProbe='stateprobe,seed'; ReadStateProbe='stateprobe' }
+$targets = [ordered]@{ Diagnostic=''; Tray='tray'; Adaptive='adaptive'; Reclaim='adaptive,reclaim'; StopWatch='stop'; SelfTest='selftest'; SeedStateProbe='stateprobe,seed'; ReadStateProbe='stateprobe' }
 if($IsolatedTests){
+    $targets.Remove('Diagnostic')
+    $targets['MemoryWatchLite']=''
     $targets['LauncherProbe']='tray,launcher_probe'
     $targets['SetupProbe']='tray,setup_probe'
     $targets['BackgroundProbe']='tray,bg_probe'
@@ -34,6 +36,7 @@ if($ReplayOnly){
     if(!$IsolatedTests){throw 'Replay requires -IsolatedTests'}
     $targets=[ordered]@{HintReplayProbe='tray,replay'}
 }
+if($LiveOnly){$targets=[ordered]@{Tray='tray';StopWatch='stop'}}
 foreach ($item in $targets.GetEnumerator()) {
     $options = @()
     $out='dist'
@@ -44,7 +47,7 @@ foreach ($item in $targets.GetEnumerator()) {
     }
     if ($item.Value) { foreach ($flag in $item.Value.Split(',')) { $options += @('--cfg',$flag) } }
     if ($item.Key -like "*Probe" -or $item.Key -eq "Tray") { $options += @("-A","dead_code") }
-    if($item.Key -eq 'Tray'){
+    if($item.Key -in 'Tray','SetupProbe'){
         $res=Join-Path $PSScriptRoot "$out\version.res"
         & "$PSScriptRoot\version-resource.ps1" -Version $version -OutputPath $res
         $options+=@('-C',"link-arg=$res")

@@ -77,7 +77,7 @@ unsafe fn paths() -> Option<(Path, Path, Path)> {
         return None;
     }
     let mut i = n;
-    for c in r"\MemoryWatchLite".encode_utf16() {
+    for c in r"\MemoryWatchLite Desktop".encode_utf16() {
         folder[i] = c;
         i += 1;
     }
@@ -101,6 +101,10 @@ unsafe fn install(src: &Path, folder: &Path, dst: &Path) -> bool {
 // Only manage the exact quoted path that this installer uses.
 #[inline(never)]
 unsafe fn startup(dst: &Path, change: Option<bool>) -> Option<bool> {
+    manage(dst, change, false)
+}
+#[inline(never)]
+unsafe fn manage(dst: &Path, change: Option<bool>, migrate: bool) -> Option<bool> {
     let key = wide::<96>(KEY);
     let name = wide::<48>(VALUE);
     let n = dst.iter().position(|&v| v == 0)?;
@@ -120,6 +124,7 @@ unsafe fn startup(dst: &Path, change: Option<bool>) -> Option<bool> {
         &mut size,
     ) {
         2 => false,
+        0 if migrate && change == Some(true) && legacy(dst, &buf) => false,
         0 if buf == command && size == ((n + 3) * 2) as u32 => true,
         _ => return None,
     };
@@ -139,9 +144,159 @@ unsafe fn startup(dst: &Path, change: Option<bool>) -> Option<bool> {
         _ => Some(enabled),
     }
 }
+
+#[link(name = "user32", kind = "raw-dylib")]
+extern "system" {
+    fn DialogBoxParamW(
+        instance: H,
+        template: usize,
+        parent: H,
+        cb: unsafe extern "system" fn(H, u32, usize, H) -> H,
+        param: H,
+    ) -> H;
+    fn EndDialog(w: H, result: H) -> i32;
+    fn CheckRadioButton(w: H, first: i32, last: i32, selected: i32) -> i32;
+    fn IsDlgButtonChecked(w: H, id: i32) -> u32;
+    fn GetDlgItem(w: H, id: i32) -> H;
+    fn EnableWindow(w: H, enable: i32) -> i32;
+}
+#[link(name = "kernel32", kind = "raw-dylib")]
+extern "system" {
+    fn GetModuleHandleW(name: usize) -> H;
+    fn GetCommandLineW() -> *const u16;
+    fn lstrlenW(s: *const u16) -> i32;
+}
+unsafe extern "system" fn dialog(w: H, msg: u32, a: usize, b: H) -> H {
+    if msg == 0x110 {
+        CheckRadioButton(w, 10, 11, 10);
+        EnableWindow(GetDlgItem(w, 12), 0);
+        #[cfg(qa)]
+        if b == 101 {
+            let ok = (1..=2).chain(10..=12).all(|i| GetDlgItem(w, i) != 0)
+                && IsDlgButtonChecked(w, 10) == 1;
+            EndDialog(w, if ok { 42 } else { 0 });
+        }
+        let _ = b;
+        return 1;
+    }
+    if msg == 0x10 {
+        EndDialog(w, 0);
+        return 1;
+    }
+    if msg != 0x111 {
+        return 0;
+    }
+    match a & 65535 {
+        i @ (10 | 11) => {
+            CheckRadioButton(w, 10, 11, i as i32);
+            EnableWindow(GetDlgItem(w, 12), (i == 11) as i32);
+        }
+        1 => {
+            EndDialog(
+                w,
+                if IsDlgButtonChecked(w, 11) == 1 {
+                    2 + IsDlgButtonChecked(w, 12) as H
+                } else {
+                    1
+                },
+            );
+        }
+        2 => {
+            EndDialog(w, 0);
+        }
+        _ => return 0,
+    }
+    1
+}
+unsafe fn select_mode(test: H) -> H {
+    DialogBoxParamW(GetModuleHandleW(0), 101, 0, dialog, test)
+}
+fn legacy(dst: &Path, command: &[u16]) -> bool {
+    let Some(n) = dst.iter().position(|&c| c == 0) else {
+        return false;
+    };
+    let suffix = r"\MemoryWatchLite Desktop\MemoryWatchLite.exe";
+    if !ends(&dst[..n], suffix) {
+        return false;
+    }
+    let prefix = &dst[..n - suffix.len()];
+    [
+        r"\MemoryWatchLite\Live\Tray.exe",
+        r"\MemoryWatchLite\MemoryWatchLite.exe",
+    ]
+    .iter()
+    .any(|tail| {
+        let len = prefix.len() + tail.len() + 2;
+        command[0] == 34
+            && command[1..1 + prefix.len()] == *prefix
+            && ends(&command[..len - 1], tail)
+            && command[len - 1] == 34
+            && command[len..].iter().all(|&v| v == 0)
+    })
+}
+unsafe fn enable(w: H, dst: &Path) {
+    if startup(dst,None).is_none() && message(w,"Replace the sign-in entry only if it points to a recognized older MemoryWatch Lite copy? This leaves the old files intact.",true) && manage(dst,Some(true),true)==Some(true){return;}
+    if startup(dst, Some(true)) != Some(true) {
+        message(w,"Startup is already managed by another entry or Windows blocked the change. Check Startup apps. No other entry was overwritten.",false);
+    }
+}
+#[inline(never)]
+pub unsafe fn first_run() -> i32 {
+    let p = GetCommandLineW();
+    if ends(
+        core::slice::from_raw_parts(p, lstrlenW(p) as usize),
+        " --resume",
+    ) {
+        return 1;
+    }
+    let paths = paths();
+    if paths.as_ref().is_some_and(|(src, _, dst)| src == dst) {
+        return 1;
+    }
+    loop {
+        match select_mode(0) {
+            0 => return 0,
+            1 => return 1,
+            i @ (2 | 3) => {
+                if let Some((src, folder, dst)) = &paths {
+                    if install(src, folder, dst) {
+                        if i == 3 {
+                            enable(0, dst);
+                        }
+                        return 2;
+                    }
+                }
+                message(0,"Installation unavailable or a copy already exists. Open the installed copy or choose Portable. No file was overwritten.",false);
+            }
+            _ => {
+                return message(0, "Setup dialog unavailable. Run portable instead?", true) as i32;
+            }
+        }
+    }
+}
+#[inline(never)]
+pub unsafe fn start_installed() -> u32 {
+    if let Some((_, folder, dst)) = paths() {
+        if ShellExecuteW(0, 0, dst.as_ptr(), 0, folder.as_ptr() as usize, 1) > 32 {
+            return 0;
+        }
+    }
+    message(
+        0,
+        "Could not launch the installed copy. Please open it from LocalAppData.",
+        false,
+    );
+    48
+}
 #[inline(never)]
 pub unsafe fn options(menu: H) {
     let Some((src, _, dst)) = paths() else {
+        tray::AppendMenuW(
+            menu,
+            1,
+            0,
+            wide::<64>("Start at sign-in unavailable").as_ptr(),
+        );
         return;
     };
     if src == dst {
@@ -153,41 +308,57 @@ pub unsafe fn options(menu: H) {
                 wide::<48>("Start at Windows sign-in").as_ptr(),
             );
         } else {
-            tray::AppendMenuW(menu, 1, 0, wide::<48>("Startup entry unavailable").as_ptr());
+            tray::AppendMenuW(menu, 0, 13, wide::<48>("Startup conflict...").as_ptr());
         }
     } else {
         tray::AppendMenuW(menu, 0, 5, wide::<48>("Install for this user...").as_ptr());
+        tray::AppendMenuW(
+            menu,
+            0,
+            14,
+            wide::<64>("Install and start at sign-in...").as_ptr(),
+        );
     }
 }
 #[inline(never)]
-pub unsafe fn action(w: H, item: i32) {
+pub unsafe fn action(w: H, item: i32) -> bool {
     let Some((src, folder, dst)) = paths() else {
-        return;
+        return false;
     };
-    if item == 5 && src != dst {
+    if (item == 5 || item == 14) && src != dst {
         if !message(
             w,
-            r"Copy MemoryWatchLite.exe to %LOCALAPPDATA%\MemoryWatchLite for your account? No administrator access or automatic startup is required.",
+            if item == 5 {
+                "Install for this user and switch to the installed copy?"
+            } else {
+                "Install, start at Windows sign-in and switch to the installed copy?"
+            },
             true,
         ) {
-            return;
+            return false;
         }
         if !install(&src, &folder, &dst) {
-            message(w,"Cannot install. Existing files are never overwritten. For upgrades, exit the old copy and replace its EXE manually.",false);
-            return;
+            message(
+                w,
+                "Cannot install. Existing files are never overwritten.",
+                false,
+            );
+            return false;
         }
-        let yes=message(w,"Installed. Start the installed copy at Windows sign-in? This portable session will keep running until you exit.",true);
-        if yes && startup(&dst, Some(true)) != Some(true) {
-            message(w, "Installed, but startup could not be enabled.", false);
+        if item == 14 {
+            enable(w, &dst);
         }
-        ShellExecuteW(w, 0, folder.as_ptr(), 0, 0, 1);
+        return true;
     } else if item == 6 && src == dst {
         if let Some(on) = startup(&dst, None) {
             if startup(&dst, Some(!on)) != Some(!on) {
-                message(w, "Could not change the startup setting.", false);
+                message(w, "Could not change startup.", false);
             }
         }
+    } else if item == 13 {
+        enable(w, &dst);
     }
+    false
 }
 #[cfg(all(qa, setup_probe))]
 #[inline(never)]
@@ -195,7 +366,16 @@ pub unsafe fn check() -> bool {
     let Some((src, folder, dst)) = paths() else {
         return false;
     };
-    if startup(&dst, None) != Some(false)
+    let sample = wide::<260>(r"D:\Test\MemoryWatchLite Desktop\MemoryWatchLite.exe");
+    if !legacy(
+        &sample,
+        &wide::<264>(r#""D:\Test\MemoryWatchLite\Live\Tray.exe""#),
+    ) || legacy(
+        &sample,
+        &wide::<264>(r#""D:\Other\MemoryWatchLite\Live\Tray.exe""#),
+    ) || !tray::test_menu()
+        || select_mode(101) != 42
+        || startup(&dst, None) != Some(false)
         || !install(&src, &folder, &dst)
         || install(&src, &folder, &dst)
     {
@@ -207,4 +387,18 @@ pub unsafe fn check() -> bool {
     let ok = startup(&dst, None) == Some(true) && startup(&src, Some(false)).is_none();
     let removed = startup(&dst, Some(false)) == Some(false);
     ok && removed && startup(&dst, None) == Some(false)
+}
+
+#[inline(never)]
+pub unsafe fn license(w: H) {
+    static mut TEXT: [u16; 4096] = [0; 4096];
+    let ptr = core::ptr::addr_of_mut!(TEXT).cast::<u16>();
+    for (i, c) in include_str!("../LICENSE")
+        .encode_utf16()
+        .take(4095)
+        .enumerate()
+    {
+        *ptr.add(i) = c;
+    }
+    MessageBoxW(w, ptr, wide::<48>("Noncommercial license").as_ptr(), 0x40);
 }
