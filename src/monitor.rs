@@ -121,6 +121,8 @@ mod background;
 mod focus;
 #[cfg(any(tray, selftest))]
 mod habits;
+#[cfg(tray)]
+mod history;
 #[cfg(any(tray, selftest))]
 mod performance;
 #[cfg(tray)]
@@ -747,6 +749,10 @@ unsafe fn run() -> u32 {
     #[cfg(all(qa, tray, launcher_probe))]
     if cfg!(launcher_probe) {
         return if update::launch() { 0 } else { 67 };
+    }
+    #[cfg(all(qa, tray, history_probe))]
+    if cfg!(history_probe) {
+        return history::probe(&mut watch.observer);
     }
     #[cfg(all(qa, tray, setup_probe))]
     if cfg!(setup_probe) {

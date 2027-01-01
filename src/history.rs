@@ -1,0 +1,424 @@
+//! Bounded user-local aggregates. Never execute startup commands.
+use super::*;
+use tray::wide;
+const HKCU: H = -2147483647;
+const PATH: &str = if cfg!(qa) {
+    r"Software"
+} else {
+    r"Software\MemoryWatchLite"
+};
+const VALUE: &str = if cfg!(qa) {
+    "MemoryWatchLite.Test.Habits.v17"
+} else {
+    "HabitsV1"
+};
+const RUN: &str = r"Software\Microsoft\Windows\CurrentVersion\Run";
+// Stable slots. Restrict recommendations to optional media and game clients.
+const CLIENTS: [(&str, &str); 6] = [
+    ("Steam", "steam"),
+    ("Spotify", "spotify"),
+    ("EpicGamesLauncher", "epicgameslauncher"),
+    ("GOG Galaxy", "galaxyclient"),
+    ("Battle.net", "battle.net"),
+    ("EA Desktop", "eadesktop"),
+];
+const LEN: usize = 864;
+fn day() -> u32 {
+    (utc_ms() / 86_400_000) as u32
+}
+fn floor(total: u32) -> u32 {
+    (total / 128).clamp(48, 192)
+}
+fn checksum_ok(b: &[u8; LEN], today: u32) -> bool {
+    b[..4] == *b"MW17"
+        && checksum(&b[..LEN - 4]).to_le_bytes() == b[LEN - 4..]
+        && today.wrapping_sub(u32::from_le_bytes(b[4..8].try_into().unwrap())) < 30
+}
+unsafe fn read(b: &mut [u8; LEN]) -> Result<usize, ()> {
+    if cfg!(qa) && !cfg!(history_probe) {
+        return Ok(0);
+    }
+    let mut size = LEN as u32;
+    match setup::RegGetValueW(
+        HKCU,
+        wide::<64>(PATH).as_ptr(),
+        wide::<64>(VALUE).as_ptr(),
+        8,
+        0,
+        b.as_mut_ptr().cast(),
+        &mut size,
+    ) {
+        0 => Ok(size as usize),
+        2 => Ok(0),
+        _ => Err(()),
+    }
+}
+unsafe fn write_record(b: &[u8]) -> bool {
+    if cfg!(qa) && !cfg!(history_probe) {
+        return true;
+    }
+    setup::RegSetKeyValueW(
+        HKCU,
+        wide::<64>(PATH).as_ptr(),
+        wide::<64>(VALUE).as_ptr(),
+        3,
+        b.as_ptr().cast(),
+        b.len() as u32,
+    ) == 0
+}
+fn executable(cmd: &[u16]) -> Option<&[u16]> {
+    let end = cmd.iter().position(|&v| v == 0)?;
+    let cmd = &cmd[..end];
+    let p = if cmd.first() == Some(&34) {
+        let n = cmd[1..].iter().position(|&v| v == 34)? + 1;
+        if n + 1 < cmd.len() && cmd[n + 1] != 32 {
+            return None;
+        }
+        &cmd[1..n]
+    } else {
+        cmd.split(|&v| v == 32).next()?
+    };
+    (p.len() > 6 && p[1] == 58 && p[2] == 92 && ends(p, ".exe")).then_some(p)
+}
+#[inline(never)]
+unsafe fn registration(i: usize, cmd: &mut [u16; 512]) -> Option<&[u16]> {
+    let mut n = 1024;
+    if setup::RegGetValueW(
+        HKCU,
+        wide::<64>(RUN).as_ptr(),
+        wide::<40>(CLIENTS[i].0).as_ptr(),
+        2,
+        0,
+        cmd.as_mut_ptr(),
+        &mut n,
+    ) != 0
+        || n > 1024
+    {
+        return None;
+    }
+    let path = executable(&cmd[..n as usize / 2])?;
+    (label(&stem(path)?) == CLIENTS[i].1).then_some(path)
+}
+#[inline(never)]
+unsafe fn commit(pid: u32, path: &[u16], session: u32) -> u32 {
+    let mut sid = 0;
+    if ProcessIdToSessionId(pid, &mut sid) == 0 || sid != session {
+        return 0;
+    }
+    let h = OpenProcess(0x1000, 0, pid);
+    if h == 0 {
+        return 0;
+    }
+    let mut full = [0; 512];
+    let mut n = 512;
+    let mut mem: Mem = zeroed();
+    mem.cb = size_of::<Mem>() as u32;
+    let ok = QueryFullProcessImageNameW(h, 0, full.as_mut_ptr(), &mut n) != 0
+        && path == &full[..n as usize]
+        && K32GetProcessMemoryInfo(h, &mut mem, mem.cb) != 0;
+    CloseHandle(h);
+    if ok {
+        (mem.commit as u64 / M) as u32
+    } else {
+        0
+    }
+}
+#[derive(Default)]
+pub struct History {
+    today: u32,
+    first: u64,
+    switches: u32,
+    sampled: bool,
+    // Bits represent distinct UTC days, newest in bit zero.
+    heavy: [u16; 6],
+    used: [u16; 6],
+    mib: [u16; 6],
+    dirty: bool,
+    saved: u64,
+    pub failed: bool,
+    restored: bool,
+}
+impl History {
+    fn roll(&mut self, d: u32) {
+        if d == self.today {
+            return;
+        }
+        let gap = d.wrapping_sub(self.today);
+        for v in self.heavy.iter_mut().chain(self.used.iter_mut()) {
+            *v = v.checked_shl(gap).unwrap_or(0) & 0x3fff;
+        }
+        self.today = d;
+        self.first = 0;
+        self.switches = 0;
+        self.sampled = false;
+    }
+    fn observe(&mut self, name: &str, now: u64) {
+        if self.first == 0 {
+            self.first = now;
+        }
+        self.switches = self.switches.saturating_add(1);
+        self.dirty = true;
+        if let Some(i) = CLIENTS.iter().position(|c| c.1 == name) {
+            self.used[i] |= 1;
+        }
+    }
+    fn qualified(&self, now: u64) -> bool {
+        !self.sampled && self.switches >= 20 && now.saturating_sub(self.first) >= 900_000
+    }
+    fn measure(&mut self, i: usize, mib: u32, total: u32) {
+        if total != 0 && mib >= floor(total) {
+            self.heavy[i] |= 1;
+            self.mib[i] = mib.min(65535) as u16;
+        }
+    }
+    fn best(&self) -> Option<usize> {
+        (0..CLIENTS.len())
+            .filter(|&i| {
+                self.used[i] == 0 && self.heavy[i] & 1 != 0 && self.heavy[i].count_ones() >= 7
+            })
+            .max_by_key(|&i| self.mib[i])
+    }
+    #[inline(never)]
+    unsafe fn survey(&mut self, session: u32, total: u32) {
+        self.sampled = true;
+        let mut cmd = [0; 512];
+        let mut eligible = [false; 6];
+        for i in 0..6 {
+            eligible[i] = registration(i, &mut cmd).is_some();
+        }
+        if !eligible.contains(&true) {
+            return;
+        }
+        let snap = CreateToolhelp32Snapshot(2, 0);
+        if snap == -1 {
+            return;
+        }
+        let mut e: Entry = zeroed();
+        e.size = size_of::<Entry>() as u32;
+        let mut ok = Process32FirstW(snap, &mut e);
+        let mut peak = [0; 6];
+        while ok != 0 {
+            let end = e.name.iter().position(|&v| v == 0).unwrap_or(e.name.len());
+            if let Some(key) = stem(&e.name[..end]) {
+                if let Some(i) = CLIENTS.iter().position(|c| c.1 == label(&key)) {
+                    if eligible[i] {
+                        if let Some(path) = registration(i, &mut cmd) {
+                            peak[i] = peak[i].max(commit(e.pid, path, session));
+                        }
+                    }
+                }
+            }
+            ok = Process32NextW(snap, &mut e);
+        }
+        CloseHandle(snap);
+        for i in 0..6 {
+            self.measure(i, peak[i], total);
+        }
+    }
+    pub unsafe fn status(&self, t: &mut Text) -> bool {
+        if self.failed {
+            let _ = write!(t, "History unavailable | Session only");
+            return false;
+        }
+        if let Some(i) = self.best().filter(|_| self.today == day()) {
+            if registration(i, &mut [0; 512]).is_some() {
+                let _ = write!(
+                    t,
+                    "Review {} at sign-in | {} days, {} MiB commit",
+                    CLIENTS[i].0,
+                    self.heavy[i].count_ones(),
+                    self.mib[i]
+                );
+                return true;
+            }
+        }
+        let _ = write!(
+            t,
+            "{} | No startup suggestion",
+            if self.restored {
+                "History loaded"
+            } else {
+                "Learning locally"
+            }
+        );
+        false
+    }
+}
+
+impl focus::Observer {
+    #[inline(never)]
+    pub unsafe fn restore_history(&mut self) -> bool {
+        let mut b = [0; LEN];
+        self.history = History::default();
+        let h = &mut self.history;
+        let today = day();
+        h.roll(today);
+        match read(&mut b) {
+            Ok(0) => return true,
+            Ok(1) if b[0] == 0 => return false,
+            Ok(LEN) if checksum_ok(&b, today) => {}
+            Ok(LEN)
+                if b[..4] == *b"MW17" && checksum(&b[..LEN - 4]).to_le_bytes() == b[LEN - 4..] =>
+            {
+                return true
+            }
+            _ => {
+                h.failed = true;
+                return true;
+            }
+        }
+        h.today = u32::from_le_bytes(b[4..8].try_into().unwrap());
+        let age = today - h.today;
+        self.model.import(&b[8..776], age);
+        if age < 14 {
+            self.target.import(&b[776..806]);
+        }
+        let ram = performance::transition().total / 1024;
+        for i in 0..6 {
+            let n = 806 + i * 6;
+            if ram != 0 && ram.to_le_bytes() == b[842..846] {
+                h.heavy[i] = u16::from_le_bytes([b[n], b[n + 1]]) & 0x3fff;
+                h.mib[i] = u16::from_le_bytes([b[n + 4], b[n + 5]]);
+            }
+            h.used[i] = u16::from_le_bytes([b[n + 2], b[n + 3]]) & 0x3fff;
+        }
+        h.sampled = h.today == today && b[846] == 1 && ram.to_le_bytes() == b[842..846];
+        h.roll(today);
+        h.restored = true;
+        true
+    }
+    #[inline(never)]
+    pub unsafe fn save_history(&mut self, now: u64) {
+        let h = &mut self.history;
+        if !h.dirty || h.failed {
+            return;
+        }
+        let mut b = [0; LEN];
+        b[..4].copy_from_slice(b"MW17");
+        b[4..8].copy_from_slice(&h.today.to_le_bytes());
+        self.model.export(&mut b[8..776]);
+        self.target.export(&mut b[776..806]);
+        for i in 0..6 {
+            let n = 806 + i * 6;
+            b[n..n + 2].copy_from_slice(&h.heavy[i].to_le_bytes());
+            b[n + 2..n + 4].copy_from_slice(&h.used[i].to_le_bytes());
+            b[n + 4..n + 6].copy_from_slice(&h.mib[i].to_le_bytes());
+        }
+        b[842..846].copy_from_slice(&(performance::transition().total / 1024).to_le_bytes());
+        b[846] = h.sampled as u8;
+        let check = checksum(&b[..LEN - 4]);
+        b[LEN - 4..].copy_from_slice(&check.to_le_bytes());
+        h.failed = !write_record(&b);
+        h.saved = now;
+        h.dirty = false;
+    }
+    pub unsafe fn learn(&mut self, key: &[u8; 64], now: u64, total: u32) {
+        let h = &mut self.history;
+        h.roll(day());
+        h.observe(label(key), now);
+        if h.qualified(now) {
+            h.survey(self.session, total);
+            self.save_history(now);
+        } else if h.saved == 0 || now.saturating_sub(h.saved) >= 300_000 {
+            self.save_history(now);
+        }
+    }
+    pub unsafe fn pause(&mut self) -> bool {
+        self.stop();
+        self.history = History::default();
+        write_record(&[0])
+    }
+    pub unsafe fn resume(&mut self, w: H) {
+        if !write_record(&[]) {
+            setup::message(w, "Unable to reset saved learning.", false);
+            return;
+        }
+        self.start(w);
+    }
+}
+pub unsafe fn review(w: H) {
+    if setup::message(w,"Review the suggested app in Windows Startup Apps. Check whether it is enabled and whether you need its background work. Private commit is a sample, not expected RAM savings. Open Settings?",true){
+        if setup::ShellExecuteW(w,0,wide::<48>("ms-settings:startupapps").as_ptr(),0,0,1)<=32{setup::message(w,"Open Settings > Apps > Startup.",false);}
+    }
+}
+
+#[cfg(all(qa, history_probe))]
+pub unsafe fn probe(o: &mut focus::Observer) -> u32 {
+    let mut a = [0; 64];
+    a[0] = b'a';
+    let mut b = a;
+    b[0] = b'b';
+    let mut raw = [0; LEN];
+    if cfg!(history_seed) {
+        if read(&mut raw) != Ok(0) {
+            return 101;
+        }
+        for i in 1..=14 {
+            o.model.event(
+                if i % 2 == 0 { b } else { a },
+                i * 2000,
+                i * 2000,
+                Default::default(),
+            );
+        }
+        let h = &mut o.history;
+        for d in day() - 6..=day() {
+            h.roll(d);
+            for i in 1..=20 {
+                h.observe("x", i * 60_000);
+            }
+            if !h.qualified(1_200_000) {
+                return 102;
+            }
+            h.measure(0, 100, 8192);
+            h.measure(1, 100, 32768);
+            if d < day() && h.best() != None {
+                return 103;
+            }
+        }
+        if h.best() != Some(0) || h.heavy[1] != 0 {
+            return 104;
+        }
+        o.save_history(1);
+        return if !o.history.failed { 0 } else { 105 };
+    }
+    let result = verify(o, a, b, &mut raw);
+    if setup::RegDeleteKeyValueW(HKCU, wide::<64>(PATH).as_ptr(), wide::<64>(VALUE).as_ptr()) != 0 {
+        return 115;
+    }
+    result
+}
+#[cfg(all(qa, history_probe))]
+unsafe fn verify(o: &mut focus::Observer, a: [u8; 64], b: [u8; 64], raw: &mut [u8; LEN]) -> u32 {
+    if !o.restore_history() || !o.history.restored || o.history.best() != Some(0) {
+        return 106;
+    }
+    o.model.event(a, 1000, 1000, Default::default());
+    if o.model.predict().is_some() {
+        return 107;
+    }
+    o.model.event(b, 2000, 2000, Default::default());
+    if o.model.predict().is_none() {
+        return 108;
+    }
+    o.history.observe("steam", 1);
+    if o.history.best().is_some() {
+        return 109;
+    }
+    if read(raw) != Ok(LEN) || checksum_ok(raw, day() + 30) || checksum_ok(raw, day() - 1) {
+        return 110;
+    }
+    raw[66] ^= 1;
+    if checksum_ok(raw, day()) || !write_record(raw) || !o.restore_history() || !o.history.failed {
+        return 111;
+    }
+    if !o.pause() || o.restore_history() || read(raw) != Ok(1) {
+        return 112;
+    }
+    if executable(&wide::<64>(r#""C:\Programs Here\steam.exe" -silent"#)).is_none()
+        || executable(&wide::<64>("cmd.exe /c app")).is_some()
+    {
+        return 113;
+    }
+    0
+}

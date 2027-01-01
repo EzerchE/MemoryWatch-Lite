@@ -34,6 +34,7 @@ unsafe extern "system" fn changed(_: H, _: u32, w: H, _: i32, _: i32, _: u32, _:
 pub struct Observer {
     hook: H,
     pub session: u32,
+    pub history: history::History,
     pub stalls: stall::Detector,
     pub target: background::Target,
     pub hint: yielding::Hint,
@@ -48,6 +49,9 @@ impl Observer {
             return;
         }
         self.target.load();
+        if !self.restore_history() {
+            return;
+        }
         TARGET.store(window, Ordering::Relaxed);
         // EVENT_SYSTEM_FOREGROUND only. WINEVENT_OUTOFCONTEXT | WINEVENT_SKIPOWNPROCESS.
         self.hook = SetWinEventHook(3, 3, 0, changed, 0, 0, 2);
@@ -91,9 +95,13 @@ impl Observer {
                     let now = GetTickCount64();
                     let s = performance::transition();
                     let change = self.model.event(key, now, awake / 10000, s);
+                    let meaningful = !matches!(change, habits::Change::Same);
                     self.target.transition(change, now);
                     self.target.tick(&self.model);
                     self.target.consider(w, pid, key);
+                    if meaningful {
+                        self.learn(&key, now, s.total);
+                    }
                     self.hint.update(now, self.model.should_yield(now, s));
                     return;
                 }

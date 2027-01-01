@@ -1,6 +1,6 @@
-# MemoryWatch Lite v0.16.0
+# MemoryWatch Lite v0.17.0
 
-Windows için hafif bir performans yardımcısı. Uygulama geçişlerinizi öğrenir, bellek baskısında etkin işlerinizi korur ve ön plandaki pencerenin tekrarlanan yanıt gecikmelerini izler. Son takılmayı ve olası etkenleri **Status** menüsünde gösterir.
+Windows için hafif bir performans yardımcısı. Uygulama geçişlerinizi cihazda öğrenir, sık döndüğünüz uygulamaları korur, takılmaları inceler ve başlangıçta açılan bazı uygulamaları gözden geçirmenizi önerir.
 
 [Windows x64 indir](https://github.com/EzerchE/MemoryWatch-Lite/releases/latest/download/MemoryWatchLite.exe) · [Geliştirmeyi destekle](https://buymeacoffee.com/ezerche) · [English](https://github.com/EzerchE/MemoryWatch-Lite)
 
@@ -10,15 +10,21 @@ Eski sürüm açıksa menüsünden çıkın. **MemoryWatchLite.exe** dosyasını
 
 - **Portable** dosyanın bulunduğu klasörde çalışır ve başlangıç kaydı oluşturmaz. İndirilen dosyayı elle açtığınızda tercih yeniden sorulur.
 - **Install for this user** dosyayı %LOCALAPPDATA%\MemoryWatchLite Desktop klasörüne kopyalar ve kurulu sürümü çalıştırır. İsterseniz **Start at Windows sign-in** kutusunu işaretleyin. Kurulu kopya doğrudan açılır.
-- **Settings** menüsünde başlangıç, öğrenme, CPU uyarıları, bellek önceliği ve arka plan uygulaması ayarları vardır. Taşınabilir kullanımdan otomatik başlangıca geçmek için **Install and start at sign-in** seçeneğini kullanın. Başlangıç tercihi kalıcıdır. Öğrenme ve uyarı ayarları oturum içindir.
+- **Settings** menüsünde başlangıç, öğrenme, CPU uyarıları, bellek önceliği ve arka plan uygulaması ayarları vardır. Taşınabilir kullanımdan otomatik başlangıca geçmek için **Install and start at sign-in** seçeneğini kullanın. Başlangıç tercihi kalıcıdır. Öğrenmeyi durdurma kalıcıdır. CPU uyarı ayarı oturum içindir.
 - **Status** menüsünde CPU ve bellek durumu, tahminler, sürüm ve lisans bulunur. Menü açıldığında geçici öncelik değişiklikleri geri alınır.
-- Kaldırmak için kurulu kopyada otomatik başlatmayı kapatın, **Exit** ile çıkın ve kurulu EXE'yi silin. Kurulum mevcut dosyaların üzerine yazmaz. Tanınan eski başlangıç kaydı yalnızca onayınızla değiştirilir.
+- Özeti silmek için kaldırmadan önce **Learn app switches** seçimini kaldırın. Kaldırmak için kurulu kopyada otomatik başlatmayı kapatın, **Exit** ile çıkın ve kurulu EXE'yi silin. Kurulum mevcut dosyaların üzerine yazmaz. Tanınan eski başlangıç kaydı yalnızca onayınızla değiştirilir.
 
 ## Tek tıkla güncelleme
 
-v0.12 veya daha eski bir sürümden bir kez elle geçin. Bundan sonra **Check and update** seçeneği GitHub'daki sürüm imzasını ve EXE özetini doğrular. Yalnızca MemoryWatch yeniden başlar. Dosya adını değiştirmeyin. Windows PowerShell 5.1 yardımcısı sadece istek üzerine çalışır. Açık anahtar uygulamaya gömülüdür. Güncellemeden önce öncelikler geri yüklenir, yeni oturumda öğrenme sıfırdan başlar.
+v0.12 veya daha eski bir sürümden bir kez elle geçin. Bundan sonra **Check and update** seçeneği GitHub'daki sürüm imzasını ve EXE özetini doğrular. Yalnızca MemoryWatch yeniden başlar. Dosya adını değiştirmeyin. Windows PowerShell 5.1 yardımcısı sadece istek üzerine çalışır. Açık anahtar uygulamaya gömülüdür. Güncellemeden önce öncelikler geri yüklenir, geçerli özetler yeni oturuma aktarılır.
 
 Doğrulama başarısızsa güncelleme yapılmaz. Yeni sürüm başlatılamazsa veya açılışta kapanırsa yardımcı işlem eski sürüme dönmeyi dener. Açılış doğrulanamazsa yedek EXE'nin yanında kalır. Elle geri yüklemeden önce Live'ı kapatın. Sürekli çalışan güncelleme servisi veya zamanlanmış görev yoktur.
+
+## Başlangıç önerileri
+
+**Status** altında yalnızca en güçlü aday gösterilir. Öneriyi seçip onaylarsanız Windows başlangıç ayarları açılır. Uygulamanın etkin olup olmadığını ve indirme, eşitleme veya ses gibi arka plan işlerini kontrol edin. MemoryWatch hiçbir başlangıç girdisini kendiliğinden devre dışı bırakmaz.
+
+Steam, Spotify, Epic Games Launcher, GOG Galaxy, Battle.net ve EA Desktop için tanınan kullanıcı Run kayıtları değerlendirilir. Oturumda en az 15 dakikaya yayılan 20 ön plan gözleminden sonra UTC günü başına bir inceleme yapılır. Desteklenen kayıt varsa tek işlem listesi alınır. Çalışan dosyanın yolu kayıtla birebir eşleşmelidir. Son 14 günde hiç ön plana gelmeyen ve bugün dahil en az 7 ayrı günde bellek eşiğini geçen adaylar değerlendirilir. Eşik fiziksel RAM'in 1/128'i, en az 48 ve en çok 192 MiB'dir. Gösterilen değer bir işlemin örneklenen özel bellek taahhüdüdür. Başlangıçta gerçekten çalıştığı veya bu kadar RAM kazanılacağı garanti edilemez.
 
 ## Bir uygulama kısa süreliğine yanıt vermediğinde
 
@@ -42,16 +48,18 @@ Menüde ortalamayı ve olağandışı dönem sayısını görebilirsiniz. Uygula
 
 Eğitim başlatmanız gerekmez. Motor, bir uygulamadan ayrıldığınızda başlangıçta iki dakika bekler. İki geri dönüş gözlemledikten sonra son dönüş sürelerinize göre bu süreyi ayarlar. Hızlı geçişlerde tüm adayları daha uzun korur. Bu sırada **Status** altında **Rapid switching** görünür.
 
-Bellek önceliği düşürüldükten sonraki bir dakika içinde uygulamaya dönerseniz o uygulamaya ek koruma sağlar. Tekrarlanan hızlı dönüşlerde koruma üç kademeye kadar artar. Sonraki bir müdahaleden en az üç dakika sonra dönerseniz bir kademe azalır. Hiç dönmezseniz bunu başarı saymaz. Odak belirsizleştiğinde veya uyku aralığı algılandığında yarım kalan gözlemler iptal edilir. Öğrenilenler yalnızca oturum boyunca bellekte tutulur. Geri dönüş koruması uygulama geçişlerini kullanır ve bulut modeli gerektirmez.
+Bellek önceliği düşürüldükten sonraki bir dakika içinde uygulamaya dönerseniz o uygulamaya ek koruma sağlar. Tekrarlanan hızlı dönüşlerde koruma üç kademeye kadar artar. Sonraki bir müdahaleden en az üç dakika sonra dönerseniz bir kademe azalır. Hiç dönmezseniz bunu başarı saymaz. Odak belirsizleştiğinde veya uyku aralığı algılandığında yarım kalan gözlemler iptal edilir. Geri dönüş koruması uygulama geçişlerini kullanır ve bulut modeli gerektirmez.
 
 Kullanılabilir RAM %5 eşiğine indiğinde (128–1024 MiB aralığı), uygulama geçişi veya Windows bellek sinyali bir kontrol başlatabilir. Etkin uygulama ve tahmin edilen sonraki uygulama korunur. Tüm görünür pencereler küçültülmüş olmalı, işlem başlangıç zamanı doğrulanmalı ve CPU ile G/Ç sayaçları 15 saniye değişmemelidir. Bir defada tek işlemin bellek önceliği normal koşullarda en fazla 10 saniye düşürülür. Yeniden uygulama için iki dakika beklenir. Etkinlik, uygulamaya dönüş, bellek durumunun düzelmesi veya menüyü açma erken geri yüklemeyi tetikler. **Status** altında kontrol ve uygulama sayıları görünür.
 
-Tercihi değiştirdiğinizde otomatik optimizasyon anahtarı ve istisnalar, taşınabilir mod dahil, Windows hesabınızda HKCU\Software\MemoryWatchLite altındaki BackgroundV1 değerinde saklanır. Kullanım geçmişi diske yazılmaz.
+Tercihi değiştirdiğinizde otomatik optimizasyon anahtarı ve istisnalar, taşınabilir mod dahil, Windows hesabınızda HKCU\Software\MemoryWatchLite altındaki BackgroundV1 değerinde saklanır.
 
 Windows hangi sayfaların RAM'den çıkarılacağına karar verir. Yeniden okuma gecikmeye yol açabilir. Zorla kapatma veya geri yükleme hatasında düşük öncelik hedef uygulama kapanana kadar kalabilir. Normal çıkış için **Exit** kullanın. Program uygulamaları dondurmaz, çalışma kümelerini boşaltmaz ve güç planını değiştirmez.
 
 ## Öğrenme ve gizlilik
 
-En fazla 24 uygulama adı ve geçiş alışkanlıkları yalnızca RAM'de tutulur. Pencere başlıkları, tuşlar ve adresler okunmaz. Telemetri ve etkinlik günlüğü yoktur. **Monitor memory hints** seçimini kaldırmak izleyicinin kendi öncelik değişikliklerini kapatır. **Learn app switches** seçimini kaldırmak öğrenmeyi durdurur, otomatik optimizasyonu durdurur ve geçmişi siler. Yeniden başlatıldığında öğrenme sıfırdan başlar.
+**Learn app switches** varsayılan olarak açıktır. Kurulu ve taşınabilir sürümler aynı Windows hesabında HKCU\Software\MemoryWatchLite altındaki HabitsV1 değerini paylaşır. 864 baytlık özet en fazla 24 uygulamanın adlarından üretilen sayısal kimlikleri, geçiş ağırlıklarını, geri dönüş koruma düzeylerini, RAM sınıfını ve desteklenen başlangıç uygulamalarının günlük kullanım ve bellek göstergelerini içerir. Kimlikler şifreli değildir. Bilinen uygulama adlarıyla eşleştirilebilir. Pencere başlığı, tuş içeriği, adres, dosya yolu veya tek tek olaylar kaydedilmez.
 
-[Ölçümler](https://github.com/EzerchE/MemoryWatch-Lite/blob/v0.16.0/BENCHMARK.md) · [Geliştirici araçları](https://github.com/EzerchE/MemoryWatch-Lite/blob/v0.16.0/DIAGNOSTICS.tr.md) · [Ticari olmayan kullanım lisansı](https://github.com/EzerchE/MemoryWatch-Lite/blob/v0.16.0/LICENSE) · [Kahve ısmarla](https://buymeacoffee.com/ezerche)
+İlk gözlemde, geçişler sürerken yaklaşık beş dakikada bir, günlük incelemede ve normal çıkışta değişiklikler kaydedilir. Son kayıttan itibaren geçen her tam hafta için geçiş ağırlıkları yükleme sırasında yarıya iner. 30 günlük veya daha eski kayıtlar yüklenmez. Tahminler uygulama bu oturumda tekrar görüldüğünde kullanılabilir. Öğrenmeyi kapatmak geçmişi siler, izlemeyi ve otomatik optimizasyonu siz tekrar açana kadar durdurur. **Monitor memory hints** yalnızca izleyicinin kendi bellek önceliğini yönetir.
+
+[Ölçümler](https://github.com/EzerchE/MemoryWatch-Lite/blob/v0.17.0/BENCHMARK.md) · [Geliştirici araçları](https://github.com/EzerchE/MemoryWatch-Lite/blob/v0.17.0/DIAGNOSTICS.tr.md) · [Ticari olmayan kullanım lisansı](https://github.com/EzerchE/MemoryWatch-Lite/blob/v0.17.0/LICENSE) · [Kahve ısmarla](https://buymeacoffee.com/ezerche)

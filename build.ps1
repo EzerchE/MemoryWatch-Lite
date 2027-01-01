@@ -22,6 +22,8 @@ if($IsolatedTests){
     $targets['LauncherProbe']='tray,launcher_probe'
     $targets['SetupProbe']='tray,setup_probe'
     $targets['BackgroundProbe']='tray,bg_probe'
+    $targets['HistorySeedProbe']='tray,history_probe,history_seed'
+    $targets['HistoryReadProbe']='tray,history_probe'
     $targets['StallProbe']='tray,stall_probe'
     $targets['IdleProbe']='tray,idle_probe'
 }

@@ -9,6 +9,11 @@ try {
     $setup=Start-Process "$qa\SetupProbe.exe" -WindowStyle Hidden -Wait -PassThru
     if($setup.ExitCode -or (Get-FileHash $copy).Hash -ne (Get-FileHash "$qa\SetupProbe.exe").Hash){throw "Setup probe failed $($setup.ExitCode)"}
     'PASS setup, menu, exclusions, optimization switch and preference reload'
+    foreach($probe in 'HistorySeedProbe','HistoryReadProbe'){
+        $result=Start-Process "$qa\$probe.exe" -WindowStyle Hidden -Wait -PassThru
+        if($result.ExitCode){throw "$probe failed $($result.ExitCode)"}
+    }
+    'PASS restart learning, startup evidence, expiration, corruption and pause'
     $stall=Start-Process "$qa\StallProbe.exe" -WindowStyle Hidden -Wait -PassThru
     if($stall.ExitCode){throw "Stall probe failed $($stall.ExitCode)"}
     'PASS hidden window stall, deduplication, recovery and evidence thresholds'

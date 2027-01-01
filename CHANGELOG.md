@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.17.0
+
+- Remember weighted app transitions and return protection in an 864-byte per-user summary. Pause learning to erase it and persist the pause.
+- Show one optional startup review in Status based on repeated memory observations, available hardware and foreground use. No automatic startup changes.
+- Test learning across two processes and reject stale or corrupt history.
+
 ## 0.16.0
 
 - Detect repeated foreground window timeouts and show the latest episode in Status. Pause learning to stop checks and clear the result.

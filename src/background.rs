@@ -188,6 +188,18 @@ pub struct Target {
     checks: u32,
 }
 impl Target {
+    pub fn export(&self, data: &mut [u8]) {
+        for (a, row) in self.policy.apps.iter().zip(data.chunks_exact_mut(3)) {
+            row.copy_from_slice(&[a.quick, a.samples, a.penalty]);
+        }
+    }
+    pub fn import(&mut self, data: &[u8]) {
+        for (a, row) in self.policy.apps.iter_mut().zip(data.chunks_exact(3)) {
+            a.quick = row[0].min(32);
+            a.samples = row[1];
+            a.penalty = row[2].min(3);
+        }
+    }
     pub fn load(&mut self) {
         self.prefs = unsafe { setup::prefs(None) }
             .filter(|p| p & !(ALL | OFF) == 0)

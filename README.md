@@ -1,6 +1,6 @@
-# MemoryWatch Lite v0.16.0
+# MemoryWatch Lite v0.17.0
 
-A lightweight Windows assistant that learns app switching patterns, protects active work under memory pressure and checks foreground windows for repeated delays. The latest stall and possible contributing factors appear in **Status**.
+A lightweight Windows assistant that remembers app switching patterns locally, protects likely returns, checks foreground stalls and suggests startup apps to review.
 
 [Download for Windows x64](https://github.com/EzerchE/MemoryWatch-Lite/releases/latest/download/MemoryWatchLite.exe) · [Buy me a coffee](https://buymeacoffee.com/ezerche) · [Türkçe](https://github.com/EzerchE/MemoryWatch-Lite/blob/main/README.tr.md)
 
@@ -10,15 +10,21 @@ Exit any older monitor. Download **MemoryWatchLite.exe** to a writable local fol
 
 - **Portable** runs from the current folder and makes no startup entry. Each manual launch of the downloaded file offers the choice again.
 - **Install for this user** copies the EXE to %LOCALAPPDATA%\MemoryWatchLite Desktop and runs that copy. Tick **Start at Windows sign-in** if desired. The installed copy opens directly.
-- **Settings** contains sign-in, app learning, CPU alerts, memory hints, automatic optimization and exclusions. In portable mode choose **Install and start at sign-in** to enable startup. Sign-in is persistent. Learning and alert controls apply to this session.
+- **Settings** contains sign-in, app learning, CPU alerts, memory hints, automatic optimization and exclusions. In portable mode choose **Install and start at sign-in** to enable startup. Sign-in is persistent. Pausing learning persists. CPU alert preferences apply to this session.
 - **Status** shows CPU load, memory headroom, switch predictions, About and License. Opening the menu ends any temporary priority hints early.
-- **Remove** by disabling sign-in from the installed copy, choosing **Exit** and deleting that EXE. Setup never overwrites existing files. Only confirmed, recognized older MemoryWatch startup entries can be migrated.
+- To erase learned summaries, uncheck **Learn app switches** before removal. **Remove** by disabling sign-in from the installed copy, choosing **Exit** and deleting that EXE. Setup never overwrites existing files. Only confirmed, recognized older MemoryWatch startup entries can be migrated.
 
 ## Check and update
 
-Upgrade from v0.12 or earlier manually once. Future versions use **Check and update** to verify a signed GitHub manifest and download the EXE directly. Only MemoryWatch restarts. Keep the filename unchanged. The helper uses Windows PowerShell 5.1 only on request. The release key is pinned inside the app. No scheduled background downloads. The update restores managed priorities before exiting and starts a fresh learning session.
+Upgrade from v0.12 or earlier manually once. Future versions use **Check and update** to verify a signed GitHub manifest and download the EXE directly. Only MemoryWatch restarts. Keep the filename unchanged. The helper uses Windows PowerShell 5.1 only on request. The release key is pinned inside the app. No scheduled background downloads. The update restores managed priorities before exiting and reloads valid saved summaries.
 
 If verification fails the running copy stays in place. If the replacement fails to launch or exits during startup, the helper attempts to restore the previous copy. If startup remains uncertain, it leaves the backup beside the EXE. Exit Live before recovering a backup manually. No update service, scheduled task or periodic network check is installed.
+
+## Startup suggestions
+
+**Status** shows the strongest candidate. Select it and confirm to open Windows Startup Apps. Check whether it is enabled and whether you need background downloads, sync or playback. MemoryWatch never disables startup entries automatically.
+
+Recognized per-user Run entries cover Steam, Spotify, Epic Games Launcher, GOG Galaxy, Battle.net and EA Desktop. After 20 foreground observations spanning at least 15 minutes in a session, one review per UTC day takes a single process snapshot if a supported registration exists. The running image path must match exactly. A suggestion needs no observed foreground use in the last 14 days and at least seven distinct days including today above the memory threshold. This threshold is 1/128 of physical RAM bounded to 48–192 MiB. The displayed figure is sampled private commit for one process. It cannot establish actual launch at sign-in or predict RAM savings.
 
 ## When an app briefly stops responding
 
@@ -42,20 +48,20 @@ The monitor remembers one recently focused instance per supported executable, fo
 
 No training step is needed. The local model starts with a two-minute grace period after you leave an app. After two observed returns it adapts the delay using recent return times. Rapid switches extend protection across apps. **Status** shows **Rapid switching** when the recent pace is high.
 
-Returning within one minute of a confirmed hint adds extra protection for that app. Repeated quick returns increase it in three steps. Returning at least three minutes after a later hint reduces it by one step. Silence earns no credit. Uncertain focus or a detected sleep gap cancels pending observations. All learning stays in memory for this session. Return protection uses foreground events and no cloud model.
+Returning within one minute of a confirmed hint adds extra protection for that app. Repeated quick returns increase it in three steps. Returning at least three minutes after a later hint reduces it by one step. Silence earns no credit. Uncertain focus or a detected sleep gap cancels pending observations. Return protection uses foreground events and no cloud model.
 
 At low headroom (5% of RAM, bounded to 128–1024 MiB), a foreground change or Windows memory signal can start an idle check. All visible windows must be minimized. Live protects the active app and predicted next app. It checks process creation time and requires unchanged CPU and I/O counters for 15 seconds. Only one instance can receive a below-normal memory hint at once, for up to ten seconds under normal scheduling, with a two-minute cooldown. Returning to the app, activity, recovery or opening the menu requests restoration. **Status** shows idle checks and applied hints.
 
-Changing the automatic switch or exclusions saves only a bit mask under HKCU\Software\MemoryWatchLite (BackgroundV1), including in portable mode. The selection applies to the current Windows user across launches. Pause learning to stop discovery and clear recent contexts. No activity history is written.
+Changing the automatic switch or exclusions saves only a bit mask under HKCU\Software\MemoryWatchLite (BackgroundV1), including in portable mode. The selection applies to the current Windows user across launches. Pause learning to stop discovery and clear recent contexts.
 
 Windows decides which pages to reclaim. Reading them back can cause delays. A forced monitor exit or failed restore can leave priority lowered until the target exits. Use normal Exit. The program never suspends apps, purges working sets or changes your power plan.
 
 ## Local learning and controls
 
-Up to 24 normalized executable names and their switch patterns stay in RAM. The menu shows the leading next app and its weighted share. The threshold uses observed system-wide drops in available RAM. Background activity can influence it. No window titles, keystrokes, browsing history, telemetry or activity logs. Only manual updates contact GitHub and its download hosts. Support links open your browser only on request.
+**Learn app switches** is on by default. Portable and installed copies share HabitsV1 under HKCU\Software\MemoryWatchLite. The 864-byte record contains numeric hashes of up to 24 executable names, transition weights, return protection scores, a RAM size bucket and daily usage and memory indicators for supported startup clients. Hashes are unencrypted and can be matched against known names. No window titles, keystrokes, URLs, executable paths or individual events are saved. No telemetry.
 
-Unchecking **Monitor memory hints** stops the monitor's own temporary priority changes. Unchecking **Learn app switches** also stops automatic optimization and clears the session model. Restarting begins fresh.
+Changes are saved at first observation, about every five minutes during switches, at daily review and on normal exit. On load, weights halve per full week since the last save. Records at least 30 days old are ignored. Predictions require the destination to be observed again this session. Turning learning off erases the summary and pauses monitoring and automatic optimization until you turn it on again. **Monitor memory hints** controls the monitor's own memory priority.
 
-The 1–2 MiB design target covers private resident memory. [Measurements](https://github.com/EzerchE/MemoryWatch-Lite/blob/v0.16.0/BENCHMARK.md) describe test conditions and limits. [Developer diagnostics](https://github.com/EzerchE/MemoryWatch-Lite/blob/v0.16.0/DIAGNOSTICS.md) remain in the source repository.
+The 1–2 MiB design target covers private resident memory. [Measurements](https://github.com/EzerchE/MemoryWatch-Lite/blob/v0.17.0/BENCHMARK.md) describe test conditions and limits. [Developer diagnostics](https://github.com/EzerchE/MemoryWatch-Lite/blob/v0.17.0/DIAGNOSTICS.md) remain in the source repository.
 
-[Noncommercial license](https://github.com/EzerchE/MemoryWatch-Lite/blob/v0.16.0/LICENSE) · [Support development](https://buymeacoffee.com/ezerche)
+[Noncommercial license](https://github.com/EzerchE/MemoryWatch-Lite/blob/v0.17.0/LICENSE) · [Support development](https://buymeacoffee.com/ezerche)

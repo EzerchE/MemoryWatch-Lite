@@ -258,6 +258,14 @@ impl Tray {
             info(&t);
             t.len = 0;
             let now = GetTickCount64();
+            let review = observer.history.status(&mut t);
+            add(
+                status,
+                if review { 0 } else { 1 },
+                16,
+                core::str::from_utf8(&t.buf[..t.len]).unwrap_or("History"),
+            );
+            t.len = 0;
             observer.stalls.describe(&mut t, now);
             info(&t);
             t.len = 0;
@@ -353,10 +361,16 @@ impl Tray {
                     "Pause learning, clear local history and stop background optimization?",
                     true,
                 ) {
-                    observer.stop();
+                    if !observer.pause() {
+                        setup::message(
+                            w,
+                            "Learning paused for now. Could not erase saved history or save pause.",
+                            false,
+                        );
+                    }
                 }
             } else {
-                observer.start(w);
+                observer.resume(w);
             }
         }
         if item == 3 {
@@ -369,8 +383,9 @@ impl Tray {
             5|6|13|14=>{if observer.target.restored(){self.handoff=setup::action(w,item);}},
             10=>self.mute_cpu=!self.mute_cpu,
             15=>setup::license(w),
+            16=>history::review(w),
             7|400..=409=>observer.target.change(w,item),
-            8=>{if setup::message(w,"Adaptive Windows performance assistant. Learns app returns locally and checks foreground stalls for CPU and memory pressure. See Status for the latest clues. Checks GitHub only on request. Noncommercial use.\n\nSupport development at buymeacoffee.com/ezerche?",true){setup::support(w);}},
+            8=>{if setup::message(w,"Adaptive Windows performance assistant. Remembers local app patterns, checks stalls and suggests startup reviews in Status. Pause learning to erase saved habits. Checks GitHub only on request. Noncommercial use.\n\nSupport development at buymeacoffee.com/ezerche?",true){setup::support(w);}},
             _=>{}
         }
         let exit = item == 1 || self.handoff;

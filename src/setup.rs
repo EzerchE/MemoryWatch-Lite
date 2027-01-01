@@ -21,7 +21,7 @@ extern "system" {
 }
 #[link(name = "advapi32", kind = "raw-dylib")]
 extern "system" {
-    fn RegGetValueW(
+    pub fn RegGetValueW(
         h: H,
         k: *const u16,
         n: *const u16,
@@ -30,9 +30,15 @@ extern "system" {
         v: *mut u16,
         size: *mut u32,
     ) -> i32;
-    fn RegSetKeyValueW(h: H, k: *const u16, n: *const u16, t: u32, v: *const u16, size: u32)
-        -> i32;
-    fn RegDeleteKeyValueW(h: H, k: *const u16, n: *const u16) -> i32;
+    pub fn RegSetKeyValueW(
+        h: H,
+        k: *const u16,
+        n: *const u16,
+        t: u32,
+        v: *const u16,
+        size: u32,
+    ) -> i32;
+    pub fn RegDeleteKeyValueW(h: H, k: *const u16, n: *const u16) -> i32;
 }
 #[link(name = "user32", kind = "raw-dylib")]
 extern "system" {
@@ -40,7 +46,14 @@ extern "system" {
 }
 #[link(name = "shell32", kind = "raw-dylib")]
 extern "system" {
-    fn ShellExecuteW(w: H, op: usize, path: *const u16, args: usize, dir: usize, show: i32) -> H;
+    pub fn ShellExecuteW(
+        w: H,
+        op: usize,
+        path: *const u16,
+        args: usize,
+        dir: usize,
+        show: i32,
+    ) -> H;
 }
 pub unsafe fn message(w: H, body: &str, ask: bool) -> bool {
     MessageBoxW(

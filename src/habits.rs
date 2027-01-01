@@ -1,4 +1,4 @@
-// Session-only online next-app model. No windows, handles, event logs or paths retained.
+// Online next-app model. No windows, handles, event logs or paths retained.
 use super::*;
 const N: usize = 24;
 const GAP: u64 = 300_000;
@@ -13,6 +13,7 @@ pub struct Model {
     pub engine: performance::Engine,
     patterns: [performance::Pattern; N],
     names: [Name; N],
+    ids: [u64; N],
     recent: [u64; N],
     counts: [[u8; N]; N],
     current: usize, // one-based, zero means no active context
@@ -29,6 +30,7 @@ impl Model {
         self.engine = Default::default();
         self.patterns.fill(Default::default());
         self.names.fill([0; 64]);
+        self.ids.fill(0);
         self.recent.fill(0);
         self.counts.fill([0; N]);
         self.break_chain();
@@ -43,20 +45,24 @@ impl Model {
         self.previous = 0;
     }
     fn index(&mut self, key: Name) -> usize {
-        if let Some(i) = self.names.iter().position(|n| *n == key) {
+        let id = key
+            .iter()
+            .fold(14695981039346656037u64, |v, b| {
+                (v ^ *b as u64).wrapping_mul(1099511628211)
+            })
+            .max(1);
+        if let Some(i) = self.ids.iter().position(|&v| v == id) {
+            self.names[i] = key;
             return i;
         }
-        let i = self
-            .names
-            .iter()
-            .position(|n| n[0] == 0)
-            .unwrap_or_else(|| {
-                (0..N)
-                    .filter(|&j| j + 1 != self.current)
-                    .min_by_key(|&j| self.recent[j])
-                    .unwrap()
-            });
+        let i = self.ids.iter().position(|&n| n == 0).unwrap_or_else(|| {
+            (0..N)
+                .filter(|&j| j + 1 != self.current)
+                .min_by_key(|&j| self.recent[j])
+                .unwrap()
+        });
         self.patterns[i] = Default::default();
+        self.ids[i] = id;
         self.names[i] = key;
         self.counts[i].fill(0);
         for row in &mut self.counts {
@@ -67,7 +73,28 @@ impl Model {
         }
         i
     }
-    fn predict(&self) -> Option<(usize, u32, u32)> {
+    #[cfg(tray)]
+    pub fn export(&self, bytes: &mut [u8]) {
+        for i in 0..N {
+            let row = &mut bytes[i * 32..][..32];
+            row[..8].copy_from_slice(&self.ids[i].to_le_bytes());
+            row[8..].copy_from_slice(&self.counts[i]);
+        }
+    }
+    #[cfg(tray)]
+    pub fn import(&mut self, bytes: &[u8], age: u32) {
+        self.clear();
+        for i in 0..N {
+            let row = &bytes[i * 32..][..32];
+            self.ids[i] = u64::from_le_bytes(row[..8].try_into().unwrap());
+            if row[8..].iter().map(|&v| v as u32).sum::<u32>() <= 32 {
+                for j in 0..N {
+                    self.counts[i][j] = row[j + 8] >> (age / 7).min(7);
+                }
+            }
+        }
+    }
+    pub(super) fn predict(&self) -> Option<(usize, u32, u32)> {
         if self.previous == 0 {
             return None;
         }
@@ -80,7 +107,8 @@ impl Model {
         if row.iter().filter(|&&v| v == best).count() != 1 {
             return None;
         }
-        Some((row.iter().position(|&v| v == best)?, best as u32, total))
+        let i = row.iter().position(|&v| v == best)?;
+        (self.names[i][0] != 0).then_some((i, best as u32, total))
     }
     #[cfg(selftest)]
     fn observe(&mut self, key: Name, wall: u64, awake: u64) {

@@ -6,6 +6,24 @@ Compare matched workloads with and without each change on the same hardware, wit
 
 These are evaluation criteria. Live does not time user actions or collect system-wide disk traces.
 
+## v0.17.0 persistent learning and startup review
+
+During a 120-second desktop run, an isolated monitor observed five switches, three valid intervals, 45 window probes and no stalls. No next-app prediction, startup recommendation or background priority change occurred. The installed monitor kept running. The isolated observer suppresses tray registration, other-process changes and user history writes. The release was built during observation.
+
+| Metric | Result |
+| --- | ---: |
+| Samples at ten-second intervals | 13 |
+| Private working set, mean | 606.2 KiB |
+| Sampled private working set | 132 to 884 KiB |
+| Private commit | 1240 to 1328 KiB |
+| Next-app model | 2848 bytes |
+| CPU time increase at counter resolution | 0 ms |
+| Read and write byte deltas | 0 / 0 |
+
+Startup and short peaks may be missed. The observation did not cover a daily process snapshot or registry write overhead. The short run cannot establish prediction accuracy, startup speedup or RAM saved.
+
+Two separate test processes used a dedicated registry value with synthetic app transitions. The second process recovered a prediction after both apps reappeared. Tests checked time expiry, clock rollback, checksum failure, pause and erasure. The test value was removed. Simulated 8 and 32 GiB configurations gave different outcomes for a 100 MiB sample. A candidate qualified on the seventh simulated day and disappeared on foreground use. Actual sign-in behavior and multi-day recommendation accuracy remain unmeasured. Isolated stall detection, menu, exclusions, priority restoration, signed updates and rollback also passed.
+
 ## v0.16.0 foreground stall diagnostics
 
 A 120-second passive desktop run recorded 63 window checks, seven app switches, four valid learning intervals and zero repeated timeouts. The installed monitor continued running. This isolated build suppressed tray registration and could not change other apps' priorities. The release was built during the observation.

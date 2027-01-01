@@ -215,6 +215,9 @@ unsafe fn run_live(quit: H, observer: &mut focus::Observer) -> u32 {
             );
         }
         let failed = cfg!(qa) && !observer.active();
+        if observer.active() {
+            observer.save_history(GetTickCount64());
+        }
         observer.stop();
         if failed {
             34
