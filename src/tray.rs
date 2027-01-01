@@ -135,10 +135,14 @@ pub struct Tray {
     mute_cpu: bool,
     ready: H,
     update_at: u64,
+    prune_at: u64,
     added: bool,
 }
 impl Tray {
     pub unsafe fn open(&mut self) -> bool {
+        if update::pruning() {
+            self.prune_at = GetTickCount64() + 5000;
+        }
         if setup::automatic(true) {
             self.update_at = GetTickCount64() + 90_000;
         }
@@ -313,6 +317,7 @@ impl Tray {
             add(status, 1, 0, "Learning paused");
         }
         add(status, 0x800, 0, "");
+        add(status, 0, 19, "Advanced services (admin)...");
         add(status, 0, 8, "About");
         add(status, 0, 15, "License");
         setup::options(settings);
@@ -388,16 +393,17 @@ impl Tray {
             observer.hint.restore(GetTickCount64());
         }
         match item{
-            9=>{self.update_at=0;if !update::launch(false){setup::message(w,"Windows PowerShell could not start. Download the EXE from the official release page.",false);}},
+            9=>{self.update_at=0;if !update::launch(false){setup::message(w,"Native updater could not start. Download the EXE from the official release page.",false);}},
             4=>setup::support(w),
             5|6|13|14|17=>{if observer.target.restored(){self.handoff=setup::action(w,item);}},
             10=>self.mute_cpu=!self.mute_cpu,
             15=>setup::license(w),
             16=>history::review(w),
             18=>observer.services.show(w),
+            19=>update::admin_report(w),
             500..=505|510..=515=>observer.history.trim(w,item),
             7|400..=409=>observer.target.change(w,item),
-            8=>{if setup::message(w,"Adaptive Windows performance assistant. Learns habits, monitors service activity and adjusts app priorities. Installed sign-in launches can automatically apply signed GitHub updates. See Settings to opt out. Noncommercial use.\n\nSupport development at buymeacoffee.com/ezerche?",true){setup::support(w);}},
+            8=>{if setup::message(w,"Adaptive Windows performance assistant. Learns habits, monitors service activity and adjusts app priorities. Native Rust updates at sign-in. Optional read-only admin service report. See Settings to opt out. Noncommercial use.\n\nSupport development at buymeacoffee.com/ezerche?",true){setup::support(w);}},
             _=>{}
         }
         let exit = item == 1 || self.handoff;
@@ -427,6 +433,11 @@ impl Tray {
             if due.is_some_and(|d| now >= d) {
                 return 2;
             }
+            if self.prune_at != 0 && now >= self.prune_at {
+                self.prune_at = 0;
+                update::prune();
+                continue;
+            }
             if self.update_at != 0 && now >= self.update_at {
                 self.update_at = 0;
                 if setup::automatic(false) {
@@ -447,6 +458,7 @@ impl Tray {
                 .into_iter()
                 .chain(observer.active().then_some(observer.stalls.deadline()))
                 .chain(observer.active().then_some(observer.services.due))
+                .chain((self.prune_at != 0).then_some(self.prune_at))
                 .chain((self.update_at != 0).then_some(self.update_at))
                 .chain(observer.hint.deadline())
                 .chain(observer.target.deadline())

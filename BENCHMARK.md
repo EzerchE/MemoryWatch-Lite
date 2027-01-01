@@ -6,6 +6,23 @@ Compare matched workloads with and without each change on the same hardware, wit
 
 These are evaluation criteria. Live does not time user actions or collect system-wide disk traces.
 
+## v0.20.0 native Rust update worker
+
+Three checks per implementation fetched and verified the same public v0.19.0 manifest before publication. Values below are medians. The Rust EXE ran with --check-only. The compatibility client ran under Windows PowerShell 5.1 with -ManifestOnly. Each run used a fresh process. A 20 ms sampler read the process peak total working set, including shared pages. CPU time is cumulative process time. Network, cache and scheduling differences can influence these small sequential samples.
+
+| Manifest only | Previous PowerShell test client | Rust worker |
+| --- | ---: | ---: |
+| Peak total working set | 95,784 KiB | 12,956 KiB |
+| Sampled private commit | 76,312 KiB | 2,784 KiB |
+| CPU time | 500 ms | 62.5 ms |
+| Elapsed time | 784 ms | 347 ms |
+
+The worker used about 86.5% less peak total working set and 87.5% less CPU time in this test. This excludes full image downloads, replacement, elevation and Windows sign-in. The previous single v0.19 measurement used a separate run.
+
+The resident observer ran for 120 seconds beside the existing monitor. Across 13 ten-second samples its private working set averaged 1,057.2 KiB and ranged from 988 to 1,112 KiB. Private commit ranged from 1,488 to 1,600 KiB. CPU time increased 46.875 ms. It observed 32 window probes, no app switches and 131 services in 121 hosts. This was a quiet desktop interval. Sampling may miss transient peaks. The isolated build suppressed tray registration, user history writes and changes to other apps.
+
+Native fixture tests exercised the manual and silent launch paths, version gate, wrong pin, modified EXE, signed version mismatch, clean shutdown, replacement, failed launch, restored original bytes, readiness and backup cleanup. The one-shot service report ran without elevation. No actual UAC prompt, elevated access or sign-out was tested.
+
 ## v0.19.0 service activity and sign-in updates
 
 A 120-second passive desktop test observed 132 running services in 122 hosts, including five shared hosts. The current account could measure nine matching hosts. Their combined private commit was 39 MiB and the reported CPU delta was zero at millisecond resolution over the 15-second interval. This is partial coverage. Independent dependency queries returned both counts for 122 services, of which 84 had a prerequisite or an active dependent. No service was stopped or configured.

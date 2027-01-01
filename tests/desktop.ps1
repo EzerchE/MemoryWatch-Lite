@@ -8,7 +8,7 @@ try {
     $env:MWL_TEST_ROOT=$root
     $launch=Start-Process "$qa\LauncherProbe.exe" -WindowStyle Hidden -Wait -PassThru
     if($launch.ExitCode){throw "Updater launcher probe failed $($launch.ExitCode)"}
-    'PASS manual and silent launcher with isolated mock'
+    'PASS native manual and silent launcher with isolated child'
     $setup=Start-Process "$qa\SetupProbe.exe" -WindowStyle Hidden -Wait -PassThru
     if($setup.ExitCode -or (Get-FileHash $copy).Hash -ne (Get-FileHash "$qa\SetupProbe.exe").Hash){throw "Setup probe failed $($setup.ExitCode)"}
     'PASS sign-in upgrade, opt-out, startup removal, conflict protection, undo, setup, menu, exclusions, optimization switch and preference reload'

@@ -196,6 +196,31 @@ pub struct Monitor {
     len: usize,
 }
 impl Monitor {
+    pub unsafe fn report_once(&mut self) -> u32 {
+        let pause = CreateEventW(0, 0, 0, core::ptr::null());
+        if pause == 0 {
+            return 50;
+        }
+        self.due = 1;
+        self.tick(GetTickCount64());
+        if self.start != 0 {
+            WaitForSingleObject(pause, 15000);
+            self.tick(GetTickCount64());
+            while self.pending != 0 {
+                self.batch();
+                WaitForSingleObject(pause, 10);
+            }
+        }
+        CloseHandle(pause);
+        if !cfg!(qa) {
+            self.show(0);
+        }
+        if self.measured == 0 {
+            51
+        } else {
+            0
+        }
+    }
     pub fn reset(&mut self) {
         self.due = 0;
         self.start = 0;

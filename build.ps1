@@ -13,7 +13,7 @@ $common = @('--edition','2021','--target','x86_64-pc-windows-msvc',
     '--remap-path-prefix',"$PSScriptRoot=/src",'--remap-path-prefix',"$toolchain=/rust",
     '-C',"linker=$lld",'-C','linker-flavor=lld-link','-C','panic=abort',
     '-C','opt-level=s','-C','link-arg=/ENTRY:start','-C','link-arg=/NODEFAULTLIB',
-    '-C','link-arg=/DYNAMICBASE','-C','link-arg=/NXCOMPAT','-C','link-arg=/Brepro',
+    '-C','link-arg=/DEPENDENTLOADFLAG:0x800','-C','link-arg=/DYNAMICBASE','-C','link-arg=/NXCOMPAT','-C','link-arg=/Brepro',
     '-C','strip=symbols')
 $targets = [ordered]@{ Diagnostic=''; Tray='tray'; Adaptive='adaptive'; Reclaim='adaptive,reclaim'; StopWatch='stop'; SelfTest='selftest'; SeedStateProbe='stateprobe,seed'; ReadStateProbe='stateprobe' }
 if($IsolatedTests){

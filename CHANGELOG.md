@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.20.0
+
+- A one-shot Rust worker in the same executable replaces the PowerShell updater. Uses Windows HTTPS and CNG and retains the signed v2 release format.
+- Verify the staged image before requesting a clean stop. Check readiness, restore on failed launch and clean the matching backup after successful handoff.
+- Add an optional administrator service report in a separate process. No service changes or automatic elevation.
+
 ## 0.19.0
 
 - Check for a newer signed release once after installed Windows sign-in launches. The check is silent and enabled by default with sign-in. Disable it independently in Settings.

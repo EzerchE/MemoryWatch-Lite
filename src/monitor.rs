@@ -748,6 +748,10 @@ static mut DATA: core::mem::MaybeUninit<Watch> = core::mem::MaybeUninit::zeroed(
 unsafe fn run() -> u32 {
     // Single-threaded entry. DATA contains only integer, bool and array fields.
     let watch = &mut *core::ptr::addr_of_mut!(DATA).cast::<Watch>();
+    #[cfg(tray)]
+    if let Some(code) = update::dispatch(&mut watch.observer.services) {
+        return code;
+    }
     #[cfg(all(qa, tray, launcher_probe))]
     if cfg!(launcher_probe) {
         return if update::launch(false) && update::launch(true) {

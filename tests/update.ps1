@@ -1,81 +1,77 @@
-# Use Windows PowerShell 5.1 like the on-demand helper. No production targets.
+# Orchestrate isolated native binaries. Only QA builds accept local test assets.
 $ErrorActionPreference='Stop'
 $root=Split-Path $PSScriptRoot
-. "$root\src\update.ps1"
 $qa=Join-Path $root 'dist\qa'
 $work=Join-Path $qa ('upgrade-'+[guid]::NewGuid().ToString('N'))
 [void](New-Item -ItemType Directory -Path $work)
 $target=Join-Path $work 'MemoryWatchLite.exe'
-$fixture=Join-Path $qa 'Tray.exe'
-$version=(Get-Item $fixture).VersionInfo.ProductVersion
-$imageBytes=[IO.File]::ReadAllBytes($fixture)
-$testKey=[Security.Cryptography.RSACng]::new(3072)
-$testPin=[Convert]::ToBase64String($testKey.ExportParameters($false).Modulus)
-$message='MWL2|windows-x64|'+$version+'|'+(Get-Digest $imageBytes)
-$signature=$testKey.SignData([Text.Encoding]::ASCII.GetBytes($message),[Security.Cryptography.HashAlgorithmName]::SHA256,[Security.Cryptography.RSASignaturePadding]::Pkcs1)
-$testKey.Dispose()
-$manifestBytes=[Text.Encoding]::ASCII.GetBytes($message+'|'+[Convert]::ToBase64String($signature))
-function Read-ReleaseBytes($url,$max){
-    if($url -ceq 'https://github.com/EzerchE/MemoryWatch-Lite/releases/latest/download/update-v2.txt'){return ,$manifestBytes}
-    if($url -ceq ('https://github.com/EzerchE/MemoryWatch-Lite/releases/download/v'+$version+'/MemoryWatchLite.exe')){return ,$imageBytes}
-    throw 'Unexpected URL'
-}
-function Assert-Rejected([scriptblock]$action){
-    try{& $action|Out-Null}catch{return}
-    throw 'Bad input accepted'
+$image=[IO.File]::ReadAllBytes("$qa\Tray.exe")
+$version=(Get-Item "$qa\Tray.exe").VersionInfo.ProductVersion
+$rsa=[Security.Cryptography.RSACng]::new(3072)
+$pin=[Convert]::ToBase64String($rsa.ExportParameters($false).Modulus)
+[IO.File]::WriteAllText($target+'.pin',$pin)
+function Save-Manifest([string]$v){
+    $message='MWL2|windows-x64|'+$v+'|'+(Get-FileHash "$qa\Tray.exe").Hash
+    $sig=$rsa.SignData([Text.Encoding]::ASCII.GetBytes($message),[Security.Cryptography.HashAlgorithmName]::SHA256,[Security.Cryptography.RSASignaturePadding]::Pkcs1)
+    [IO.File]::WriteAllText($target+'.mwl-test',$message+'|'+[Convert]::ToBase64String($sig))
 }
 function Stop-Fixture {
     foreach($p in Get-Process MemoryWatchLite -ErrorAction SilentlyContinue){
         if($p.Path -eq $target){
-            $event=Open-Ready $p.Id
-            [void]$event.Set()
-            $event.Dispose()
+            $e=[Threading.EventWaitHandle]::OpenExisting('Local\MWL.Ready.'+$p.Id)
+            [void]$e.Set()
+            $e.Dispose()
             if(!$p.WaitForExit(6000)){throw 'Test process did not exit'}
         }
     }
 }
+function Check-Worker($mode,$expected) {
+    $worker=Start-Process $target -ArgumentList "--auto $($app.Id) $mode" -WindowStyle Hidden -PassThru
+    if(!$worker.WaitForExit(25000)){throw "Timeout in $mode"}
+    if($worker.ExitCode -ne $expected){throw "Native $mode returned $($worker.ExitCode), expected $expected"}
+}
 try{
-    $meta=Confirm-Manifest $manifestBytes $testPin
-    $bad=$manifestBytes.Clone()
-    $bad[24]=$bad[24] -bxor 1
-    Assert-Rejected {Confirm-Manifest $bad $testPin}
-    Assert-Rejected {Confirm-Manifest $manifestBytes (Get-Content "$root\release.pub" -Raw).Trim()}
-    $bad=$imageBytes.Clone()
-    $bad[100]=$bad[100] -bxor 1
-    Assert-Rejected {Get-Image $bad $meta}
-    Assert-Rejected {Get-Image ([byte[]](1,2,3)) $meta}
-    $wrong=$meta.Clone()
-    $wrong.Image='0'*64
-    Assert-Rejected {Get-Image $imageBytes $wrong}
-    'PASS manifest pin, signature, size and image tampering'
-    $originalStart=(Get-Command Start-Verified).ScriptBlock
-    function Start-Verified($path,$expected){
-        if($script:rejectLaunch){$script:rejectLaunch=$false;throw 'Simulated failed launch'}
-        & $originalStart $path $expected
-    }
-    foreach($rollback in $true,$false){
-        $script:rejectLaunch=$rollback
-        [IO.File]::WriteAllBytes($target,($imageBytes+[byte[]](1,2,3)))
-        $before=Get-Digest ([IO.File]::ReadAllBytes($target))
+    foreach($mode in 'rollback','install'){
+        [IO.File]::WriteAllBytes($target,($image+[byte[]](1,2,3)))
+        $before=(Get-FileHash $target).Hash
         $app=Start-Process $target -WindowStyle Hidden -PassThru
-        Start-Sleep -Milliseconds 900
-        if($app.HasExited){throw 'Start failed. Run separately from other QA probes.'}
-        foreach($v in $version,'9999.0.0'){
-            if(!(Invoke-Release $app.Id $testPin $v) -or $app.HasExited){throw 'Version gate failed'}
-        }
-        try{Invoke-Release $app.Id $testPin '0.0.1'}catch{
-            if(!$rollback -or $_.Exception.Message -ne 'Simulated failed launch'){throw}
-        }
-        Start-Sleep -Milliseconds 600
-        $after=Get-Digest ([IO.File]::ReadAllBytes($target))
-        $expected=if($rollback){$before}else{$meta.Image}
+        Start-Sleep -Milliseconds 1000
+        if($app.HasExited){throw 'Isolated monitor unavailable'}
+        Save-Manifest $version
+        [IO.File]::WriteAllBytes($target+'.image',$image)
+        if($mode -eq 'rollback'){
+            Check-Worker 'same' 0
+            [IO.File]::WriteAllText($target+'.pin',(Get-Content "$root\release.pub" -Raw).Trim())
+            Check-Worker 'pin' 25
+            [IO.File]::WriteAllText($target+'.pin',$pin)
+            Save-Manifest '0.0.0'
+            Check-Worker 'older' 0
+            Save-Manifest '9999.0.1'
+            Check-Worker 'metadata' 33
+            Save-Manifest $version
+            $bad=$image.Clone()
+            $bad[100]=$bad[100] -bxor 1
+            [IO.File]::WriteAllBytes($target+'.image',$bad)
+            Check-Worker 'image' 32
+            [IO.File]::WriteAllBytes($target+'.image',$image)
+            if($app.HasExited -or (Get-FileHash $target).Hash -ne $before){throw 'Rejected update changed monitor'}
+            'PASS native version gates, pinned key, metadata and tampered image rejection'
+            Check-Worker $mode 35
+        }else{Check-Worker $mode 0}
+        Start-Sleep -Milliseconds 1000
+        $expected=if($mode -eq 'rollback'){$before}else{(Get-FileHash "$qa\Tray.exe").Hash}
         $live=@(Get-Process MemoryWatchLite -ErrorAction SilentlyContinue|Where-Object Path -eq $target)
-        if(!$app.HasExited -or $after -cne $expected -or $live.Count -ne 1 -or $live[0].Id -eq $app.Id){throw 'Restart verification failed'}
+        if(!$app.HasExited -or (Get-FileHash $target).Hash -ne $expected -or $live.Count -ne 1 -or $live[0].Id -eq $app.Id){throw "Bad restart $mode"}
+        if($mode -eq 'install'){Start-Sleep -Seconds 5}
+        if(Get-ChildItem -LiteralPath $work -Filter '*.mwl-*'|Where-Object Extension -in '.bak','.new'){throw "Unexpected stage or backup $mode"}
         Stop-Fixture
-        "PASS same and older versions skipped, clean exit and restart, rollback=$rollback"
+        "PASS native $mode, clean restart and cleanup"
     }
 }finally{
+    $rsa.Dispose()
     Stop-Fixture
-    if(Test-Path -LiteralPath $target){Remove-Item -LiteralPath $target}
+    foreach($file in $target,($target+'.image'),($target+'.pin'),($target+'.mwl-test')){
+        if(Test-Path -LiteralPath $file){Remove-Item -LiteralPath $file}
+    }
     if(!(Get-ChildItem -LiteralPath $work)){Remove-Item -LiteralPath $work}
 }
