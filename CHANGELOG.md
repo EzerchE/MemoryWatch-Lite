@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.10.0
+
+- Live can temporarily lower its own memory priority when a learned app transition coincides with limited headroom. Includes a cooldown, early restoration, a session toggle and counters.
+- Removed the power-source query from the foreground event path. Menu and pressure decisions still use current power data.
+- Added a hidden isolated replay to verify restoration on Windows without generating memory pressure or changing the foreground app.
+
 ## 0.9.0
 
 - Live adjusts the confirmation of Windows memory pressure using device capacity, available RAM, power source, recent CPU load and learned foreground contexts.

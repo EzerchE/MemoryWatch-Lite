@@ -174,6 +174,9 @@ unsafe fn live_loop(
             0 => return 0,
             1 => {
                 let low = !state.pressure;
+                if !low {
+                    observer.hint.restore(GetTickCount64());
+                }
                 signal_change(&mut state, low, observer)
             }
             2 => {
@@ -198,9 +201,10 @@ unsafe fn run_live(quit: H, observer: &mut focus::Observer) -> u32 {
     } else {
         observer.start(tray.window());
         let result = live_loop(quit, low, high, &mut tray, observer);
+        observer.hint.restore(GetTickCount64());
         #[cfg(qa)]
         if observer.active() {
-            observer.model.report();
+            observer.model.report(&observer.hint);
         }
         let failed = cfg!(qa) && !observer.active();
         observer.stop();

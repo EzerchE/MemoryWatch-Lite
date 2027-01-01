@@ -6,6 +6,25 @@ Compare matched workloads with and without each change on the same hardware, wit
 
 These are evaluation criteria. Live v0.9 does not time user actions or collect system-wide disk traces.
 
+## v0.10.0 self memory priority
+
+Live can lower its own [memory priority](https://learn.microsoft.com/en-us/windows/win32/api/processthreadsapi/ns-processthreadsapi-memory_priority_information) from normal to below normal on a foreground event. It requires a unique next app with at least 75% of weighted votes, four outgoing votes, four valid observations of that destination, a learned drop of at least 32 MiB and available memory at or below the adaptive threshold. The weighted share is not a measured probability.
+
+Live skips a nonstandard starting priority and avoids restoring over a detected different priority. Checks and writes are separate calls. Identical external changes cannot be distinguished. A failed restoration blocks new hints and schedules a retry. Each attempt has a two-minute cooldown. A 30-second deadline shares the message wait with pending alerts. Sleep or scheduling can delay servicing it. A contrary sample, lost context, high memory signal, menu open, pause or exit requests early restoration. Exiting ends any process-local setting.
+
+### Validation
+
+Run the isolated test commands below with a 120-second observation. For the optional probe, build with **.\build.ps1 -IsolatedTests -ReplayOnly** and run **dist\qa\HintReplayProbe.exe**. Exit code zero means the check passed.
+
+The probe uses nine synthetic alternating contexts with 8000 MiB capacity and 550/750 MiB available. It checks for premature triggering, reads back a real priority change on itself, then verifies restoration through the production wait loop. Two timed runs passed in 31.59 and 31.53 seconds. SelfTest separately covers disabling, cooldown and an intervening priority change.
+
+| Observation | Private working set | Private commit |
+| --- | --- | --- |
+| Quiet desktop, 120 s, 13 samples | 795.08 KiB mean, 784–832 KiB | 1172–1264 KiB |
+| Replay while hint active, 25 s, 6 samples | 832 KiB throughout | 1256 KiB |
+
+CPU time and process I/O deltas were zero at counter resolution in both sampling windows. No switches or hints occurred in the quiet run. The probe used synthetic inputs without creating system pressure. These runs cannot establish faster responses or RAM savings. Startup, exit, tray registration and interactive menus are excluded. Sampling may miss brief peaks.
+
 ## v0.9.0 adaptive confirmation
 
 At foreground transitions, Live samples [available physical memory](https://learn.microsoft.com/en-us/windows/win32/api/sysinfoapi/ns-sysinfoapi-memorystatusex), [power source](https://learn.microsoft.com/en-us/windows/win32/api/winbase/ns-winbase-system_power_status) and [CPU times](https://learn.microsoft.com/en-us/windows/win32/api/processthreadsapi/nf-processthreadsapi-getsystemtimes). CPU load uses the busy fraction of elapsed kernel plus user time. Above 64 logical processors the counters cover the calling thread's primary processor group. No sampling timer runs inside Live.

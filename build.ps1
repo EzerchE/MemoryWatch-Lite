@@ -1,5 +1,5 @@
 # Build portable x64 binaries with the linker included in Rust for Windows.
-param([switch]$WithProbe,[switch]$IsolatedTests)
+param([switch]$WithProbe,[switch]$IsolatedTests,[switch]$ReplayOnly)
 $ErrorActionPreference = 'Stop'
 Set-Location -LiteralPath $PSScriptRoot
 $toolchain = rustc --print sysroot
@@ -20,6 +20,10 @@ if ($WithProbe) {
     $targets['SmallReclaimProbe']='probe,treatment,small'
     $targets['ControlProbe']='probe'
     $targets['ReclaimProbe']='probe,treatment'
+}
+if($ReplayOnly){
+    if(!$IsolatedTests){throw 'Replay requires -IsolatedTests'}
+    $targets=[ordered]@{HintReplayProbe='tray,replay'}
 }
 foreach ($item in $targets.GetEnumerator()) {
     $options = @()

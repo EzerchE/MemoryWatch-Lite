@@ -87,6 +87,19 @@ impl Model {
         }
         self.patterns[self.predict()?.0].estimate()
     }
+    pub fn should_yield(&self, now: u64, s: performance::Snapshot) -> bool {
+        if s.total == 0 || now.saturating_sub(self.last_wall) > 30000 {
+            return false;
+        }
+        let Some((_, votes, total)) = self.predict() else {
+            return false;
+        };
+        if votes * 4 < total * 3 {
+            return false;
+        }
+        self.expected(now)
+            .is_some_and(|drop| drop >= 32 && s.available <= s.reserve(drop))
+    }
     pub fn event(&mut self, key: Name, wall: u64, awake: u64, s: performance::Snapshot) {
         let gap = wall.saturating_sub(self.last_wall);
         if gap > GAP || gap.saturating_sub(awake.saturating_sub(self.last_awake)) > 2000 {
@@ -150,25 +163,25 @@ impl Model {
         );
     }
     #[cfg(all(tray, qa))]
-    pub unsafe fn report(&self) {
+    pub unsafe fn report(&self, h: &yielding::Hint) {
         #[link(name = "kernel32", kind = "raw-dylib")]
         extern "system" {
             fn GetStdHandle(which: u32) -> H;
         }
-        let mut bytes = [0; 168];
+        let mut bytes = [0; 256];
         let mut text = Text {
             buf: &mut bytes,
             len: 0,
         };
         let _ = writeln!(
             text,
-            "switches={} predictions={} hits={} previous_app_hits={} model_bytes={} intervals={}",
+            "switches={} predictions={} hits={} previous_app_hits={} model_bytes={} intervals={} applied={} restored={} fault={}",
             self.changes,
             self.forecasts,
             self.hits,
             self.baseline,
             size_of::<Model>(),
-            self.engine.intervals
+            self.engine.intervals,h.applied,h.restored,h.fault as u8
         );
         write(GetStdHandle(-11i32 as u32), &text.buf[..text.len]);
     }
@@ -189,6 +202,15 @@ pub fn tests() -> bool {
     for i in 1..=9 {
         s.available = if i % 2 == 1 { 550 } else { 750 };
         model.event(app(if i % 2 == 1 { 1 } else { 2 }), i * 2000, i * 2000, s);
+    }
+    let mut ample = s;
+    ample.available = 2000;
+    if !model.should_yield(18000, s)
+        || model.should_yield(18000, ample)
+        || model.should_yield(48001, s)
+        || model.should_yield(18000, Default::default())
+    {
+        return false;
     }
     if model.expected(18000) != Some(200)
         || model.engine.delay(s, 18000, 9000, model.expected(18000)) != 6000

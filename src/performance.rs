@@ -36,13 +36,7 @@ extern "system" {
 }
 #[cfg(tray)]
 pub unsafe fn read() -> Snapshot {
-    let mut s = Snapshot::default();
-    let mut mem = [0u64; 8];
-    mem[0] = 64;
-    if GlobalMemoryStatusEx(mem.as_mut_ptr()) != 0 {
-        s.total = (mem[1] / M) as u32;
-        s.available = (mem[2] / M) as u32;
-    }
+    let mut s = transition();
     let mut p = [0u32; 3];
     if GetSystemPowerStatus(p.as_mut_ptr()) != 0 {
         s.power = match p[0] & 255 {
@@ -50,6 +44,17 @@ pub unsafe fn read() -> Snapshot {
             1 => 2,
             _ => 0,
         };
+    }
+    s
+}
+#[cfg(tray)]
+pub unsafe fn transition() -> Snapshot {
+    let mut s = Snapshot::default();
+    let mut mem = [0u64; 8];
+    mem[0] = 64;
+    if GlobalMemoryStatusEx(mem.as_mut_ptr()) != 0 {
+        s.total = (mem[1] / M) as u32;
+        s.available = (mem[2] / M) as u32;
     }
     if GetSystemTimes(&mut s.idle, &mut s.kernel, &mut s.user) == 0 {
         s.kernel = 0;
@@ -69,7 +74,7 @@ impl Snapshot {
         let busy = ticks.checked_sub(self.idle.checked_sub(old.idle)?)?;
         busy.checked_mul(100)?.checked_div(ticks)
     }
-    fn reserve(self, drop: u32) -> u32 {
+    pub fn reserve(self, drop: u32) -> u32 {
         (self.total / 20)
             .clamp(128, 1024)
             .saturating_add(drop.min(self.total / 10))

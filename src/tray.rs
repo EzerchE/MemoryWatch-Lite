@@ -225,6 +225,42 @@ impl Tray {
                     .as_ptr(),
             );
             text.len = 0;
+            let _ = write!(
+                text,
+                "Self memory hints: {} | Applied {} | Restored {}",
+                if observer.hint.fault {
+                    "Unavailable"
+                } else if observer.hint.disabled {
+                    "Off"
+                } else {
+                    "Auto"
+                },
+                observer.hint.applied,
+                observer.hint.restored
+            );
+            AppendMenuW(
+                menu,
+                1,
+                0,
+                wide::<160>(
+                    core::str::from_utf8(&text.buf[..text.len]).unwrap_or("Self memory hints"),
+                )
+                .as_ptr(),
+            );
+            if !observer.hint.fault {
+                AppendMenuW(
+                    menu,
+                    0,
+                    3,
+                    wide::<64>(if observer.hint.disabled {
+                        "Enable automatic memory hints"
+                    } else {
+                        "Disable automatic memory hints"
+                    })
+                    .as_ptr(),
+                );
+            }
+            text.len = 0;
             observer.model.summary(&mut text, GetTickCount64());
             AppendMenuW(
                 menu,
@@ -263,6 +299,10 @@ impl Tray {
                 observer.start(w);
             }
         }
+        if item == 3 {
+            observer.hint.disabled = !observer.hint.disabled;
+            observer.hint.restore(GetTickCount64());
+        }
         let exit = item == 1;
         PostMessageW(w, 0, 0, 0);
         DestroyMenu(menu);
@@ -280,12 +320,20 @@ impl Tray {
         let handles = [quit, signal];
         let mut hover = 0;
         loop {
-            let ms = due.map_or(u32::MAX, |d| d.saturating_sub(GetTickCount64()) as u32);
+            let now = GetTickCount64();
+            if observer.hint.deadline().is_some_and(|d| now >= d) {
+                observer.hint.restore(now);
+            }
+            if due.is_some_and(|d| now >= d) {
+                return 2;
+            }
+            let deadline = due.into_iter().chain(observer.hint.deadline()).min();
+            let ms = deadline.map_or(u32::MAX, |d| d.saturating_sub(now) as u32);
             match MsgWaitForMultipleObjectsEx(2, handles.as_ptr(), ms, 0x4ff, 4) {
                 0 => return 0,
                 1 => return 1,
                 2 => {}
-                258 => return 2,
+                258 => continue,
                 _ => return 3,
             }
             let mut m: Message = zeroed();
@@ -293,6 +341,7 @@ impl Tray {
                 match m.id {
                     0x12 => return 0,
                     0x8002 => {
+                        observer.hint.restore(GetTickCount64());
                         self.update(free(), pressure, false);
                         if self.menu(observer) {
                             return 0;

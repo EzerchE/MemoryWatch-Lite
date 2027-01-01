@@ -24,7 +24,7 @@ public static class LiveMetrics {
 "@
 }
 $monitor=Get-Process -Id $MonitorId
-if($monitor.ProcessName -notin 'Tray','Live','MemoryWatchLite'){throw 'Choose a running monitor.'}
+if($monitor.ProcessName -notin 'Tray','Live','MemoryWatchLite','HintReplayProbe'){throw 'Choose a running monitor.'}
 $session=$monitor.SessionId
 $watch=[Diagnostics.Stopwatch]::StartNew()
 $next=0

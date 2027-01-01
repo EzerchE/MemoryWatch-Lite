@@ -6,7 +6,13 @@
 
 ## Performance goal
 
-Keep the user's work responsive on the hardware available. Let Windows use spare RAM for useful caches. The 1–2 MiB target applies to Live's own private working set. Judge proposed optimizations against an unchanged workload on the same device using [responsiveness and pressure measurements](BENCHMARK.md). Live v0.9 adapts its own warning timing. It leaves other processes and Windows power settings alone.
+Keep the user's work responsive on the hardware available. Let Windows use spare RAM for useful caches. The 1–2 MiB target applies to Live's own private working set. Judge proposed optimizations against an unchanged workload on the same device using [responsiveness and pressure measurements](BENCHMARK.md). Live v0.10 adapts warning timing and can temporarily lower its own memory priority. It leaves other processes and Windows power settings alone.
+
+## Automatic memory hints
+
+Live starts with automatic hints enabled. When a familiar transition suggests a drop in available memory and headroom is tight, it can ask Windows to reclaim its own pages earlier. The existing wait loop handles restoration after 30 seconds. Opening the tray menu restores the setting early and shows applied and restored counts. Choose **Disable automatic memory hints** to keep learning with hints off until re-enabled or restarted. Pausing learning clears the learned patterns and also stops hints.
+
+The setting applies only to Tray.exe. Windows decides which pages to reclaim. Any pages already evicted may have to be read back. This feature does not guarantee lower RAM use or faster switches. See [decision rules and verification](BENCHMARK.md).
 
 ## Adaptive performance engine
 
@@ -20,7 +26,7 @@ Live starts session-local learning automatically. Click the tray icon to see the
 
 Only the foreground executable is queried on startup and foreground changes. The model holds up to 24 normalized executable names and weighted switch counts in memory. Names can appear in the menu. It saves no activity history and reads no window titles, keystrokes or URLs. Different apps with the same executable name are grouped. Unsupported names and rapid changes can be missed. Predictions never trigger memory changes. See [design and measurements](BENCHMARK.md).
 
-## Start Live in v0.9.0
+## Start Live in v0.10.0
 
 1. Compare the SHA-256 checksum and extract the ZIP to a new private folder. Use Windows 11 22H2 or later on x64 with the current x64 Visual C++ runtime. The executables are unsigned.
 2. Run **Tray.exe** without elevation. Hover for available RAM or click for the status and exit menu. Choose only one mode per Windows session.

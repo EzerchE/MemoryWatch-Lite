@@ -34,6 +34,7 @@ unsafe extern "system" fn changed(_: H, _: u32, w: H, _: i32, _: i32, _: u32, _:
 pub struct Observer {
     hook: H,
     session: u32,
+    pub hint: yielding::Hint,
     pub model: habits::Model,
 }
 impl Observer {
@@ -59,6 +60,7 @@ impl Observer {
             UnhookWinEvent(self.hook);
         }
         self.hook = 0;
+        self.hint.restore(GetTickCount64());
         self.model.clear();
     }
     pub unsafe fn sample(&mut self, w: H) {
@@ -80,12 +82,15 @@ impl Observer {
                     && GetWindowThreadProcessId(w, &mut check) != 0
                     && check == pid
                 {
-                    self.model
-                        .event(key, GetTickCount64(), awake / 10000, performance::read());
+                    let now = GetTickCount64();
+                    let s = performance::transition();
+                    self.model.event(key, now, awake / 10000, s);
+                    self.hint.update(now, self.model.should_yield(now, s));
                     return;
                 }
             }
         }
+        self.hint.restore(GetTickCount64());
         self.model.break_chain();
     }
 }

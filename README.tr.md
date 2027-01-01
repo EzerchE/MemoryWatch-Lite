@@ -6,7 +6,13 @@ Windows x64 için taşınabilir RAM izleyicisi. Live bellek baskısını bildiri
 
 ## Performans hedefi
 
-Amaç, her cihazda kullanıcının yaptığı işin hızlı ve kesintisiz sürmesidir. Windows kullanılabilir belleği yararlı önbellekler için kullanabilir. 1–2 MiB hedefi yalnızca Live'ın kendi özel fiziksel belleği içindir. Gelecek iyileştirmeleri aynı cihaz ve iş yükünde uygulamaya dönüş süresi, bellek baskısı ve diskten yeniden okuma maliyetiyle değerlendireceğiz. Live v0.9 yalnızca kendi uyarı zamanlamasını değiştirir. Diğer uygulamalar ve güç ayarları korunur.
+Amaç, her cihazda kullanıcının yaptığı işin hızlı ve kesintisiz sürmesidir. Windows kullanılabilir belleği yararlı önbellekler için kullanabilir. 1–2 MiB hedefi yalnızca Live'ın kendi özel fiziksel belleği içindir. Gelecek iyileştirmeleri aynı cihaz ve iş yükünde uygulamaya dönüş süresi, bellek baskısı ve diskten yeniden okuma maliyetiyle değerlendireceğiz. Live v0.10 uyarı zamanlamasını ayarlar ve kendi bellek önceliğini geçici olarak düşürebilir. Diğer uygulamalar ve güç ayarları korunur.
+
+## Otomatik bellek önceliği
+
+Live açıldığında bu özellik etkindir. Bellek alanı daraldığında ve öğrenilen geçişler kullanılabilir RAM'in azalabileceğini gösterdiğinde Live kendi bellek önceliğini düşürebilir. Windows hangi sayfaların RAM'den çıkarılacağına karar verir. Öncelik 30 saniye sonra veya menüyü açtığınızda geri yüklenir. Daha önce çıkarılmış sayfaların yeniden okunması gerekebilir.
+
+Menüde **Applied** uygulama sayısını, **Restored** geri yükleme sayısını gösterir. **Disable automatic memory hints** seçeneği ile öğrenme devam ederken özelliği kapatabilirsiniz. Tercih mevcut oturum için geçerlidir. Öğrenmeyi durdurmak da otomatik müdahaleyi durdurur. Bu özellik yalnızca Tray.exe'yi etkiler. RAM tasarrufu veya hız artışı garanti edilmez.
 
 ## Uyarlanabilir performans motoru
 
@@ -18,7 +24,7 @@ Amaç, her cihazda kullanıcının yaptığı işin hızlı ve kesintisiz sürme
 
 Eşik RAM ayırmaz ve tek başına uyarı oluşturmaz. Windows düşük bellek sinyali verdiğinde kalan bellek kritikse Live üç saniye içinde yeniden kontrol etmeyi hedefler. Bellek payı yeterliyse pilde çalışma veya yakın zamandaki yoğun işlemci yükü kontrolü iki saniye erteleyebilir.
 
-## Live v0.9.0 kullanımı
+## Live v0.10.0 kullanımı
 
 1. ZIP dosyasının SHA-256 değerini doğrulayın ve hesabınıza ait yeni bir klasöre çıkarın. Windows 11 22H2 veya üzeri ve x64 Visual C++ çalışma zamanı gerekir. Uygulama imzasızdır.
 2. Yönetici izni vermeden **Tray.exe** çalıştırın. Simgenin üzerine gelerek kullanılabilir RAM'i okuyun. Menü için simgeye tıklayın. Aynı oturumda yalnızca bir mod çalışır.
