@@ -301,6 +301,7 @@ impl Policy {
     }
 }
 pub struct Target {
+    pub network_until: u64,
     survey: discovery::Survey,
     guarded: [(impact::Process, u64); SLOTS],
     policy: Policy,
@@ -675,7 +676,10 @@ impl Target {
             }
     }
     pub unsafe fn tick(&mut self, model: &habits::Model) {
-        if !self.enabled() || model.engine.context.protect(GetTickCount64()) {
+        if !self.enabled()
+            || GetTickCount64() < self.network_until
+            || model.engine.context.protect(GetTickCount64())
+        {
             self.restore();
             return;
         }

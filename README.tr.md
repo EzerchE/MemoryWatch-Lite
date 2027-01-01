@@ -1,8 +1,16 @@
-# MemoryWatch Lite v0.31.0
+# MemoryWatch Lite v0.32.0
 
-Windows için hafif bir Rust performans yardımcısı. Başlangıç önerilerinde sürekli kaynak tüketimini ve yerel TCP bağlantıları ile Windows servisleri üzerinden dolaylı kullanım belirtilerini değerlendirir. Yük altında uygun uygulamaların CPU ve bellek önceliklerini geçici olarak ayarlar.
+Pil durumuna uyum sağlayan, VPN ve uzak erişim işlerini koruyan hafif bir Windows performans yardımcısı. Rust ile geliştirildi. Başlangıç önerilerinde sürekli kaynak tüketimini ve yerel TCP bağlantıları ile Windows servisleri üzerinden dolaylı kullanım belirtilerini değerlendirir. Yük altında uygun uygulamaların CPU ve bellek önceliklerini geçici olarak ayarlar.
 
 [Windows x64 indir](https://github.com/EzerchE/MemoryWatch-Lite/releases/latest/download/MemoryWatchLite.exe) · [Geliştirmeyi destekle](https://buymeacoffee.com/ezerche) · [English](https://github.com/EzerchE/MemoryWatch-Lite)
+
+## VPN ve uzak erişim
+
+**Status** bölümünde VPN ve uzak erişim için etkinlik sayıları ile geçici koruma durumu görünür. Örneğin Dosya Gezgini üzerinden bir ağ paylaşımına erişirken VPN penceresini açmanız gerekmez. Motor etkin kullanım sırasında 20–45 saniye arayla aldığı iki örneği karşılaştırır. Tanınan tünelin veya iki ölçümde de uzak erişim bağlantısı görülen arabirimin toplam trafiği en az 64 KiB, her yönde en az 1 KiB artarsa kendi uyguladığı arka plan önceliklerini geri yüklemeyi dener ve yeni değişiklikleri 45 saniye erteler. Etkinlik sürerse süre yenilenir.
+
+- Windows bağlantı tablolarından en fazla 12 yerleşik IPv4 veya IPv6 TCP oturumuna ait çıkış arabirimi sorgulanır. SSH, SMB, NFS, RDP, VNC ve WinRM için standart hedef portları kontrol edilir. PPP, tünel türleri ve Tailscale, WireGuard gibi bilinen adlar VPN belirtisi sayılır.
+- Uygulamaya özel koruma için aynı işlem kimliği, arabirim ve servis portu tekrar görülmeli, ayrıca izlenen işlemin okuma veya yazma sayacı artmalıdır. Tek başına VPN trafiği başlangıç geçmişini değiştirmez.
+- Sayaçlar arabirim genelindedir. Başka trafik veya dosya erişimi de korumayı tetikleyebilir. Bu yöntem belirli bir dosya aktarımını kanıtlamaz. Küçük aktarımlar, özel portlar ve örnekler arasındaki kısa oturumlar kaçabilir. UDP trafiği tünel sayaçlarına yansıyabilir ancak UDP üzerinden uygulama eşleştirilmez. Paket içeriği okunmaz, adres ve portlar diske yazılmaz. Ağ ayarları değişmez.
 
 ## Pil ve sıcaklık
 
@@ -38,7 +46,7 @@ Eski sürüm açıksa menüsünden çıkın. **MemoryWatchLite.exe** dosyasını
 
 Kurulu kopya için **Start at Windows sign-in** açıksa **Auto-update at sign-in** varsayılan olarak açıktır. Eski sürümün tanınan başlangıç kaydı v0.20 ilk kez çalışınca güncellenir. Sonraki oturum açılışında MemoryWatch başladıktan yaklaşık 90 saniye sonra GitHub bir kez kontrol edilir. Daha yeni ve doğrulanmış bir sürüm varsa ek onay olmadan yüklenir. Yalnızca MemoryWatch yeniden başlar. **Settings → Auto-update at sign-in** ile kapatabilirsiniz. Windows başlangıcını kapatıp yeniden açmak otomatik güncellemeyi yeniden etkinleştirir.
 
-Taşınabilir kullanımda ve elle açılışta otomatik kontrol yapılmaz. **Check and update** elle kontrol eder. v0.12 ve öncesinden bir kez elle geçin. Eski sürüm v0.31.0’a geçerken kendi güncelleyicisini kullanır. Bundan sonra aynı EXE kısa süreli bir Rust işlemi olarak Windows WinHTTP ve CNG ile GitHub bildirimini, imzayı, SHA-256 özetini ve EXE sürümünü doğrular. Güncel sürümde yalnızca küçük bildirim indirilir. Otomatik kontrol sessizdir. Çevrimdışıysanız bir sonraki oturumda tekrar denenir. Uygulama güncellemek için PowerShell çalıştırmaz.
+Taşınabilir kullanımda ve elle açılışta otomatik kontrol yapılmaz. **Check and update** elle kontrol eder. v0.12 ve öncesinden bir kez elle geçin. Eski sürüm v0.32.0’a geçerken kendi güncelleyicisini kullanır. Bundan sonra aynı EXE kısa süreli bir Rust işlemi olarak Windows WinHTTP ve CNG ile GitHub bildirimini, imzayı, SHA-256 özetini ve EXE sürümünü doğrular. Güncel sürümde yalnızca küçük bildirim indirilir. Otomatik kontrol sessizdir. Çevrimdışıysanız bir sonraki oturumda tekrar denenir. Uygulama güncellemek için PowerShell çalıştırmaz.
 
 Doğrulama başarısızsa güncelleme yapılmaz. Yeni sürüm başlatılamazsa veya açılışta kapanırsa yardımcı işlem eski sürüme dönmeyi dener. Açılış doğrulanamazsa yedek EXE'nin yanında kalır. Elle geri yüklemeden önce Live'ı kapatın. Sürekli çalışan güncelleme servisi veya zamanlanmış görev yoktur.
 
@@ -90,7 +98,7 @@ Steam, Spotify, Epic Games Launcher, GOG Galaxy, Battle.net ve EA Desktop için 
 
 Ön plandaki uygulama izlenen istemciyle doğrudan veya ikisinin de bağlandığı tek bir Windows servisi üzerinden iletişim kurabilir. Motor, IPv4 ve IPv6 geri döngü bağlantılarının iki ucunu en erken 20 saniye arayla eşleştirir. Aracı servis çalışıyor ve kendine ait bir işlemde olmalıdır. 20–45 saniye arayla aynı ilişki görülmeli ve ilgili tüm işlemlerin toplam okuma veya yazma trafiği artmalıdır. Odak değişince ölçüm sıfırlanır.
 
-İşlem sayaçları dosya erişimini de kapsar. Boşta bekleyen bir bağlantı sırasında başka işlemlerden kaynaklanan trafik yanlış sinyal üretebilir. Motor paket içeriğini okumaz, adresleri veya portları kaydetmez. En fazla 32 işlem çifti tutulur. Eksik tablolar, paylaşılan servisler, UDP, uzak bağlantılar ve VPN üzerinden dosya erişimi bu yöntemle belirli bir uygulamaya bağlanmaz. Tanınan VPN istemcileri ayrıca korunur.
+İşlem sayaçları dosya erişimini de kapsar. Boşta bekleyen bir bağlantı sırasında başka işlemlerden kaynaklanan trafik yanlış sinyal üretebilir. Motor paket içeriğini okumaz, adresleri veya portları kaydetmez. En fazla 32 işlem çifti tutulur. Yerel eşleştirme eksik tabloları, paylaşılan servisleri, UDP ve uzak bağlantıları kapsamaz. Tanınan VPN istemcileri ayrıca korunur.
 
 Bu sinyaller nedensellik kanıtı değildir. Yalnızca müdahaleyi azaltmak için kullanılır. İlgili arka plan işlemi 30 dakika boyunca öncelik değişikliğinden korunur. Desteklenen başlangıç istemcisinde o gün için dolaylı kullanım işaretlenir. Kısa etkinlikler, farklı bir servis üzerinden yapılan işlemler ve örnekler arasındaki ilişkiler kaçabilir.
 
@@ -156,4 +164,4 @@ Windows hangi sayfaların RAM'den çıkarılacağına karar verir. Yeniden okuma
 
 İlk gözlemde, geçişler sürerken yaklaşık beş dakikada bir ve normal çıkışta değişiklikler kaydedilir. Son kayıttan itibaren geçen her tam hafta için geçiş ağırlıkları yükleme sırasında yarıya iner. 30 günlük veya daha eski kayıtlar yüklenmez. Tahminler uygulama bu oturumda tekrar görüldüğünde kullanılabilir. Öğrenmeyi kapatmak geçmişi siler, izlemeyi ve otomatik optimizasyonu siz tekrar açana kadar durdurur. **Monitor memory hints** yalnızca izleyicinin kendi bellek önceliğini yönetir. Önceki sürümden geçişte eski tek ölçümlü maliyet günlükleri sıfırlanır. Doğrudan kullanım geçmişi ve uyumlu alışkanlık kayıtları korunur. İlişki çiftleri ve işlem kimlikleri diske yazılmaz.
 
-[Ölçümler](https://github.com/EzerchE/MemoryWatch-Lite/blob/v0.31.0/BENCHMARK.md) · [Geliştirici araçları](https://github.com/EzerchE/MemoryWatch-Lite/blob/v0.31.0/DIAGNOSTICS.tr.md) · [Ticari olmayan kullanım lisansı](https://github.com/EzerchE/MemoryWatch-Lite/blob/v0.31.0/LICENSE) · [Kahve ısmarla](https://buymeacoffee.com/ezerche)
+[Ölçümler](https://github.com/EzerchE/MemoryWatch-Lite/blob/v0.32.0/BENCHMARK.md) · [Geliştirici araçları](https://github.com/EzerchE/MemoryWatch-Lite/blob/v0.32.0/DIAGNOSTICS.tr.md) · [Ticari olmayan kullanım lisansı](https://github.com/EzerchE/MemoryWatch-Lite/blob/v0.32.0/LICENSE) · [Kahve ısmarla](https://buymeacoffee.com/ezerche)

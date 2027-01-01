@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.32.0
+
+- Add Rust tunnel traffic and remote route checks using existing wakeups and temporary network table storage. Resolve preferred interfaces by index even on systems with many virtual adapters.
+- Defer background priority hints for 45 seconds on substantial bidirectional activity. Require separate ownership and process activity for app-specific safeguards.
+- Add session counters to Status. Keep startup history compatible and avoid recording network destinations.
+
 ## 0.31.0
 
 - Match local TCP peers and indirect paths through a dedicated Windows service in native Rust. Require repeated observations and process I/O progress before protecting a tracked app.

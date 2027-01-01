@@ -1,8 +1,16 @@
-# MemoryWatch Lite v0.31.0
+# MemoryWatch Lite v0.32.0
 
-A lightweight Rust assistant for Windows. It weighs sustained resource costs and indirect use through local TCP connections and Windows services before recommending startup changes. Under pressure it can temporarily adjust CPU and memory priority for eligible apps.
+A lightweight Rust assistant for Windows that adapts to battery power and protects VPN and remote access workloads. It weighs sustained resource costs and indirect use through local TCP connections and Windows services before recommending startup changes. Under pressure it can temporarily adjust CPU and memory priority for eligible apps.
 
 [Download for Windows x64](https://github.com/EzerchE/MemoryWatch-Lite/releases/latest/download/MemoryWatchLite.exe) · [Buy me a coffee](https://buymeacoffee.com/ezerche) · [Türkçe](https://github.com/EzerchE/MemoryWatch-Lite/blob/main/README.tr.md)
+
+## VPN and remote access
+
+**Status** shows VPN and remote activity counts and the temporary guard. Browsing a file share can trigger protection without opening the VPN client. During active monitoring, two observations 20–45 seconds apart must show at least 64 KiB total growth, including 1 KiB in each direction, on a recognized tunnel or an interface carrying remote access sessions in both observations. The monitor attempts to undo its own background priority hints and defers new ones for 45 seconds. Further activity renews this protection.
+
+- The monitor queries the preferred Windows interface for up to 12 established IPv4 or IPv6 TCP connections on standard SSH, SMB, NFS, RDP, VNC and WinRM destination ports. Tunnel detection uses PPP and tunnel types and adapter labels such as Tailscale and WireGuard.
+- App-specific protection requires a repeated owner PID, interface and service port plus increased read or write bytes for the tracked process. Tunnel activity alone never changes startup usage history.
+- Interface totals can include unrelated traffic. Process I/O can include files. These signals cannot prove a particular transfer. Small transfers, custom ports and short sessions may be missed. UDP may contribute to tunnel totals but cannot identify an app here. The monitor reads no packet contents, persists no addresses or ports and makes no network configuration changes.
 
 ## Battery and thermal adaptation
 
@@ -38,7 +46,7 @@ Exit any older monitor. Download **MemoryWatchLite.exe** to a writable local fol
 
 With **Start at Windows sign-in** enabled, the installed copy defaults to **Auto-update at sign-in**. On first run v0.20 upgrades its recognized older startup entry. From the next sign-in it checks GitHub once about 90 seconds after launch. A newer verified release installs without another prompt. Only MemoryWatch restarts. Turn this off under **Settings → Auto-update at sign-in**. Disabling and re-enabling Windows startup enables automatic updates again.
 
-Portable and manual launches skip automatic checks. Use **Check and update** for a manual check. Upgrade from v0.12 or earlier manually once. The previous release uses its own updater to reach v0.31.0. Subsequent updates use the same EXE as a short-lived Rust worker with Windows WinHTTP and CNG. It verifies the pinned signature, SHA-256 digest and EXE version. An up-to-date check downloads just the manifest. Automatic checks are silent and retry next sign-in if offline. The app launches no PowerShell for updates.
+Portable and manual launches skip automatic checks. Use **Check and update** for a manual check. Upgrade from v0.12 or earlier manually once. The previous release uses its own updater to reach v0.32.0. Subsequent updates use the same EXE as a short-lived Rust worker with Windows WinHTTP and CNG. It verifies the pinned signature, SHA-256 digest and EXE version. An up-to-date check downloads just the manifest. Automatic checks are silent and retry next sign-in if offline. The app launches no PowerShell for updates.
 
 If verification fails the running copy stays in place. If the replacement fails to launch or exits during startup, the helper attempts to restore the previous copy. If startup remains uncertain, it leaves the backup beside the EXE. Exit Live before recovering a backup manually. No update service, scheduled task or periodic network check is installed.
 
@@ -90,7 +98,7 @@ Recognized per-user Run entries cover Steam, Spotify, Epic Games Launcher, GOG G
 
 The foreground app can connect to a tracked client directly or both can connect to the same Windows service. On existing active wakeups at least 20 seconds apart, the monitor matches both ends of established IPv4 and IPv6 loopback connections. A service must be running in its own process. The same relationship must appear twice, 20–45 seconds apart, with increased read/write bytes for every participant. Focus changes reset the comparison.
 
-Process counters include file access. Unrelated I/O could therefore trigger protection on an idle connection. No packet contents are read and no addresses or ports are saved. The monitor keeps up to 32 process pairs per snapshot. Incomplete tables, shared service hosts, UDP, remote connections and file access through VPN tunnels cannot be attributed this way. Known VPN clients remain separately protected.
+Process counters include file access. Unrelated I/O could therefore trigger protection on an idle connection. No packet contents are read and no addresses or ports are saved. The monitor keeps up to 32 process pairs per snapshot. Local peer matching excludes incomplete tables, shared service hosts, UDP and remote endpoints. Known VPN clients remain separately protected.
 
 These signals can correlate by chance. They can only suppress an action. A linked background process is protected against priority changes for 30 minutes. A supported startup client receives a daily indirect-use flag. Short activity, dependencies through a separate service and activity between samples can be missed.
 
@@ -156,6 +164,6 @@ Windows decides which pages to reclaim. Reading them back can cause delays. A fo
 
 Changes are saved at first observation, about every five minutes during switches and on normal exit. On load, weights halve per full week since the last save. Records at least 30 days old are ignored. Predictions require the destination to be observed again this session. Turning learning off erases the summary and pauses monitoring and automatic optimization until you turn it on again. **Monitor memory hints** controls the monitor's own memory priority. Upgrading resets old single-sample cost days while preserving direct usage and compatible habit data. Relationship pairs and process IDs stay in memory.
 
-The 1–2 MiB design target covers private resident memory. [Measurements](https://github.com/EzerchE/MemoryWatch-Lite/blob/v0.31.0/BENCHMARK.md) describe test conditions and limits. [Developer diagnostics](https://github.com/EzerchE/MemoryWatch-Lite/blob/v0.31.0/DIAGNOSTICS.md) remain in the source repository.
+The 1–2 MiB design target covers private resident memory. [Measurements](https://github.com/EzerchE/MemoryWatch-Lite/blob/v0.32.0/BENCHMARK.md) describe test conditions and limits. [Developer diagnostics](https://github.com/EzerchE/MemoryWatch-Lite/blob/v0.32.0/DIAGNOSTICS.md) remain in the source repository.
 
-[Noncommercial license](https://github.com/EzerchE/MemoryWatch-Lite/blob/v0.31.0/LICENSE) · [Support development](https://buymeacoffee.com/ezerche)
+[Noncommercial license](https://github.com/EzerchE/MemoryWatch-Lite/blob/v0.32.0/LICENSE) · [Support development](https://buymeacoffee.com/ezerche)

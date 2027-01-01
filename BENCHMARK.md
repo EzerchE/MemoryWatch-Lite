@@ -6,6 +6,18 @@ Compare matched workloads with and without each change on the same hardware, wit
 
 These are evaluation criteria. Live does not time user actions or collect system-wide disk traces.
 
+## v0.32.0 VPN and remote access protection
+
+**Final isolated desktop run on AC.** Over 150 seconds, 16 samples averaged 1,123 KiB private resident memory and peaked at 1,532 KiB. Peak sampled private commit was 2,072 KiB. CPU time was 171.875 ms (0.115% of one logical CPU) and additional read/write bytes were zero. The monitor recorded six switches, 76 responsiveness probes, no detected stalls and no background priority changes. All ten power samples were on AC. Battery behavior was exercised by replay, without switching the device to battery.
+
+All eight network samples identified a tunnel. The 258 non-loopback TCP observations include repeated sockets. No eligible remote port was observed and tunnel activity did not reach the threshold. This run verifies passive detection, not a live remote transfer, battery savings or a system speedup.
+
+**Concurrent comparison.** In 120 seconds with 13 samples each, installed v0.31.0 averaged 409 KiB private resident (424 KiB peak, 46.875 ms CPU). Newly started isolated v0.32.0 averaged 1,192 KiB (1,508 KiB peak, 140.625 ms CPU). Process ages, isolation and working set residency differ. These numbers cannot isolate the cost of the feature.
+
+**Controlled tests.** A synthetic SMB row targeting TEST-NET-1 exercised the real Windows route lookup without sending traffic. The initial bounded table missed the preferred interface behind virtual adapters. Direct interface lookup by index fixed it and the regression test passed. Replay covered directional thresholds, owner matching, interface changes, stale intervals and counter resets. Before that fix the independent two-process loopback and 230-second idle fixture tests passed with priority restoration and a flat trial result.
+
+**Distribution.** The EXE is 159,232 bytes. A transient live manifest check took 818 ms and 31.25 ms CPU with 13,008 KiB peak total working set and 2,824 KiB maximum sampled private commit. This worker is separate from the monitor's private resident target.
+
 ## v0.31.0 local TCP and dedicated service paths
 
 **Real desktop on battery.** In 180 seconds the isolated monitor averaged 1,269 KiB private working set over 19 samples, with sampled peaks of 1,464 KiB resident and 1,948 KiB private commit. It consumed 265.625 ms of CPU time (0.15% of one logical CPU) and recorded zero additional read/write bytes. All 13 power samples showed reduced monitoring. There were eight foreground switches, 61 responsiveness probes, no detected stalls, 135 services across 125 hosts and nine hosts measured for costs. Eight network checks found no matching paths. No tracked provider was sampled and no external priority change was applied. This run does not validate a natural service-mediated dependency or demonstrate a system speedup.

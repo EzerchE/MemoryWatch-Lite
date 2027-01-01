@@ -133,6 +133,8 @@ mod history;
 mod impact;
 #[cfg(any(tray, selftest))]
 mod performance;
+#[cfg(tray)]
+mod routes;
 #[cfg(all(qa, tray))]
 mod sampler;
 #[cfg(tray)]

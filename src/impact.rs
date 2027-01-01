@@ -196,6 +196,8 @@ impl PathSample {
 }
 
 pub struct Graph {
+    pub traffic: routes::Watch,
+    pub remote_hits: u32,
     next_net: u64,
     pub scans: u32,
     pub routes: u32,
@@ -230,6 +232,7 @@ impl Graph {
     }
     pub fn interrupt(&mut self) {
         self.switched = 0;
+        self.traffic.interrupt();
         for t in &mut self.tracks {
             t.path.at = 0;
             t.last = Default::default();
@@ -240,8 +243,8 @@ impl Graph {
         let n = self.tracks.iter().filter(|a| a.until > now).count();
         let _ = write!(
             t,
-            "Indirect use | {} protected | {} network signals",
-            n, self.vetoes
+            "Indirect use | {} protected | {} network signals\nVPN activity {} | Remote activity {} | Guard {}",
+            n, self.vetoes,self.traffic.vpn_busy,self.traffic.remote_busy,if now<self.traffic.until{"on"}else{"off"}
         );
     }
 }
@@ -267,7 +270,17 @@ impl focus::Observer {
         let network = if scan {
             g.next_net = now + 20000;
             g.scans = g.scans.saturating_add(1);
-            background::endpoints::Links::snapshot().and_then(|l| {
+            let mut sample = None;
+            let links = background::endpoints::Links::snapshot(&mut sample);
+            if let Some(s) = sample {
+                if g.traffic.observe(now, s) {
+                    self.target.network_until = g.traffic.until;
+                    self.target.restore();
+                }
+            } else {
+                g.traffic.interrupt()
+            }
+            links.and_then(|l| {
                 if l.neighbors(fg).next().is_none() {
                     return None;
                 }
@@ -337,6 +350,17 @@ impl focus::Observer {
                     })
                 });
                 active = t.path.advance(path.unwrap_or_default());
+                // Interface activity alone cannot mark a startup client as used.
+                if g.traffic.owner(p.id)
+                    && t.last.at != 0
+                    && now.saturating_sub(t.last.at) <= 12000
+                    && s.bytes > t.last.bytes
+                    && p.id != fg
+                    && focus::GetForegroundWindow() == w
+                {
+                    g.remote_hits = g.remote_hits.saturating_add(1);
+                    active = true;
+                }
                 if active {
                     g.vetoes = g.vetoes.saturating_add(1)
                 }
@@ -365,7 +389,7 @@ impl focus::Observer {
 }
 #[cfg(history_probe)]
 pub fn tests() -> bool {
-    if !background::endpoints::link_tests() {
+    if !routes::tests() || !background::endpoints::link_tests() {
         return false;
     }
     let mut path = PathSample::default();

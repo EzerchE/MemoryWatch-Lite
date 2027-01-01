@@ -109,7 +109,7 @@ pub(super) unsafe fn tests(id: u32) -> bool {
         }
         if p == 0
             || offline(p)
-            || Links::snapshot().and_then(|l| l.via(p, peer, |_| false)) != Some(0)
+            || Links::snapshot(&mut None).and_then(|l| l.via(p, peer, |_| false)) != Some(0)
         {
             return false;
         }
@@ -184,22 +184,28 @@ impl Links {
         }
         true
     }
-    pub(crate) unsafe fn snapshot() -> Option<Self> {
+    pub(crate) unsafe fn snapshot(routes: &mut Option<routes::Snapshot>) -> Option<Self> {
         let buf = pool_alloc(0, LIMIT, 0x3000, 4);
         if buf.is_null() {
             return None;
         }
         let mut links = Self::default();
+        let mut sample = routes::Snapshot::read(buf, LIMIT);
         let ok = [2, 23].into_iter().all(|family| {
             let mut len = LIMIT as u32;
-            GetExtendedTcpTable(buf, &mut len, 0, family, 5, 0) == 0
-                && len as usize <= LIMIT
-                && links.collect(
-                    core::slice::from_raw_parts(buf.cast(), len as usize / 4),
-                    family == 23,
-                )
+            if GetExtendedTcpTable(buf, &mut len, 0, family, 5, 0) != 0 || len as usize > LIMIT {
+                return false;
+            }
+            let rows = core::slice::from_raw_parts(buf.cast(), len as usize / 4);
+            if let Some(s) = sample.as_mut() {
+                s.tcp(rows, family == 23)
+            }
+            links.collect(rows, family == 23)
         });
         VirtualFree(buf as usize, 0, 0x8000);
+        if ok {
+            *routes = sample
+        }
         ok.then_some(links)
     }
     pub(crate) fn via(
