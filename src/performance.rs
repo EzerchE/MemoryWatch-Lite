@@ -27,6 +27,7 @@ pub struct Snapshot {
     kernel: u64,
     user: u64,
     power: u8,
+    pub commit_left: u32,
 }
 #[cfg(tray)]
 #[link(name = "kernel32", kind = "raw-dylib")]
@@ -55,6 +56,7 @@ pub unsafe fn transition() -> Snapshot {
     if GlobalMemoryStatusEx(mem.as_mut_ptr()) != 0 {
         s.total = (mem[1] / M) as u32;
         s.available = (mem[2] / M) as u32;
+        s.commit_left = (mem[4] / M).min(u32::MAX as u64) as u32;
     }
     if GetSystemTimes(&mut s.idle, &mut s.kernel, &mut s.user) == 0 {
         s.kernel = 0;
@@ -187,11 +189,12 @@ impl Engine {
         let context = self.context.title(now);
         let _ = write!(
             line,
-            "{} | {} MiB | {} | {} | reserve {} MiB",
+            "{} | {} MiB | {} | {} | {} | reserve {} MiB",
             source,
             s.total,
             mode,
             context,
+            self.context.disk_title(now),
             s.reserve(self.dip(predicted))
         );
     }

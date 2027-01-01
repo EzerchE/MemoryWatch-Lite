@@ -172,21 +172,17 @@ impl Tray {
             && self.amber != 0
             && SetWindowLongPtrW(w, -4, proc as *const () as isize) != 0
     }
-    unsafe fn send(&mut self, notify: bool) -> bool {
+    unsafe fn send(&mut self) -> bool {
         // Test namespace still exercises the message window and waits, without adding tray icons.
         if cfg!(qa) {
             return true;
         }
-        self.data.flags = 7 | if notify { 0x50 } else { 0 };
-        self.data.style = 0x91;
-        self.data.title = wide("MemoryWatch Lite");
-        self.data.info = wide(
-            "Windows reports sustained memory pressure. Click the tray icon for available RAM.",
-        );
+        // NIF_MESSAGE | NIF_ICON | NIF_TIP only. Pressure never requests a balloon.
+        self.data.flags = 7;
         self.added = Shell_NotifyIconW(self.added as u32, &self.data) != 0;
         self.added
     }
-    pub unsafe fn update(&mut self, free: u64, pressure: bool, notify: bool) -> bool {
+    pub unsafe fn update(&mut self, free: u64, pressure: bool) -> bool {
         let mut buf = [0; 96];
         let mut text = Text {
             buf: &mut buf,
@@ -202,7 +198,7 @@ impl Tray {
         self.data.tip =
             wide(core::str::from_utf8(&text.buf[..text.len]).unwrap_or("MemoryWatch Lite"));
         self.data.icon = if pressure { self.amber } else { self.normal };
-        if !self.send(notify) {
+        if !self.send() {
             return false;
         }
         if self.ready == 0 {
@@ -406,7 +402,7 @@ impl Tray {
             19=>update::admin_report(w,observer.services.measured,observer.services.hosts),
             500..=505|510..=515=>observer.history.trim(w,item),
             7|400..=409=>observer.target.change(w,item),
-            8=>{if setup::message(w,"Adaptive Windows performance assistant. Recognizes foreground workloads, forecasts RAM pressure and learns from app returns. Native Rust updates at sign-in. Optional sustained service load analysis. See Settings to opt out. Noncommercial use.\n\nSupport development at buymeacoffee.com/ezerche?",true){setup::support(w);}},
+            8=>{if setup::message(w,"Adaptive Windows performance assistant. Protects likely games, meetings and builds. Forecasts RAM pressure and disk activity locally. Native Rust updates at sign-in. Optional sustained service load analysis. See Settings to opt out. Noncommercial use.\n\nSupport development at buymeacoffee.com/ezerche?",true){setup::support(w);}},
             _=>{}
         }
         let exit = item == 1 || self.handoff;
@@ -458,6 +454,7 @@ impl Tray {
                 if observer.stalls.idle {
                     ctx.inactive();
                 } else if ctx.due(now) {
+                    observer.signals.update(ctx, observer.session, now);
                     let s = performance::transition();
                     ctx.sample(s, now);
                     if ctx.protect(now) {
@@ -513,7 +510,7 @@ impl Tray {
                     0x8002 => {
                         observer.target.restore();
                         observer.hint.restore(GetTickCount64());
-                        self.update(free(), pressure, false);
+                        self.update(free(), pressure);
                         observer.stalls.interrupt();
                         if self.menu(observer) {
                             return 0;
@@ -521,14 +518,18 @@ impl Tray {
                     }
                     0x8003 => {
                         self.added = false;
-                        self.update(free(), pressure, false);
+                        self.update(free(), pressure);
                     }
                     focus::CHANGED => {
                         observer.sample(m.l);
                         let a = &mut observer.model.engine.alerts;
                         if a.pending {
                             a.pending = false;
-                            if !pressure && !self.mute_cpu && !cfg!(qa) {
+                            if !pressure
+                                && !self.mute_cpu
+                                && !cfg!(qa)
+                                && !observer.model.engine.context.quiet(GetTickCount64())
+                            {
                                 self.data.flags = 0x10;
                                 self.data.title = wide("Unusually high CPU load");
                                 self.data.info=wide("CPU use stayed above your usual range across app switches. If work feels slow, check Task Manager before starting more tasks.");
@@ -541,7 +542,7 @@ impl Tray {
                         let now = GetTickCount64();
                         if now >= hover {
                             hover = now + 1000;
-                            self.update(free(), pressure, false);
+                            self.update(free(), pressure);
                         }
                     }
                     _ => {

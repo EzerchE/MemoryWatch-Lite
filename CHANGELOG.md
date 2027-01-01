@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.23.0
+
+- Handle confirmed memory pressure silently with the existing safety checks and tray indicator.
+- Detect likely games, meetings, presentations and same-session build tools. Defer background adjustments during sensitive work.
+- Add remaining commit capacity to RAM forecasts. Predict sustained system-volume throughput and score it against the next valid reading.
+- Show context and disk status in the existing tray menu. Use Rust and native Windows APIs without new timers or persistent data.
+
 ## 0.22.0
 
 - Recognize foreground categories and rapid switching. Defer and restore temporary background adjustments in sensitive contexts.

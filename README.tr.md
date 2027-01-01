@@ -1,16 +1,20 @@
-# MemoryWatch Lite v0.22.0
+# MemoryWatch Lite v0.23.0
 
-Windows için hafif bir Rust performans yardımcısı. Ön plandaki uygulamaya ve kaynak kullanımına göre geçici öncelik değişikliklerini erteler, bellek baskısını öngörür ve uygulamaya dönüşlerden öğrenir. Tek EXE, yerel öğrenme ve imzalı güncellemeler.
+Windows için hafif Rust yardımcısı. Olası oyun, toplantı ve derleme sırasında geçici öncelik değişikliklerini erteler. Bellek baskısını ve yoğun disk erişiminin devam edip etmeyeceğini yerel olarak tahmin eder.
 
 [Windows x64 indir](https://github.com/EzerchE/MemoryWatch-Lite/releases/latest/download/MemoryWatchLite.exe) · [Geliştirmeyi destekle](https://buymeacoffee.com/ezerche) · [English](https://github.com/EzerchE/MemoryWatch-Lite)
 
-## Kullanım senaryosu ve bellek tahmini
+## Oyun, toplantı ve derleme koruması
 
-**Status** ön plandaki uygulamanın türünü, hızlı geçişleri ve yakın zamanda giriş olup olmadığını gösterir. Motor çalıştırılabilir dosya adlarını kullanır. Pencere başlığını, belgeleri, tuşları veya sekme içeriğini okumaz. Tarayıcıda video izlendiğini, bir toplantı yapıldığını, oyun oynandığını veya derleme çalıştığını kesin olarak belirlemez.
+**Status** mevcut ipuçlarını gösterir. Özel tam ekran Direct3D olası oyun, diğer tam ekran uygulamalar ayrı bir kategori olarak görünür. Uyumlu iletişim uygulamalarının pencere sınıfları, tam ekran durumu ve tarayıcı veya iletişim uygulamasında Windows sunum modu olası toplantı sinyalleridir. Mikrofon, kamera, başlık, tuş ve sekme içeriği okunmaz. Kenarlıksız oyunlar ve tarayıcı toplantıları kaçabilir. Bu ipuçları kesin tanı koymaz.
 
-- Tanınan medya ve iletişim uygulamaları ön plandayken ya da hızlı geçişler sırasında arka plan önceliklerini değiştirmez. Geliştirme ve dosya aktarım araçlarında bu koruma iki aralık boyunca sistem CPU yükü en az %85 olduğunda da devreye girer.
-- Kullanıcı etkinken mevcut yanıt denetimleri sırasında en erken dört saniye arayla örnek alır. Art arda iki düşüşün yavaş olanını ve o uygulama türünün oturum içi geçmişini kullanır. **RAM risk ~15s** mevcut eğilim sürerse kullanılabilir belleğin yaklaşık 15 saniye içinde temel rezervin altına düşebileceğini gösterir. Kategori değişirse, kullanıcı girişi kesilirse veya veri eskirse eğilim sıfırlanır.
-- Tahmin yalnızca izleyicinin kendi bellek önceliğini geçici olarak azaltabilir ve Windows düşük bellek sinyalini doğrulama süresini kısaltabilir. Başka bir uygulamanın önceliğini değiştirmek için gerçek kaynak baskısı ve önceki güvenlik koşulları gerekir. Yeni zamanlayıcı, kalıcı kayıt veya yönetici yetkisi gerekmez.
+Kullanıcı etkinken aynı oturumda çalışan bilinen derleyici ve derleme araçları en sık 12 saniyede bir kontrol edilir. Etkin araç işareti korumayı geçici olarak uzatır. Kısa derlemeler kaçabilir, bekleyen bir araç da korumayı tetikleyebilir. Koruma arka plan önceliklerini geri alır ve yeni müdahaleleri erteler. Olası oyun, toplantı, sunum ve tam ekran sırasında CPU bildirimleri de bastırılır.
+
+## Bellek ve disk tahmini
+
+- **RAM risk ~15s** kullanılabilir fiziksel bellek eğilimini ve Windows’un ayırabileceği kalan bellek kapasitesini değerlendirir. İki ardışık düşüş gerekir. Fiziksel bellek tahmini uygulama türüne göre öğrenilir. Kapasite uyarısı için fiziksel bellek de sınırlı olmalıdır.
+- **Disk load likely** Windows birimindeki toplam okuma ve yazma hızının iki aralıkta yüksek kaldığını ve sonraki aralıkta da yüksek beklendiğini belirtir. Başarısız tahminler eşiği artırır. **Disk n/a** geçerli veri olmadığını belirtir. Diğer diskler ve tek tek dosyalar izlenmez.
+- Etkin kullanımda mevcut kontroller en erken dört saniyede bir örnek sağlar. Dokuz saniyeden eski tahminler geçersizdir. Tahminler başka uygulamalara müdahale izni vermez. Yeni zamanlayıcı, kalıcı kayıt veya yönetici yetkisi gerekmez.
 
 ## Tek dosya, iki çalışma biçimi
 
@@ -26,7 +30,7 @@ Eski sürüm açıksa menüsünden çıkın. **MemoryWatchLite.exe** dosyasını
 
 Kurulu kopya için **Start at Windows sign-in** açıksa **Auto-update at sign-in** varsayılan olarak açıktır. Eski sürümün tanınan başlangıç kaydı v0.20 ilk kez çalışınca güncellenir. Sonraki oturum açılışında MemoryWatch başladıktan yaklaşık 90 saniye sonra GitHub bir kez kontrol edilir. Daha yeni ve doğrulanmış bir sürüm varsa ek onay olmadan yüklenir. Yalnızca MemoryWatch yeniden başlar. **Settings → Auto-update at sign-in** ile kapatabilirsiniz. Windows başlangıcını kapatıp yeniden açmak otomatik güncellemeyi yeniden etkinleştirir.
 
-Taşınabilir kullanımda ve elle açılışta otomatik kontrol yapılmaz. **Check and update** elle kontrol eder. v0.12 ve öncesinden bir kez elle geçin. Eski sürüm v0.22.0’a geçerken kendi güncelleyicisini kullanır. Bundan sonra aynı EXE kısa süreli bir Rust işlemi olarak Windows WinHTTP ve CNG ile GitHub bildirimini, imzayı, SHA-256 özetini ve EXE sürümünü doğrular. Güncel sürümde yalnızca küçük bildirim indirilir. Otomatik kontrol sessizdir. Çevrimdışıysanız bir sonraki oturumda tekrar denenir. Uygulama güncellemek için PowerShell çalıştırmaz.
+Taşınabilir kullanımda ve elle açılışta otomatik kontrol yapılmaz. **Check and update** elle kontrol eder. v0.12 ve öncesinden bir kez elle geçin. Eski sürüm v0.23.0’a geçerken kendi güncelleyicisini kullanır. Bundan sonra aynı EXE kısa süreli bir Rust işlemi olarak Windows WinHTTP ve CNG ile GitHub bildirimini, imzayı, SHA-256 özetini ve EXE sürümünü doğrular. Güncel sürümde yalnızca küçük bildirim indirilir. Otomatik kontrol sessizdir. Çevrimdışıysanız bir sonraki oturumda tekrar denenir. Uygulama güncellemek için PowerShell çalıştırmaz.
 
 Doğrulama başarısızsa güncelleme yapılmaz. Yeni sürüm başlatılamazsa veya açılışta kapanırsa yardımcı işlem eski sürüme dönmeyi dener. Açılış doğrulanamazsa yedek EXE'nin yanında kalır. Elle geri yüklemeden önce Live'ı kapatın. Sürekli çalışan güncelleme servisi veya zamanlanmış görev yoktur.
 
@@ -64,7 +68,7 @@ Steam, Spotify, Epic Games Launcher, GOG Galaxy, Battle.net ve EA Desktop için 
 
 ## Öğrenen performans uyarıları
 
-Öğrenme açıkken sekiz geçerli uygulama geçiş aralığıyla sistemin normal CPU yükü öğrenilir. En az 15 saniyeyi kapsayan art arda üç aralıkta yük hem %85'e ulaşır hem de öğrenilen ortalamayı en az 20 yüzde puanı geçerse uyarı verilir. CPU uyarıları arasında en az 30 dakika vardır. Bellek baskısında bellek uyarısı önceliklidir. Windows bildirimleri engelleyebilir.
+Öğrenme açıkken sekiz geçerli uygulama geçiş aralığıyla sistemin normal CPU yükü öğrenilir. En az 15 saniyeyi kapsayan art arda üç aralıkta yük hem %85'e ulaşır hem de öğrenilen ortalamayı en az 20 yüzde puanı geçerse uyarı verilir. CPU uyarıları arasında en az 30 dakika vardır. Bellek baskısında CPU uyarıları susturulur ve simge sarıya döner. Baskı doğrulandığında uygun uygulamalar otomatik denetlenir ve ayar açıksa izleyicinin kendi bellek önceliği geçici olarak düşürülür. Bellek bildirimi gösterilmez, tıklama gerekmez. Windows bildirimleri engelleyebilir.
 
 Menüde ortalamayı ve olağandışı dönem sayısını görebilirsiniz. Uygulama geçişi yoksa yüksek yük fark edilmeyebilir. Uyarı belirli bir uygulamayı suçlamaz ve çalışan işlemleri değiştirmez.
 
@@ -96,4 +100,4 @@ Windows hangi sayfaların RAM'den çıkarılacağına karar verir. Yeniden okuma
 
 İlk gözlemde, geçişler sürerken yaklaşık beş dakikada bir, günlük incelemede ve normal çıkışta değişiklikler kaydedilir. Son kayıttan itibaren geçen her tam hafta için geçiş ağırlıkları yükleme sırasında yarıya iner. 30 günlük veya daha eski kayıtlar yüklenmez. Tahminler uygulama bu oturumda tekrar görüldüğünde kullanılabilir. Öğrenmeyi kapatmak geçmişi siler, izlemeyi ve otomatik optimizasyonu siz tekrar açana kadar durdurur. **Monitor memory hints** yalnızca izleyicinin kendi bellek önceliğini yönetir.
 
-[Ölçümler](https://github.com/EzerchE/MemoryWatch-Lite/blob/v0.22.0/BENCHMARK.md) · [Geliştirici araçları](https://github.com/EzerchE/MemoryWatch-Lite/blob/v0.22.0/DIAGNOSTICS.tr.md) · [Ticari olmayan kullanım lisansı](https://github.com/EzerchE/MemoryWatch-Lite/blob/v0.22.0/LICENSE) · [Kahve ısmarla](https://buymeacoffee.com/ezerche)
+[Ölçümler](https://github.com/EzerchE/MemoryWatch-Lite/blob/v0.23.0/BENCHMARK.md) · [Geliştirici araçları](https://github.com/EzerchE/MemoryWatch-Lite/blob/v0.23.0/DIAGNOSTICS.tr.md) · [Ticari olmayan kullanım lisansı](https://github.com/EzerchE/MemoryWatch-Lite/blob/v0.23.0/LICENSE) · [Kahve ısmarla](https://buymeacoffee.com/ezerche)

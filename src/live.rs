@@ -34,7 +34,6 @@ struct Episode {
     model: Prediction,
     pressure: bool,
     due: Option<u64>,
-    last: Option<u64>,
 }
 impl Episode {
     fn new() -> Self {
@@ -45,7 +44,6 @@ impl Episode {
             },
             pressure: false,
             due: None,
-            last: None,
         }
     }
     fn signal(&mut self, low: bool, now: u64) {
@@ -65,11 +63,7 @@ impl Episode {
         }
         self.due = None;
         self.model.record(low);
-        if !low || self.last.is_some_and(|t| now.saturating_sub(t) < 1800000) {
-            return false;
-        }
-        self.last = Some(now);
-        true
+        low
     }
 }
 #[cfg(selftest)]
@@ -102,7 +96,7 @@ fn live_tests() -> bool {
     }
     e.signal(false, 40000);
     e.signal(true, 50000);
-    if e.confirm(70000, true) {
+    if !e.confirm(70000, true) {
         return false;
     }
     e.signal(false, 80000);
@@ -162,12 +156,10 @@ unsafe fn live_loop(
         }
     };
     signal_change(&mut state, initial, observer);
-    let mut notify = false;
     loop {
-        if !tray.update(free(), state.pressure, notify) {
+        if !tray.update(free(), state.pressure) {
             return 22;
         }
-        notify = false;
         // Wait for the opposite signal. A level-triggered handle stays signalled.
         let signal = if state.pressure { high } else { low };
         match tray.listen(quit, signal, state.due, state.pressure, observer) {
@@ -186,7 +178,12 @@ unsafe fn live_loop(
                 let Some(ongoing) = status(low) else {
                     return 31;
                 };
-                notify = state.confirm(GetTickCount64(), ongoing);
+                let now = GetTickCount64();
+                if state.confirm(now, ongoing) && observer.active() {
+                    // Recheck existing eligibility gates. Never force an app out of memory.
+                    observer.target.tick(&observer.model);
+                    observer.hint.update(now, true);
+                }
             }
             _ => return 33,
         }

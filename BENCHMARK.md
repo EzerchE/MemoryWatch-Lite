@@ -6,6 +6,16 @@ Compare matched workloads with and without each change on the same hardware, wit
 
 These are evaluation criteria. Live does not time user actions or collect system-wide disk traces.
 
+## v0.23.0 workload, memory and disk signals
+
+A 40-second prototype using PDH averaged 4,966 KiB private working set. It exceeded the target and was discarded. The release samples the Windows volume with zero desired file access. Each successful disk performance request is paired with a release of its counter reference. Unsupported counters produce no prediction.
+
+Before removing the memory balloon, a 120-second passive run averaged 1,050 KiB private working set with a 1,080 KiB sampled peak and 1,564 KiB peak commit. CPU time was 125 ms. Of 30 valid disk intervals, two yielded positive forecasts. Both were followed by another interval at or above the predicted threshold. The quick EXE build went undetected.
+
+A separate 30-second observation during a full Rust build recorded nine samples under build protection, one RAM forecast and one self-priority hint applied and restored. One disk prediction was confirmed. These few results cannot establish general accuracy, time saved or a speedup. The isolated monitor never changed foreground projects. No live game or meeting was initiated. Deterministic tests covered game and meeting signals, stale data, counter gaps, disk hits and misses and falling commit capacity.
+
+After switching to silent pressure handling, a 45-second passive run averaged 1,017 KiB private working set over six readings, peaking at 1,052 KiB. Peak private commit was 1,536 KiB. CPU time was 31.25 ms. One disk forecast had no eligible follow-up sample. No background changes or confirmed stalls occurred. The 3,040-byte model runs inside the 116.5 KiB release EXE. Pressure confirmation and recovery were exercised with controlled inputs. The release binary was checked for absence of the old memory prompt. No forced low-memory stress was applied.
+
 ## v0.22.0 workload protection and short-term forecasts
 
 A QA-only Rust process sampled Windows private working set, commit, cumulative CPU time and process I/O counters every ten seconds. Both monitors observed the same desktop for overlapping periods. The installed monitor was already warm. The isolated run started fresh, suppressed public tray registration and external adjustments, and used separate test state. This is a footprint check. Different lifetimes and operating modes prevent attributing differences to the new code.
