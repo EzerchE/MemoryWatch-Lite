@@ -56,6 +56,7 @@ extern "system" {
     fn GetModuleFileNameW(m: H, p: *mut u16, n: u32) -> u32;
     fn CreateEventW(a: usize, manual: i32, initial: i32, n: *const u16) -> H;
     fn SetEvent(h: H) -> i32;
+    #[cfg(not(tray))]
     fn WaitForSingleObject(h: H, ms: u32) -> u32;
     fn CloseHandle(h: H) -> i32;
     fn CreateToolhelp32Snapshot(flags: u32, pid: u32) -> H;
@@ -113,6 +114,33 @@ include!("hosts.rs");
 include!("learning.rs");
 include!("pool.rs");
 include!("state.rs");
+#[cfg(tray)]
+mod tray;
+
+#[cfg(any(tray, selftest))]
+fn alert(
+    streak: &mut u8,
+    notified: &mut bool,
+    last: &mut u64,
+    free: u64,
+    pressure: bool,
+    now: u64,
+) -> bool {
+    if !pressure {
+        *notified = false;
+    }
+    *streak = if free < 1024 {
+        streak.saturating_add(1)
+    } else {
+        0
+    };
+    if *streak >= 2 && !*notified && (*last == 0 || now.saturating_sub(*last) >= 1800000) {
+        *notified = true;
+        *last = now;
+        return true;
+    }
+    false
+}
 #[cfg(probe)]
 include!("probe.rs");
 const M: u64 = 1048576;
@@ -171,6 +199,8 @@ struct Watch {
     learner: Learner,
     state_status: u8,
     restored: usize,
+    #[cfg(tray)]
+    available: u64,
     session: u32,
     command: [u16; 8192],
     output: [u8; 8192],
@@ -521,6 +551,10 @@ impl Watch {
         }
         let now = GetTickCount64();
         let free = ram[2] / M;
+        #[cfg(tray)]
+        {
+            self.available = free;
+        }
         self.pressure = pressure(self.pressure, free);
         self.can_trim = free < 1024;
         self.hosts.reset();
@@ -729,6 +763,23 @@ unsafe fn run() -> u32 {
         return state_probe(watch);
     }
     if cfg!(selftest) {
+        #[cfg(selftest)]
+        {
+            let (mut n, mut sent, mut last) = (0, false, 0);
+            for (free, time, expected) in [
+                (900, 1, false),
+                (800, 30001, true),
+                (600, 60001, false),
+                (1800, 90001, false),
+                (700, 120001, false),
+                (800, 150001, false),
+                (800, 1900000, true),
+            ] {
+                if alert(&mut n, &mut sent, &mut last, free, free < 1536, time) != expected {
+                    return 20;
+                }
+            }
+        }
         if !state_tests(&mut watch.learner, &mut watch.output)
             || !pool_tests(&mut watch.table)
             || !ranking_tests(watch)
@@ -801,6 +852,13 @@ unsafe fn run() -> u32 {
         };
         watch.restored = watch.learner.models.iter().filter(|m| m.trials > 0).count();
     }
+    #[cfg(tray)]
+    let mut tray: tray::Tray = zeroed();
+    #[cfg(tray)]
+    if !tray.open() {
+        CloseHandle(quit);
+        return 21;
+    }
     let mut failures = 0;
     loop {
         if watch.tick() {
@@ -808,10 +866,27 @@ unsafe fn run() -> u32 {
         } else {
             failures += 1
         }
-        if failures >= 3 || WaitForSingleObject(quit, 30000) != 258 {
+        if failures >= 3 {
+            break;
+        }
+        #[cfg(tray)]
+        {
+            if failures == 0 && !tray.update(watch.available, watch.pressure) {
+                tray.close();
+                CloseHandle(quit);
+                return 22;
+            }
+            if !tray.wait(quit) {
+                break;
+            }
+        }
+        #[cfg(not(tray))]
+        if WaitForSingleObject(quit, 30000) != 258 {
             break;
         }
     }
+    #[cfg(tray)]
+    tray.close();
     for s in watch.table.iter_mut() {
         if s.owned {
             change(s, false)

@@ -12,6 +12,20 @@ Windows x64 için taşınabilir RAM izleyicisi. Bellek azaldığında hangi uygu
 
 Chrome, Edge, Firefox ve WebView2 ayrı gruplar halinde izlenir. **extra-apps.example.txt** dosyasını **extra-apps.txt** adıyla kopyalayıp her satıra bir programın adını .exe uzantısı olmadan girin. Ardından izleyiciyi yeniden açın. En fazla 12 ek uygulama desteklenir.
 
+## v0.6.0 seçenekleri
+
+**Tray.exe** salt okunur izleyiciyi sistem tepsisi simgesiyle çalıştırır. Tek bir izleme modu seçin. Simgeye gelince kullanılabilir bellek, tıklayınca durum ve çıkış menüsü görünür. Turkuaz normal durumu, kehribar bellek baskısını gösterir. Art arda iki ölçümde kullanılabilir bellek 1024 MiB altında kalırsa sessiz bildirim istenir. Aynı baskı döneminde uyarı tekrarlanmaz ve uyarılar arasında en az 30 dakika geçer. Windows bildirimi engelleyebilir.
+
+**Chrome ve Chromium tabanlı Edge** için eklenti bağımsız çalışır. ZIP dosyasını çıkardıktan sonra **chrome://extensions** veya **edge://extensions** sayfasında izin veriliyorsa geliştirici modunu açın. **Paketlenmemiş öğe yükle** seçeneğiyle **chrome** klasörünü seçin. Diğer Chromium tarayıcılarında aynı API desteği gerekir.
+
+1. Yalnızca yeniden yüklenebilir bir sayfada eklentiyi açın ve **Select this page** düğmesine tıklayın.
+2. Aynı pencerede başka bir sekmeye geçin. İki dakika içinde eklentiyi yeniden açın, alan adını doğrulayın ve **Unload selected page** ile onaylayın.
+3. Sekmeye dönünce sayfa yeniden yüklenir. Vazgeçmek için **Cancel selection** seçeneğini kullanın.
+
+**Kaydedilmemiş veriler kaybolabilir.** Projeler, görüşmeler, yüklemeler ve devam eden işler için kullanmayın. Eklenti yaygın form ve medya öğelerini, etkin, sabitlenmiş, gruplu ve ses çalan sekmeleri engeller. Her arka plan işini algılayamaz. Otomatik sekme boşaltmaz. Seçim bilgisi tarayıcı oturumunda tutulur. İzleyiciye veri gönderilmez.
+
+**WebView2** için [WinForms bileşeni](webview2/README.md) yalnızca bunu kendi koduna ekleyen uygulamalarda çalışır. Uygulama, yeniden oluşturulabilir bir görünümü gizledikten ve güvenli olduğunu doğruladıktan sonra serbest bırakabilir. Başka uygulamaların içeriğine müdahale edilmez.
+
 ## Sonuçlar
 
 - **privateWSKiB** bellekteki özel fiziksel sayfaları, **commitKiB** ayrılmış özel belleği gösterir. Bu değerleri toplamayın.

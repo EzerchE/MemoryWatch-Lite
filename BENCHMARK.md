@@ -1,5 +1,43 @@
 # Measuring working set changes
 
+## v0.6.0 browser, host and notification area
+
+Each pair used independent, temporary profiles on Windows x64. The test page touched 32 MiB of JavaScript data. The adjusted decrease equals the treated process group's drop from baseline minus the control group's drop from baseline. These are single paired runs, sensitive to Windows paging and unrelated activity. Private working set and private commit are separate metrics. Do not add them or extrapolate to other pages.
+
+### Chrome for Testing 148.0.7778.96
+
+The control page remained loaded. The second page was discarded using [chrome.tabs.discard](https://developer.chrome.com/docs/extensions/reference/api/tabs#method-discard), verified at 3, 60 and 300 seconds, then reactivated. The server saw one control request and two treatment requests. Measurements sum the test browser and direct children only. Timings are approximate because sampling itself takes time.
+
+| Point | Control private WS KiB | Discard private WS KiB | Control commit KiB | Discard commit KiB |
+| --- | ---: | ---: | ---: | ---: |
+| Before | 233612 | 243496 | 367440 | 374428 |
+| 3 s | 216616 | 182980 | 349072 | 305312 |
+| 60 s | 57064 | 47644 | 340876 | 286628 |
+| 300 s | 39364 | 36120 | 350712 | 279512 |
+| Return | 75280 | 116996 | 372396 | 355036 |
+
+The five-minute adjusted drop was **13128 KiB private WS** and **78188 KiB private commit**. The WS advantage disappeared on return. During this run the sampler switched from the default process handle to a limited query handle for the same counters. The paired run preceded the change to handle replacement tab IDs. Short checks after that fix passed in Chrome for Testing and Microsoft Edge 160.0.4443.35, including rejection of an input field and the active tab, discard confirmation and a second page load. No compatibility claim is made for other Chromium builds.
+
+To reproduce, build first, set TEST_BROWSER to an absolute Chrome for Testing or Edge executable path and run **node tests/browser.cjs** with Node 22.4+ and pwsh on Windows. Set LONG=1 for five minutes. Run another instance with CONTROL=1 and LONG=1 for comparison. The harness adds a loopback-only host grant, fixture driver and background worker to a temporary extension copy. It calls the selection and release functions directly. The released extension has no host permissions or worker. Interactive toolbar permission grants and the popup layout were not tested manually.
+
+### WebView2 Runtime 159.0.4402.78
+
+Run **.\tests\webview.ps1 -Long** on Windows with the .NET Framework compiler and WebView2 SDK 1.0.4443.33 in the NuGet cache. Use -Sdk for another package directory. Both invisible WinForms hosts have a dedicated profile and a one-second test grace period. The host veto is tested before disposal. Measurements include runtime processes reported by each environment at load, excluding the host. On return the released view is rebuilt and the script verifies the array length in both views.
+
+| Point | Control private WS KiB | Released private WS KiB | Control commit KiB | Released commit KiB |
+| --- | ---: | ---: | ---: | ---: |
+| Before | 97952 | 98548 | 149348 | 150032 |
+| 5 s | 99640 | 0 | 153192 | 0 |
+| 60 s | 21552 | 0 | 150024 | 0 |
+| 300 s | 17248 | 0 | 152396 | 0 |
+| Return | 18280 | 95964 | 152652 | 148360 |
+
+All five original treated runtime processes exited. At 300 seconds the adjusted drop was **17844 KiB private WS** and **153080 KiB private commit**. The recreated control again used memory. Runtime processes shared with other views may stay alive. This test cannot establish permanent savings after reactivation.
+
+### Tray overhead
+
+In launch order default, tray, tray, default, private working sets were 448, 1092, 1060 and 412 KiB. Tray averaged 646 KiB more. Private commit was 688, 1564, 1520 and 640 KiB. Startup and StopWatch shutdown passed twice for each mode. SelfTest covers alert thresholds, recovery and throttling. Visual placement, click behavior and OS notification delivery were not manually verified. Windows may suppress [notification area alerts](https://learn.microsoft.com/en-us/windows/win32/api/shellapi/ns-shellapi-notifyicondataw).
+
 ## v0.5.0 process table and persistence tests
 
 Run **.\build.ps1 -WithProbe**, **.\test.ps1** and **.\pool-benchmark.ps1** from the project directory with no public monitor running. The paired pool test takes about five minutes. The older **benchmark.ps1** tests a separate helper-trimming mechanism.

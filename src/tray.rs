@@ -1,0 +1,254 @@
+// Optional read-only build. A single UI thread owns the window and monitor.
+use super::*;
+#[repr(C)]
+struct IconData {
+    size: u32,
+    window: H,
+    id: u32,
+    flags: u32,
+    callback: u32,
+    icon: H,
+    tip: [u16; 128],
+    state: u32,
+    mask: u32,
+    info: [u16; 256],
+    timeout: u32,
+    title: [u16; 64],
+    style: u32,
+    guid: [u8; 16],
+    balloon: H,
+}
+#[repr(C)]
+struct Message {
+    window: H,
+    id: u32,
+    w: usize,
+    l: isize,
+    time: u32,
+    point: [i32; 2],
+    private: u32,
+}
+#[link(name = "shell32", kind = "raw-dylib")]
+extern "system" {
+    fn Shell_NotifyIconW(op: u32, data: *const IconData) -> i32;
+}
+#[link(name = "user32", kind = "raw-dylib")]
+extern "system" {
+    fn CreateWindowExW(
+        style: u32,
+        class: *const u16,
+        title: usize,
+        bits: u32,
+        x: i32,
+        y: i32,
+        w: i32,
+        h: i32,
+        parent: H,
+        menu: H,
+        module: H,
+        arg: usize,
+    ) -> H;
+    fn SetWindowLongPtrW(w: H, index: i32, value: isize) -> isize;
+    fn DefWindowProcW(w: H, msg: u32, a: usize, b: isize) -> isize;
+    fn RegisterWindowMessageW(name: *const u16) -> u32;
+    fn DestroyWindow(w: H) -> i32;
+    fn CreateIcon(
+        module: H,
+        w: i32,
+        h: i32,
+        planes: u8,
+        bits: u8,
+        and: *const u8,
+        xor: *const u8,
+    ) -> H;
+    fn DestroyIcon(h: H) -> i32;
+    fn MsgWaitForMultipleObjectsEx(
+        n: u32,
+        handles: *const H,
+        ms: u32,
+        mask: u32,
+        flags: u32,
+    ) -> u32;
+    fn PeekMessageW(m: *mut Message, w: H, low: u32, high: u32, flags: u32) -> i32;
+    fn DispatchMessageW(m: *const Message) -> isize;
+    fn CreatePopupMenu() -> H;
+    fn AppendMenuW(menu: H, flags: u32, id: usize, text: *const u16) -> i32;
+    fn TrackPopupMenu(menu: H, flags: u32, x: i32, y: i32, reserved: i32, w: H, rect: usize)
+        -> i32;
+    fn DestroyMenu(menu: H) -> i32;
+    fn GetCursorPos(point: *mut i32) -> i32;
+    fn SetForegroundWindow(w: H) -> i32;
+    fn PostMessageW(w: H, m: u32, a: usize, b: isize) -> i32;
+}
+static mut TASKBAR: u32 = 0;
+unsafe extern "system" fn proc(w: H, msg: u32, a: usize, b: isize) -> isize {
+    if msg == 0x8001 && matches!(b, 0x202 | 0x205 | 0x7b | 0x400 | 0x401) {
+        PostMessageW(w, 0x8002, 0, 0);
+        return 0;
+    }
+    if msg != 0 && msg == TASKBAR {
+        PostMessageW(w, 0x8003, 0, 0);
+        return 0;
+    }
+    DefWindowProcW(w, msg, a, b)
+}
+fn wide<const N: usize>(s: &str) -> [u16; N] {
+    let mut out = [0; N];
+    for (p, c) in out[..N - 1].iter_mut().zip(s.encode_utf16()) {
+        *p = c;
+    }
+    out
+}
+#[inline(never)]
+unsafe fn icon(low: bool) -> H {
+    let mut pixels = [0u32; 256];
+    let mut mask = [255u8; 32];
+    for y in 0..16usize {
+        for x in 0..16usize {
+            let d = x.min(15 - x);
+            let e = y.min(15 - y);
+            if d + e < 2 {
+                continue;
+            }
+            let bars = matches!(x,3..=4|7..=8|11..=12) && y >= 8 - x / 4 * 2 && y <= 11;
+            pixels[16 * y + x] = if !bars {
+                0xff102335
+            } else if low {
+                0xffffb85a
+            } else {
+                0xff62e5c5
+            };
+            mask[2 * y + x / 8] &= !(128 >> (x % 8));
+        }
+    }
+    CreateIcon(0, 16, 16, 1, 32, mask.as_ptr(), pixels.as_ptr().cast())
+}
+pub struct Tray {
+    data: IconData,
+    normal: H,
+    amber: H,
+    streak: u8,
+    notified: bool,
+    last: u64,
+    added: bool,
+}
+impl Tray {
+    pub unsafe fn open(&mut self) -> bool {
+        self.normal = icon(false);
+        self.amber = icon(true);
+        TASKBAR = RegisterWindowMessageW(wide::<32>("TaskbarCreated").as_ptr());
+        let w = CreateWindowExW(
+            0,
+            wide::<8>("STATIC").as_ptr(),
+            0,
+            0x80000000,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+        );
+        self.data.window = w;
+        self.data.size = size_of::<IconData>() as u32;
+        self.data.id = 1;
+        self.data.callback = 0x8001;
+        w != 0
+            && self.normal != 0
+            && self.amber != 0
+            && SetWindowLongPtrW(w, -4, proc as *const () as isize) != 0
+    }
+    unsafe fn send(&mut self, notify: bool) -> bool {
+        self.data.flags = 7 | if notify { 0x50 } else { 0 };
+        self.data.style = 0x91;
+        self.data.title = wide("MemoryWatch Lite");
+        self.data.info = wide(
+            "Low available memory across two checks. Open the tray menu for the latest reading.",
+        );
+        self.added = Shell_NotifyIconW(self.added as u32, &self.data) != 0;
+        self.added
+    }
+    pub unsafe fn update(&mut self, free: u64, pressure: bool) -> bool {
+        let mut buf = [0; 96];
+        let mut text = Text {
+            buf: &mut buf,
+            len: 0,
+        };
+        let _ = write!(
+            text,
+            "MemoryWatch Lite | {} MiB available | {}",
+            free,
+            if pressure { "Pressure" } else { "Normal" }
+        );
+        self.data.tip =
+            wide(core::str::from_utf8(&text.buf[..text.len]).unwrap_or("MemoryWatch Lite"));
+        self.data.icon = if pressure { self.amber } else { self.normal };
+        let now = GetTickCount64();
+        let notify = alert(
+            &mut self.streak,
+            &mut self.notified,
+            &mut self.last,
+            free,
+            pressure,
+            now,
+        );
+        self.send(notify)
+    }
+    unsafe fn menu(&self) -> bool {
+        let w = self.data.window;
+        let menu = CreatePopupMenu();
+        if menu == 0 {
+            return false;
+        }
+        AppendMenuW(menu, 1, 0, self.data.tip.as_ptr());
+        AppendMenuW(menu, 0x800, 0, core::ptr::null());
+        AppendMenuW(menu, 0, 1, wide::<32>("Exit MemoryWatch Lite").as_ptr());
+        let mut point = [0; 2];
+        GetCursorPos(point.as_mut_ptr());
+        SetForegroundWindow(w);
+        let exit = TrackPopupMenu(menu, 0x182, point[0], point[1], 0, w, 0) == 1;
+        PostMessageW(w, 0, 0, 0);
+        DestroyMenu(menu);
+        exit
+    }
+    pub unsafe fn wait(&mut self, quit: H) -> bool {
+        let end = GetTickCount64() + 30000;
+        loop {
+            let remaining = end.saturating_sub(GetTickCount64());
+            if remaining == 0 {
+                return true;
+            }
+            match MsgWaitForMultipleObjectsEx(1, &quit, remaining as u32, 0x4ff, 4) {
+                258 => return true,
+                1 => {}
+                _ => return false,
+            }
+            let mut m: Message = zeroed();
+            while PeekMessageW(&mut m, 0, 0, 0, 1) != 0 {
+                match m.id {
+                    0x12 => return false,
+                    0x8002 => {
+                        if self.menu() {
+                            return false;
+                        }
+                    }
+                    0x8003 => {
+                        self.added = false;
+                        self.send(false);
+                    }
+                    _ => {
+                        DispatchMessageW(&m);
+                    }
+                }
+            }
+        }
+    }
+    pub unsafe fn close(&mut self) {
+        Shell_NotifyIconW(2, &self.data);
+        DestroyWindow(self.data.window);
+        DestroyIcon(self.normal);
+        DestroyIcon(self.amber);
+    }
+}

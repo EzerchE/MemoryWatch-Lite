@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.6.0
+
+- Added a manual Chromium extension with one-page selection, a second confirmation and checks for interactive content.
+- Added an optional WinForms WebView2 adapter for disposable hidden controls.
+- Added Tray.exe as a separate read-only mode with pressure alerts and an exit menu. The default executable remains tray-free.
+- Added isolated Chromium and WebView2 integration tests and measurements.
+
 ## 0.5.0
 
 - Reclaim now saves completed profile summaries and restores application backoff across restarts. Added local state validation, failure reporting and reset instructions.

@@ -12,7 +12,7 @@ $common = @('--edition','2021','--target','x86_64-pc-windows-msvc',
     '-C','opt-level=s','-C','link-arg=/ENTRY:start','-C','link-arg=/NODEFAULTLIB',
     '-C','link-arg=/DYNAMICBASE','-C','link-arg=/NXCOMPAT','-C','link-arg=/Brepro',
     '-C','strip=symbols')
-$targets = [ordered]@{ MemoryWatchLite=''; Adaptive='adaptive'; Reclaim='adaptive,reclaim'; StopWatch='stop'; SelfTest='selftest'; SeedStateProbe='stateprobe,seed'; ReadStateProbe='stateprobe' }
+$targets = [ordered]@{ MemoryWatchLite=''; Tray='tray'; Adaptive='adaptive'; Reclaim='adaptive,reclaim'; StopWatch='stop'; SelfTest='selftest'; SeedStateProbe='stateprobe,seed'; ReadStateProbe='stateprobe' }
 if ($WithProbe) {
     $targets['FullPoolProbe']='probe,poolbench'
     $targets['CompactPoolProbe']='probe,poolbench,treatment'

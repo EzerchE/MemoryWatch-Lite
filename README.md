@@ -12,6 +12,26 @@ A small Windows x64 monitor for answering a practical question. **Which apps are
 
 The default executable only observes. It groups Chrome, Edge, Firefox and Edge WebView2 processes by name in the current Windows session.
 
+## Optional components in v0.6.0
+
+**Tray.exe** runs the read-only monitor with a native notification area icon. Choose it instead of another monitor mode. Hover for available memory, click for status or exit. Teal indicates normal memory and amber indicates pressure. A quiet Windows notification is requested after two consecutive readings below 1024 MiB. Alerts are limited to one per pressure episode and at least 30 minutes apart. Windows can suppress notifications. The default monitor needs no tray process.
+
+### Chrome and Chromium-based Edge
+
+The independent Manifest V3 extension uses the browser's [tabs.discard API](https://developer.chrome.com/docs/extensions/reference/api/tabs#method-discard). It works without the Windows executable. Other Chromium browsers must support the same APIs. Only Chrome for Testing and Microsoft Edge were exercised. This integration does not change Firefox or Safari.
+
+1. Extract the release. In **chrome://extensions** or **edge://extensions**, enable Developer mode if allowed, choose **Load unpacked** and select the **chrome** folder. Keep that folder in place.
+2. Open a disposable HTTP or HTTPS page. Click the extension and choose **Select this page**. Switch to another tab in the same window, reopen the extension within two minutes, check the hostname and choose **Unload selected page**. Cancel to keep it loaded.
+3. Return to the original tab to reload it. Remove the extension from the extensions page to uninstall.
+
+**Unsaved state can be lost.** Never select projects, calls, work in progress or pages you cannot reload. The checks cannot recognize all state, including custom editors or background jobs. The extension refuses active targets at release, protected or grouped tabs, pinned tabs, audible pages, incognito, document changes and common forms, frames and media. Browser policies may block this operation. It never chooses a different tab automatically.
+
+There is no background worker or permanent site access. The popup uses activeTab, scripting and storage. A single hostname, time, random token and tab, window and document IDs remain in browser session storage until use, cancellation, expiry check or session end. The selection expires after two minutes. A temporary isolated script checks for common edits and navigation. The extension sends nothing to the monitor.
+
+### WebView2 for developers
+
+The [WinForms adapter](webview2/README.md) lets a cooperating host release a hidden, explicitly disposable control after a grace period and rebuild it on demand. It cannot change existing third-party applications. See [measurements and limits](BENCHMARK.md).
+
 ## WebView2 launchers in v0.3.0
 
 **View.ps1** shows the WebView2 total followed by a breakdown from **webview-hosts.csv**. Each row groups processes by the first non-WebView2 parent executable in the current session. The breakdown is already included in the total. The [WebView2 process model](https://learn.microsoft.com/en-us/microsoft-edge/webview2/concepts/process-model) allows sharing across apps, so a launcher can be a broker or serve several clients.
