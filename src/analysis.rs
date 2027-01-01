@@ -75,7 +75,7 @@ impl Outcome {
             return;
         }
         let retained = self.drop.min(self.before.saturating_sub(ws));
-        self.rebound = retained <= self.drop / 2;
+        self.rebound |= retained <= self.drop / 2;
         t.checks += 1;
         t.retained += retained;
         t.returned += self.drop - retained;

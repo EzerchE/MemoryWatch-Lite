@@ -7,7 +7,7 @@ Windows x64 için taşınabilir RAM izleyicisi. Bellek azaldığında hangi uygu
 ## Kullanım
 
 1. ZIP dosyasını hesabınıza ait, yazma izni olan yeni bir klasöre çıkarın. Güncellenmiş Windows 11 22H2 veya üzeri ve x64 Visual C++ çalışma zamanı gerekir. Uygulama imzasızdır. İndirdiğiniz ZIP dosyasının SHA-256 değerini sürüm sayfasındaki değerle karşılaştırın.
-2. **MemoryWatchLite.exe** dosyasını yönetici izni vermeden açın. Pencere açılmaz. İlk ölçüm hemen, diğerleri 30 saniyede bir **apps-v2.csv** dosyasına yazılır. Özet için PowerShell üzerinden **View.ps1** çalıştırabilirsiniz.
+2. **MemoryWatchLite.exe** dosyasını yönetici izni vermeden açın. Pencere açılmaz. İlk ölçüm hemen, diğerleri 30 saniyede bir **apps-v4.csv** dosyasına yazılır. Özet için PowerShell üzerinden **View.ps1** çalıştırabilirsiniz.
 3. **StopWatch.exe** izleyiciyi kapatır. Kaldırmak için izleyiciyi durdurup klasörü silebilirsiniz. Otomatik başlangıç kaydı eklenmez.
 
 Chrome, Edge, Firefox ve WebView2 ayrı gruplar halinde izlenir. **extra-apps.example.txt** dosyasını **extra-apps.txt** adıyla kopyalayıp her satıra bir programın adını .exe uzantısı olmadan girin. Ardından izleyiciyi yeniden açın. En fazla 12 ek uygulama desteklenir.
@@ -21,13 +21,22 @@ Chrome, Edge, Firefox ve WebView2 ayrı gruplar halinde izlenir. **extra-apps.ex
 - **Adaptive.exe** isteğe bağlıdır. Önce varsayılan izleyiciyi kapatın. Bu mod desteklenen tarayıcıların en az 60 saniye boşta kalan çökme raporlama ve depolama yardımcılarının bellek önceliğini baskı sırasında bir kademe düşürebilir. Windows ne kadar bellek boşaltacağına karar verir. Belirli bir tasarruf garanti edilmez.
 - İşlem hareketlendiğinde, baskı geçtiğinde veya normal çıkışta öncelik geri yüklenmeye çalışılır. Zorla kapatma durumunda yardımcı işlem kapanana kadar düşük öncelik kalabilir.
 
+## v0.4.0 ile uygulama bazlı öğrenme
+
+Öğrenme yalnızca **Reclaim.exe** modunda çalışır. Chrome, Edge ve en fazla 32 farklı WebView2 başlatıcısı için ayrı geçmiş tutar. Başlatıcısı belirlenemeyen WebView2 işlemleri küçültülmez. İzleyici kapanınca geçmiş silinir. Eski CSV dosyaları korunur.
+
+- Son altı ölçümün en düşük özel fiziksel bellek değeri kullanılır. Kısa süreli sıçramalar öncelik kazandırmaz.
+- Başlangıç ağırlığı %50’dir. Beş dakika boyunca gözlenen en küçük düşüş, işlem öncesi belleğe bölünür. İlk geçerli sonuç doğrudan kullanılır. Sonraki ölçümlerde eski ve yeni değerler eşit ağırlık alır.
+- Sıralama puanı altı ölçümün minimumu ile en az %10 olan ağırlığın çarpımıdır. Aynı uygulama izleme süresince tekrar seçilmez. Art arda iki sonuç %25’in altında kalırsa uygulama için 30 dakika beklenir. Eksik takiplerden öğrenilmez.
+- **View.ps1** seçilen uygulamayı, geçmiş ölçüm sayısını ve puanı gösterir. **at5mKiB** beşinci dakikadaki düşüşü, **minRetainedKiB** takip boyunca korunan en düşük düşüşü gösterir. Windows da kendiliğinden bellek boşaltabilir. Puanı veya tek bir ölçümü kalıcı tasarruf olarak yorumlamayın.
+
 ## v0.3.0 ile WebView2
 
 **View.ps1**, WebView2 toplamının altında işlemleri başlatan uygulamaları gösterir. **webview-hosts.csv** içindeki değerler toplama dahildir. İlk WebView2 dışı üst işlem bir aracı olabilir ve aynı süreç birkaç uygulamaya hizmet verebilir. Eşleştirme tek başına sahipliği kanıtlamaz.
 
 Yerel kayıtta izleme listesi dışındaki başlatıcıların dosya adları da bulunur. Dosya yolu, işlem numarası ve komut satırı kaydedilmez. Her turda 256 WebView2 işlemi, 16 seviye ve 32 farklı başlatıcı adı desteklenir. Sınırı aşan, adı desteklenmeyen veya başlangıç zamanı ve üst işlemi doğrulanamayan süreçler **[unresolved]** satırına eklenir.
 
-Reclaim, uygun yardımcı işlemler arasından özel fiziksel belleği en yüksek olanı seçer. Sonuçlar için [kontrollü ölçümlere](BENCHMARK.md) bakın.
+Sonuçlar için [kontrollü ölçümlere](BENCHMARK.md) bakın.
 
 ## v0.2.0 ile bellek analizi
 

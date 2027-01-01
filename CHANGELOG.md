@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.4.0
+
+- Reclaim ranks eligible helpers using six samples and five-minute feedback per browser or WebView2 launcher. A poor result lowers the score. Two weak results pause that profile for 30 minutes.
+- Added selection and follow-up fields to apps-v4.csv and View.ps1. Profiles live in memory for the current run. Previous logs stay separate.
+- Extended paired self-trim tests to five minutes with deliberate reuse and control-adjusted reporting. Read-only mode remains the default.
+
 ## 0.3.0
 
 - Added a local WebView2 launcher breakdown with creation-time checks and an unresolved group.

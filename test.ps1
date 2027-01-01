@@ -10,6 +10,7 @@ try {
     foreach ($n in 'SelfTest','MemoryWatchLite','Adaptive','Reclaim','StopWatch') {
         Copy-Item -LiteralPath "$bin\$n.exe" -Destination $tmp
     }
+    Copy-Item -LiteralPath "$PSScriptRoot\View.ps1" -Destination $tmp
     Invoke-Check SelfTest 0
     if (@(Import-Csv "$tmp\selfcheck.csv").Count -ne 4) { throw 'Unexpected default groups' }
     "example-app","Example-App","Chrome" | Set-Content "$tmp\extra-apps.txt" -Encoding ascii
@@ -25,7 +26,10 @@ try {
         if ($monitor.HasExited) { throw 'Close the public monitor before testing.' }
         Invoke-Check Adaptive 3
         Invoke-Check Reclaim 3
-        $rows = @(Import-Csv "$tmp\apps-v2.csv")
+        $rows = @(Import-Csv "$tmp\apps-v4.csv")
+        foreach($field in 'checks5m','at5mKiB','minRetainedKiB','deferred','priorTrials','scoreKiB'){
+            if ($rows.Where({$_.$field -ne '0'}).Count) {throw "Invalid initial learning field $field"}
+        }
         $web=$rows[3]
         $hosts=@(Import-Csv "$tmp\webview-hosts.csv")
         if (!$hosts.Count -or $hosts.Where({$_.time -ne $web.time}).Count) {throw 'Missing host sample'}
@@ -38,21 +42,30 @@ try {
         if (!$monitor.HasExited) { Invoke-Check StopWatch 0 }
     }
     if (!$monitor.WaitForExit(5000)) { throw 'Stop failed' }
+    $fixture=$rows[0]
+    $fixture.candidateApp='example-browser'
+    $fixture.scoreKiB='4096'
+    $fixture.checks5m='1'
+    $fixture.at5mKiB='3584'
+    $fixture.minRetainedKiB='3072'
+    $fixture | Export-Csv "$tmp\apps-v4.csv" -NoTypeInformation -Append
+    $text = & "$tmp\View.ps1" | Out-String -Width 200
+    if ($text -notmatch 'example-browser' -or $text -notmatch '3072') {throw 'Decision view failed'}
     foreach ($mode in 'Adaptive','Reclaim') {
         $monitor = Start-Process "$tmp\$mode.exe" -PassThru -WindowStyle Hidden
         try {
             Start-Sleep -Seconds 1
             if ($monitor.HasExited) { throw "$mode exited unexpectedly" }
-            $sample = @(Import-Csv "$tmp\apps-v2.csv" | Select-Object -Last 4)
+            $sample = @(Import-Csv "$tmp\apps-v4.csv" | Select-Object -Last 4)
             if ($sample.Count -ne 4 -or $sample.Where({$_.trims -ne '0' -or $_.lowered -ne '0'}).Count) { throw 'Startup guard failed' }
         } finally {
             if (!$monitor.HasExited) { Invoke-Check StopWatch 0 }
         }
         if (!$monitor.WaitForExit(5000)) { throw 'Mode stop failed' }
     }
-    'PASS: host ancestry, PID reuse, CSV safety, WebView2 totals, largest candidate, leak trajectories, reclaim gates, rebound, startup guard, thresholds, classification, priority round trip, configuration, read-only mode, single instance, shutdown.'
+    'PASS: host ancestry, PID reuse, CSV safety, WebView2 totals, cold start, learned ranking, profile isolation, backoff, recovery, five-minute feedback, leak trajectories, reclaim gates, rebound, startup guard, thresholds, classification, priority round trip, configuration, read-only mode, single instance, shutdown.'
 } finally {
-    foreach ($name in 'SelfTest.exe','MemoryWatchLite.exe','Adaptive.exe','Reclaim.exe','StopWatch.exe','apps-v2.csv','webview-hosts.csv','selfcheck.csv','extra-apps.txt') {
+    foreach ($name in 'View.ps1','SelfTest.exe','MemoryWatchLite.exe','Adaptive.exe','Reclaim.exe','StopWatch.exe','apps-v4.csv','webview-hosts.csv','selfcheck.csv','extra-apps.txt') {
         $f = Join-Path $tmp $name
         if (Test-Path -LiteralPath $f) { Remove-Item -LiteralPath $f }
     }

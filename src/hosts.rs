@@ -97,6 +97,7 @@ impl Hosts {
             self.len += 1;
         }
     }
+    #[inline(never)]
     unsafe fn report(&mut self, session: u32, tm: [u16; 8], buf: &mut [u8]) -> bool {
         let nodes = &self.nodes[..self.len];
         for &n in nodes {

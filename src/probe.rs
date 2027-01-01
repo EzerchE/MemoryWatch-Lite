@@ -34,13 +34,15 @@ unsafe fn probe() -> u32 {
     let h = -1;
     let before = resident(h).unwrap();
     let mut result = Tot::default();
+    let mut model = Model::default();
+    let mut s = Slot::default();
     if cfg!(treatment) {
         let mut io = [0u64; 6];
         if GetProcessIoCounters(h, io.as_mut_ptr()) == 0 {
             return 44;
         }
         let (born, cpu) = times(h).unwrap();
-        let mut s = Slot {
+        s = Slot {
             pid: GetCurrentProcessId(),
             born,
             cpu,
@@ -51,10 +53,41 @@ unsafe fn probe() -> u32 {
         if result.trims != 1 {
             return 45;
         }
+        s.history.start(1, &s.outcome, &mut model);
     }
     let after = resident(h).unwrap();
-    Sleep(60_000);
-    let later = resident(h).unwrap();
+    let mut samples = [0u64; 10];
+    let mut prev = GetTickCount64();
+    for (index, value) in samples.iter_mut().enumerate() {
+        Sleep(30000);
+        if index == 3 && !cfg!(small) {
+            for i in (0..size).step_by(4096) {
+                if p.add(i).cast::<u32>().read_volatile() != tag(i) {
+                    return 46;
+                }
+            }
+        }
+        *value = resident(h).unwrap();
+        let now = GetTickCount64();
+        if cfg!(treatment) && s.history.profile != 0 {
+            s.outcome.follow(now, *value, &mut result);
+            s.history.check(
+                now,
+                now - prev > 65000,
+                *value,
+                &mut s.outcome,
+                &mut model,
+                &mut result,
+            );
+        }
+        prev = now;
+    }
+    if cfg!(treatment) && (model.trials != 1 || result.long_checks != 1 || result.checks != 1) {
+        return 48;
+    }
+    let later = samples[1];
+    let reused = samples[3];
+    let end = samples[9];
     for i in (0..size).step_by(4096) {
         if p.add(i).cast::<u32>().read_volatile() != tag(i) {
             return 46;
@@ -68,12 +101,17 @@ unsafe fn probe() -> u32 {
     };
     let _ = writeln!(
         line,
-        "{},{},{},{},{}",
+        "{},{},{},{},{},{},{},{},{},{}",
         cfg!(treatment) as u8,
         before / 1024,
         after / 1024,
         later / 1024,
-        warm / 1024
+        reused / 1024,
+        end / 1024,
+        warm / 1024,
+        result.minimum / 1024,
+        model.efficiency,
+        model.score(prev, before) / 1024
     );
     if save(&line.buf[..line.len]) {
         0

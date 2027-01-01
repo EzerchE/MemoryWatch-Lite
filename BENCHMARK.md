@@ -10,9 +10,39 @@ On an x64 Windows machine with the Rust MSVC toolchain, run the following from t
 .\benchmark.ps1
 ```
 
-Close the public monitor before the smoke tests. The benchmark starts four disposable processes in two pairs (4 MiB and 16 MiB). Each allocates the specified amount and touches every 4 KiB page with a unique tag. In each pair one acts as a control. The other calls the same working set trimming routine as Reclaim.exe on itself. This deliberately bypasses the production helper eligibility and idle thresholds. Neither probe operates on other applications. The probes wait 60 seconds and then read back every tag. If less than 512 MiB of physical RAM is available at startup a probe skips the test. The probes are excluded from the portable ZIP.
+Close the public monitor before the smoke tests. The benchmark starts four disposable processes in two pairs (4 MiB and 16 MiB). Each allocates the specified amount and touches every 4 KiB page with a unique tag. In each pair one acts as a control. The other calls the same working set trimming routine as Reclaim.exe on itself. This deliberately bypasses the production helper eligibility and idle thresholds. Neither probe operates on other applications. The probes sample every 30 seconds for five minutes. Both 16 MiB processes read every tag at 120 seconds. The 4 MiB pair stays idle. All four re-read every tag after the five-minute measurement. Each treated process feeds its own readings through the production feedback code and requires one early check and one complete training observation. If less than 512 MiB of physical RAM is available at startup a probe skips the test. The probes are excluded from the portable ZIP.
 
-The metric is the fall in private resident KiB in the treatment process minus the same fall in the control. It is neither free system RAM nor a reduction in committed bytes. The benchmark does not measure reload latency, performance in a real browser, or long-term battery impact.
+The next score assumes a fresh eligible helper with a stable footprint equal to the initial size. SelfTest exercises the production ranking function separately with simulated eligible helpers. The metric is the fall in private resident KiB in the treatment process minus the same fall in the control. It is neither free system RAM nor a reduction in committed bytes. The benchmark does not measure reload latency, performance in a real browser, or long-term battery impact.
+
+## v0.4.0 validation
+
+Each number below is a control-adjusted decrease in private resident KiB. The final column is measured immediately after both arms read every page again. A negative result means the treatment shrank less than the control.
+
+| Run | MiB | Immediate | 60 s | 120 s | 300 s | After re-read |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| Pilot | 4 | 4444 | 4384 | 4384 | 4288 | 192 |
+| Pilot | 16 | 16736 | 16672 | 288 | 196 | 196 |
+| Feedback | 4 | 4444 | 4388 | 4388 | 2824 | 104 |
+| Feedback | 16 | 16732 | 16672 | -4260 | 180 | 180 |
+
+Both feedback checks completed and all page tags survived. For the small process, 4276 KiB of 4492 KiB stayed absent across the observed samples. Its control also shrank by 1452 KiB at five minutes. For the larger process, only 180 KiB of 16780 KiB stayed absent. At 120 seconds the larger control shrank by 4560 KiB while the treated process shrank by just 300 KiB, causing a negative adjusted result.
+
+For fresh candidates with the same stable footprints, the learned scores were 4271 KiB for the smaller profile and 1678 KiB for the larger one. This reverses the largest-first ordering. The score uses raw observations since there is no untreated twin in production. Both arms were measured separately. This comparison does not establish an end-to-end improvement over v0.3 in everyday use. Neither workload demonstrated permanent savings after reuse.
+
+The pilot measured at the listed times without training. The second run sampled every 30 seconds using the feedback code. A reporting-only change added the candidate name to the monitor after that run began. The runs overlapped for part of the observation interval and share the same machine. They should not be treated as independent replications. No data from users' applications was used as training input.
+
+### Startup cost
+
+Two short launch samples per mode and version, ordered v0.3, v0.4, v0.4, v0.3, taken about 2.2 seconds after startup. All action counters stayed at zero. Working set includes shared pages. Private commit is a separate measurement.
+
+| Mode | Version | Working set KiB | Private commit KiB |
+| --- | --- | --- | --- |
+| Reclaim | 0.3 | 4064, 3648 | 700, 652 |
+| Reclaim | 0.4 | 4080, 3672 | 728, 672 |
+| Read-only | 0.3 | 4040, 3624 | 708, 660 |
+| Read-only | 0.4 | 4064, 3652 | 728, 676 |
+
+Reclaim's mean startup working set increased by 20 KiB and private commit by 24 KiB in this sample. These figures can vary between launches.
 
 ## v0.3.0 validation
 

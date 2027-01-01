@@ -1,6 +1,6 @@
 # Read only aggregated data. Run from the extracted release directory.
 $ErrorActionPreference = 'Stop'
-$log = Join-Path $PSScriptRoot 'apps-v2.csv'
+$log = Join-Path $PSScriptRoot 'apps-v4.csv'
 if (!(Test-Path -LiteralPath $log)) { throw 'Start MemoryWatchLite.exe first.' }
 $rows = @(Import-Csv -LiteralPath $log)
 if (!$rows.Count) { throw 'Waiting for a sample. Try again in 30 seconds.' }
@@ -37,10 +37,20 @@ if (Test-Path -LiteralPath $hostFile) {
     }
 }
 
+$decisions = @($rows | Where-Object { [int]$_.deferred -or [int]$_.scoreKiB })
+if ($decisions.Count) {
+    'Reclaim decisions. Scores are ranking weights.'
+    $decisions | Select-Object -Last 10 time,app,candidateApp,priorTrials,scoreKiB,deferred,trims | Format-Table -AutoSize
+}
+$checks = @($rows | Where-Object { [int]$_.checks5m })
+if ($checks.Count) {
+    'Five-minute observations by group. Each row covers completed checks only.'
+    $checks | Select-Object -Last 10 time,app,checks5m,at5mKiB,minRetainedKiB | Format-Table -AutoSize
+}
 $events = @($rows | Where-Object { [int]$_.trims -or [int]$_.followups -or [int]$_.errors -or [int]$_.suspects })
 if ($events.Count) {
-    'Latest events in this file. Follow-ups are observations, not cumulative savings.'
+    'Latest events in this file. Follow-ups can overlap and should never be added together.'
     $events | Select-Object -Last 10 time,app,suspects,trims,dropKiB,followups,retainedKiB,reboundKiB,errors | Format-Table -AutoSize
-} else {
+} elseif (!$decisions.Count -and !$checks.Count) {
     'No reclaim events or leak warnings in this file.'
 }

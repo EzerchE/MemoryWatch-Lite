@@ -110,6 +110,7 @@ include!("groups.rs");
 const MAX_APPS: usize = 16;
 include!("analysis.rs");
 include!("hosts.rs");
+include!("learning.rs");
 #[cfg(probe)]
 include!("probe.rs");
 const M: u64 = 1048576;
@@ -132,6 +133,13 @@ struct Tot {
     retained: u64,
     returned: u64,
     denied: u32,
+    long_checks: u32,
+    minimum: u64,
+    at_five: u64,
+    skipped: u32,
+    trials: u32,
+    score: u64,
+    profile: usize,
 }
 #[derive(Copy, Clone, Default)]
 struct Slot {
@@ -146,6 +154,7 @@ struct Slot {
     valid: bool,
     trend: Trend,
     outcome: Outcome,
+    history: History,
 }
 struct Watch {
     totals: [Tot; MAX_APPS],
@@ -157,7 +166,7 @@ struct Watch {
     pressure: bool,
     can_trim: bool,
     hosts: Hosts,
-    pick: Pick,
+    learner: Learner,
     session: u32,
     command: [u16; 8192],
     output: [u8; 8192],
@@ -370,6 +379,7 @@ impl Watch {
             .all(|line| self.add(line))
     }
 
+    #[inline(never)]
     unsafe fn sample(&mut self, pid: u32, parent: u32, i: usize, t: &mut Tot, now: u64) {
         let mut session = 0;
         if ProcessIdToSessionId(pid, &mut session) == 0 || session != self.session {
@@ -439,7 +449,24 @@ impl Watch {
                         t.growth = t.growth.max(growth);
                     }
                     if s.role {
-                        s.outcome.follow(now, m.private_ws as u64, t);
+                        let gap = now.saturating_sub(s.last) > 65000;
+                        let ws = m.private_ws as u64;
+                        s.outcome.follow(now, ws, t);
+                        if cfg!(reclaim) {
+                            s.history.observe(ws, gap);
+                            s.history.candidate = false;
+                            let id = s.history.profile;
+                            if id != 0 {
+                                s.history.check(
+                                    now,
+                                    gap,
+                                    ws,
+                                    &mut s.outcome,
+                                    &mut self.learner.models[id],
+                                    t,
+                                );
+                            }
+                        }
                         t.helpers += 1;
                         t.helper_ws += m.private_ws as u64;
                         let mut io = [0; 6];
@@ -471,7 +498,8 @@ impl Watch {
                                 m.private_ws as u64,
                             )
                         {
-                            self.pick.consider(index, i, m.private_ws as u64);
+                            s.history.candidate = true;
+                            s.history.group = i;
                         }
                         if s.owned {
                             t.lower += 1;
@@ -496,7 +524,6 @@ impl Watch {
         let free = ram[2] / M;
         self.pressure = pressure(self.pressure, free);
         self.can_trim = free < 1024;
-        self.pick = Pick::default();
         self.hosts.reset();
         self.totals.fill(Tot::default());
         let h = CreateToolhelp32Snapshot(2, 0);
@@ -519,12 +546,8 @@ impl Watch {
             ok = Process32NextW(h, &mut e);
         }
         CloseHandle(h);
-        if cfg!(reclaim) && self.pick.bytes > 0 {
-            reclaim(
-                &mut self.table[self.pick.slot],
-                now,
-                &mut self.totals[self.pick.group],
-            );
+        if cfg!(reclaim) && self.can_trim {
+            self.select_helper(now);
         }
         for s in &mut self.table {
             if s.pid != 0 && s.last != now {
@@ -534,6 +557,11 @@ impl Watch {
                 }
             }
         }
+        self.log(free, ram[1])
+    }
+
+    #[inline(never)]
+    unsafe fn log(&mut self, free: u64, total: u64) -> bool {
         let mut tm = [0; 8];
         GetLocalTime(tm.as_mut_ptr());
         let mut log = Text {
@@ -550,10 +578,15 @@ impl Watch {
                 0
             };
             self.history[i][j] = if t.miss == 0 { t.ws } else { 0 };
-            let state = classify(self.pressure, t.ws, delta, ram[1], t.count, t.miss);
+            let state = classify(self.pressure, t.ws, delta, total, t.count, t.miss);
+            let candidate = match t.profile {
+                0 => "",
+                1 | 2 => label(&self.groups[i]),
+                id => label(&self.learner.names[id - 3]),
+            };
             let result = writeln!(
                 log,
-                "{}-{:02}-{:02}T{:02}:{:02}:{:02},{},{},{},{},{},{},{},{},{},{},{},{},{},{},{},{},{},{},{},{},{},{},{}",
+                "{}-{:02}-{:02}T{:02}:{:02}:{:02},{},{},{},{},{},{},{},{},{},{},{},{},{},{},{},{},{},{},{},{},{},{},{},{},{},{},{},{},{},{}",
                 tm[0],
                 tm[1],
                 tm[3],
@@ -573,7 +606,23 @@ impl Watch {
                 t.lower,
                 t.lower_ws / 1024,
                 state,
-                ready as u8,t.observed,t.risk,t.growth/M,t.trims,t.drop/1024,t.checks,t.retained/1024,t.returned/1024,t.denied
+                ready as u8,
+                t.observed,
+                t.risk,
+                t.growth/M,
+                t.trims,
+                t.drop/1024,
+                t.checks,
+                t.retained/1024,
+                t.returned/1024,
+                t.denied,
+                t.long_checks,
+                t.at_five/1024,
+                t.minimum/1024,
+                t.skipped,
+                t.trials,
+                t.score/1024,
+                candidate
             );
             if result.is_err() {
                 return false;
@@ -600,6 +649,7 @@ unsafe fn write(h: H, b: &[u8]) -> bool {
 unsafe fn save(data: &[u8]) -> bool {
     save_stream(data, false)
 }
+#[inline(never)]
 unsafe fn save_stream(data: &[u8], hosts: bool) -> bool {
     let mut path = [0u16; 512];
     let n = GetModuleFileNameW(0, path.as_mut_ptr(), 512) as usize;
@@ -616,7 +666,7 @@ unsafe fn save_stream(data: &[u8], hosts: bool) -> bool {
     } else if cfg!(selftest) {
         "selfcheck.csv\0"
     } else {
-        "apps-v2.csv\0"
+        "apps-v4.csv\0"
     };
     for (k, b) in filename.encode_utf16().enumerate() {
         path[ix + 1 + k] = b
@@ -644,9 +694,9 @@ unsafe fn save_stream(data: &[u8], hosts: bool) -> bool {
             if hosts {
                 b"time,launcher,count,unreadable,privateWSKiB,commitKiB\n"
             } else if cfg!(probe) {
-                b"treatment,beforeKiB,immediateKiB,after60KiB,rewarmedKiB\n"
+                b"treatment,beforeKiB,immediateKiB,after60KiB,after120KiB,after300KiB,rewarmedKiB,minKiB,permille,nextScoreKiB\n"
             } else {
-                b"time,availableMiB,pressure,app,count,unreadable,privateWSKiB,commitKiB,delta5minMiB,helpers,helperWSKiB,lowered,loweredWSKiB,state,deltaValid,observed,suspects,maxFloorGrowthMiB,trims,dropKiB,followups,retainedKiB,reboundKiB,errors\n"
+                b"time,availableMiB,pressure,app,count,unreadable,privateWSKiB,commitKiB,delta5minMiB,helpers,helperWSKiB,lowered,loweredWSKiB,state,deltaValid,observed,suspects,maxFloorGrowthMiB,trims,dropKiB,followups,retainedKiB,reboundKiB,errors,checks5m,at5mKiB,minRetainedKiB,deferred,priorTrials,scoreKiB,candidateApp\n"
             },
         ))
         && write(h, data);
@@ -664,7 +714,7 @@ unsafe fn run() -> u32 {
         return 1;
     }
     if cfg!(selftest) {
-        if !host_tests() || !analysis_tests() {
+        if !ranking_tests(watch) || !learning_tests() || !host_tests() || !analysis_tests() {
             return 18;
         }
         if !pressure(false, 1023)
