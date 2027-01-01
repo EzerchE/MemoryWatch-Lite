@@ -180,11 +180,11 @@ impl Engine {
         let mode = if self.context.imminent(s, now) {
             "RAM risk ~15s"
         } else if s.available <= s.reserve(self.dip(predicted)) {
-            "Low headroom"
+            "At or below forecast reserve"
         } else if self.busy(now) {
             "Recent CPU load high"
         } else {
-            "Normal headroom"
+            "Above forecast reserve"
         };
         let context = self.context.title(now);
         let _ = write!(

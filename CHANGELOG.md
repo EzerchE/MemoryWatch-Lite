@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.33.0
+
+- Learn active CPU load and switching pace separately on AC and battery. Back off in quiet periods and protect bursts of interaction.
+- Replace the nested status menu with an on-demand English and Turkish Win32 window. Sort by severity and show actual actions, pending readings and monitoring states.
+- Keep technical details behind D and move service tools, startup review, About and License to Settings.
+
 ## 0.32.0
 
 - Add Rust tunnel traffic and remote route checks using existing wakeups and temporary network table storage. Resolve preferred interfaces by index even on systems with many virtual adapters.

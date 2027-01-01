@@ -6,6 +6,18 @@ Compare matched workloads with and without each change on the same hardware, wit
 
 These are evaluation criteria. Live does not time user actions or collect system-wide disk traces.
 
+## v0.33.0 power profiles and native status window
+
+**Desktop, panel closed.** A 150-second isolated run on AC averaged 862 KiB private resident over 16 samples, with a 1,400 KiB sampled peak and 2,036 KiB peak sampled private commit. CPU time was 187.5 ms (0.125% of one logical CPU). Read/write byte deltas were zero. There were 74 responsiveness checks, ten power samples, zero app switches, zero adaptive intervals and no external priority changes. No freezes were detected. This first run preceded a change to the technical details dialog, which stayed closed.
+
+**Concurrent comparison.** Over 90 seconds and ten samples per process, installed v0.32.0 averaged 598 KiB resident (828 KiB peak, 46.875 ms CPU). Fresh isolated v0.33.0 averaged 1,010 KiB (1,404 KiB peak, 125 ms CPU). Different process ages, learning state and build modes limit comparison.
+
+**Final desktop check.** In 100 seconds on AC with the panel closed, 11 samples averaged 972 KiB private resident and peaked at 1,412 KiB. Peak sampled private commit was 2,036 KiB. CPU time was 109.375 ms. Four switches and seven energy readings produced six valid AC profile samples and no battery samples. No additional adaptation was triggered. The monitor applied and restored one self memory hint, with zero background changes and zero confirmed stalls.
+
+**Controlled checks.** Replay covered separate power profiles, source changes, stale intervals, quiet and busy loads, conservation and thermal protection. Physical battery runtime and performance gains were not measured. A hidden Win32 fixture checked severity order and rendered a simulated critical case to a bitmap. One extra GDI object was observed after initial rendering. After warming both languages, 20 further create, paint and destroy cycles showed no additional GDI or USER handle growth. These tests do not measure private memory while a visible panel is open.
+
+**Distribution.** The EXE grew from 159,232 to 174,592 bytes. A live manifest check failed once (22) then passed on retry in 726 ms with 46.88 ms CPU, 13,816 KiB peak total working set and 2,872 KiB maximum sampled private commit. The updater is separate from the resident memory target.
+
 ## v0.32.0 VPN and remote access protection
 
 **Final isolated desktop run on AC.** Over 150 seconds, 16 samples averaged 1,123 KiB private resident memory and peaked at 1,532 KiB. Peak sampled private commit was 2,072 KiB. CPU time was 171.875 ms (0.115% of one logical CPU) and additional read/write bytes were zero. The monitor recorded six switches, 76 responsiveness probes, no detected stalls and no background priority changes. All ten power samples were on AC. Battery behavior was exercised by replay, without switching the device to battery.

@@ -86,7 +86,7 @@ impl Detector {
         let w = focus::GetForegroundWindow();
         self.check(w, session);
         // Never postpone a pending stall confirmation.
-        if energy.saving() && self.start == 0 && self.due >= now + 2000 {
+        if (energy.saving() || energy.mode == 1) && self.start == 0 && self.due >= now + 2000 {
             self.due = self.due.max(now + 3000);
         }
     }
@@ -161,6 +161,9 @@ impl Detector {
         let key = host_name(pid, u64::MAX, session).unwrap_or([0; 64]);
         self.name.copy_from_slice(&key[..24]);
         self.due = end + 5000;
+    }
+    pub fn recent(&self, now: u64) -> bool {
+        self.episodes > 0 && now.saturating_sub(self.last) < 60000
     }
     pub fn describe(&self, t: &mut Text, now: u64) {
         if self.episodes == 0 {

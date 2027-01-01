@@ -85,6 +85,7 @@ unsafe fn zone() -> u32 {
 
 #[derive(Clone, Copy, Default)]
 struct Reading {
+    ac: bool,
     dc: bool,
     low: bool,
     mw: u32,
@@ -104,7 +105,13 @@ impl Reading {
         } else {
             0
         };
-        Self { dc, low, mw, zone }
+        Self {
+            ac: source == 1,
+            dc,
+            low,
+            mw,
+            zone,
+        }
     }
 }
 #[derive(Default)]
@@ -130,6 +137,12 @@ impl Trend {
 #[derive(Default)]
 #[cfg_attr(selftest, allow(dead_code))]
 pub struct Energy {
+    profiles: [Profile; 2],
+    prev: super::performance::Snapshot,
+    switches: u32,
+    pub mode: u8,
+    pub load: Option<u32>,
+    pub adapted: u32,
     last: u64,
     missing_until: u64,
     reading: Reading,
@@ -147,6 +160,23 @@ pub struct Energy {
     pub reduced: u32,
     pub watts_sum: u64,
     pub max_zone: u32,
+}
+#[derive(Default)]
+struct Average {
+    mean: u32,
+    n: u8,
+}
+impl Average {
+    fn push(&mut self, x: u32) {
+        self.n = (self.n + 1).min(12);
+        let n = self.n as u32;
+        self.mean = (self.mean * (n - 1) + x + n / 2) / n
+    }
+}
+#[derive(Default)]
+struct Profile {
+    active: Average,
+    pace: Average,
 }
 impl Energy {
     fn record(&mut self, r: Reading, now: u64, idle: bool) {
@@ -193,9 +223,74 @@ impl Energy {
     pub fn saving(&self) -> bool {
         self.cause != 0
     }
+    pub fn switched(&mut self) {
+        self.switches = self.switches.saturating_add(1)
+    }
+    fn train(&mut self, r: Reading, now: u64, idle: bool, cpu: Option<u32>) {
+        let switches = core::mem::take(&mut self.switches);
+        self.mode = 0;
+        self.load = None;
+        let dt = now.saturating_sub(self.last);
+        if self.last == 0
+            || !(15000..=45000).contains(&dt)
+            || (!r.ac && !r.dc)
+            || (r.ac, r.dc) != (self.reading.ac, self.reading.dc)
+        {
+            return;
+        }
+        let Some(load) = cpu.filter(|&x| x <= 100) else {
+            return;
+        };
+        self.load = Some(load);
+        let p = &mut self.profiles[r.dc as usize];
+        let pace = (switches.min(60) * 15000) / (dt as u32);
+        let ready = p.active.n >= 4;
+        let busy = ready
+            && !idle
+            && ((pace >= 3 && pace >= p.pace.mean + 2)
+                || (load >= 65 && load >= p.active.mean + 15));
+        let calm = ready && pace == 0 && load <= p.active.mean.min(30) && (idle || r.dc);
+        self.mode = if busy {
+            2
+        } else if calm {
+            1
+        } else {
+            0
+        };
+        if self.mode != 0 {
+            self.adapted += 1
+        }
+        if !idle {
+            p.active.push(load);
+            p.pace.push(pace)
+        }
+    }
+    #[cfg(tray)]
+    pub fn status(&self, now: u64) -> (bool, bool, u32, u32, u8, bool, u8, u8) {
+        let r = self.reading;
+        if self.last == 0 || now.saturating_sub(self.last) > 45000 {
+            return (false, false, 0, 0, 0, false, 0, 0);
+        }
+        (
+            r.ac,
+            r.dc,
+            r.zone,
+            r.mw,
+            self.cause,
+            self.owned,
+            self.profiles[0].active.n,
+            self.profiles[1].active.n,
+        )
+    }
     pub fn idle_ms(&self) -> u64 {
         if self.saving() {
             15000
+        } else if self.mode == 1 {
+            if self.reading.dc {
+                15000
+            } else {
+                8000
+            }
         } else if self.reading.dc {
             10000
         } else {
@@ -226,7 +321,11 @@ impl Energy {
         } else {
             0
         };
-        self.record(Reading::from_raw(flags, b[0], b[4] as i32, temp), now, idle);
+        let r = Reading::from_raw(flags, b[0], b[4] as i32, temp);
+        let s = performance::transition();
+        self.train(r, now, idle, s.load(self.prev).map(|v| v as u32));
+        self.prev = s;
+        self.record(r, now, idle);
         self.apply(enabled && (self.reading.dc || self.saving()));
         self.eco_samples += self.owned as u32;
         self.reduced += self.saving() as u32;
@@ -288,6 +387,48 @@ impl Energy {
 }
 #[cfg(selftest)]
 pub fn tests() -> bool {
+    let mut profile = Energy::default();
+    let mut now = 0;
+    for dc in [false, true] {
+        let r = Reading {
+            ac: !dc,
+            dc,
+            ..Default::default()
+        };
+        for n in 0..=5 {
+            now += 15000;
+            profile.train(r, now, false, Some(if dc { 10 } else { 24 }));
+            profile.record(r, now, false);
+            if n == 0 && profile.load.is_some() {
+                return false;
+            }
+        }
+        if profile.mode != dc as u8 {
+            return false;
+        }
+        for _ in 0..5 {
+            profile.switched()
+        }
+        now += 15000;
+        profile.train(r, now, false, Some(85));
+        profile.record(r, now, false);
+        if profile.mode != 2 {
+            return false;
+        }
+        now += 15000;
+        profile.train(r, now, true, Some(1));
+        profile.record(r, now, true);
+        if profile.idle_ms() != if dc { 15000 } else { 8000 } {
+            return false;
+        }
+    }
+    if profile.profiles[0].active.mean <= profile.profiles[1].active.mean {
+        return false;
+    }
+    profile.train(profile.reading, now + 61000, false, Some(98));
+    if profile.mode != 0 || profile.load.is_some() {
+        return false;
+    }
     let absent = Reading::from_raw(0x00ff8000, 0, -12000, 0);
     if absent.dc || absent.low || absent.mw != 0 {
         return false;

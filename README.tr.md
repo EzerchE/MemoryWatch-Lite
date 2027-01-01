@@ -1,12 +1,22 @@
-# MemoryWatch Lite v0.32.0
+# MemoryWatch Lite v0.33.0
 
-Pil durumuna uyum sağlayan, VPN ve uzak erişim işlerini koruyan hafif bir Windows performans yardımcısı. Rust ile geliştirildi. Başlangıç önerilerinde sürekli kaynak tüketimini ve yerel TCP bağlantıları ile Windows servisleri üzerinden dolaylı kullanım belirtilerini değerlendirir. Yük altında uygun uygulamaların CPU ve bellek önceliklerini geçici olarak ayarlar.
+Priz ve pil kullanımınızı ayrı öğrenen hafif bir Windows yardımcısı. Rust ile geliştirildi. Durum paneli öncelikli sorunları ve uygulamanın neler yaptığını gösterir.
 
 [Windows x64 indir](https://github.com/EzerchE/MemoryWatch-Lite/releases/latest/download/MemoryWatchLite.exe) · [Geliştirmeyi destekle](https://buymeacoffee.com/ezerche) · [English](https://github.com/EzerchE/MemoryWatch-Lite)
 
+## Durum paneli
+
+Simgeye sol tıklayın. Sağ tık menüsündeki **Status** da aynı pencereyi açar. Panelin dili Windows diline veya bölgesine göre seçilir. Sağ üstteki dil seçeneği veya **L** bu oturumda Türkçe ve İngilizce arasında geçiş yapar. **D** teknik ayrıntıları İngilizce gösterir. **Esc** pencereyi kapatır.
+
+Kırmızı kritik durumu, turuncu dikkat gerektiren durumu, gri henüz ölçülemeyen durumu, yeşil normal durumu belirtir. En önemli satır üstte yer alır. Bellek baskısı Windows sinyaline dayanır. Panel uygulanan önlemi, bekleyen ölçümü veya yalnızca izleme yapıldığını açıklar. Örneğin ısı korumasında izleyici kendi kontrollerini seyrekleştirir. Fanları yönetmez. Ek zamanlayıcı, tarayıcı veya sürekli çizim işlemi yoktur.
+
+## Priz ve pil profilleri
+
+Motor uygulama çalıştığı sürece her güç kaynağı için CPU yükünü ve uygulama geçiş hızını ayrı öğrenir. Dört geçerli etkin aralıktan sonra son kullanıma ağırlık verir. Kaynak geçişinde ve uzun aralarda karşılaştırma sıfırlanır. Beklenmedik yoğunlukta izleyici geçici arka plan önceliklerini geri yüklemeyi dener ve yenilerini erteler. Sakin kullanımda boşta kontrol aralığı prizde 8, pilde 15 saniyeye çıkabilir. Bekleyen takılma doğrulamaları korunur. Bu profiller diske yazılmaz ve yeniden başlatmada silinir.
+
 ## VPN ve uzak erişim
 
-**Status** bölümünde VPN ve uzak erişim için etkinlik sayıları ile geçici koruma durumu görünür. Örneğin Dosya Gezgini üzerinden bir ağ paylaşımına erişirken VPN penceresini açmanız gerekmez. Motor etkin kullanım sırasında 20–45 saniye arayla aldığı iki örneği karşılaştırır. Tanınan tünelin veya iki ölçümde de uzak erişim bağlantısı görülen arabirimin toplam trafiği en az 64 KiB, her yönde en az 1 KiB artarsa kendi uyguladığı arka plan önceliklerini geri yüklemeyi dener ve yeni değişiklikleri 45 saniye erteler. Etkinlik sürerse süre yenilenir.
+**Status → Details** bölümünde VPN ve uzak erişim için etkinlik sayıları ile geçici koruma durumu görünür. Örneğin Dosya Gezgini üzerinden bir ağ paylaşımına erişirken VPN penceresini açmanız gerekmez. Motor etkin kullanım sırasında 20–45 saniye arayla aldığı iki örneği karşılaştırır. Tanınan tünelin veya iki ölçümde de uzak erişim bağlantısı görülen arabirimin toplam trafiği en az 64 KiB, her yönde en az 1 KiB artarsa kendi uyguladığı arka plan önceliklerini geri yüklemeyi dener ve yeni değişiklikleri 45 saniye erteler. Etkinlik sürerse süre yenilenir.
 
 - Windows bağlantı tablolarından en fazla 12 yerleşik IPv4 veya IPv6 TCP oturumuna ait çıkış arabirimi sorgulanır. SSH, SMB, NFS, RDP, VNC ve WinRM için standart hedef portları kontrol edilir. PPP, tünel türleri ve Tailscale, WireGuard gibi bilinen adlar VPN belirtisi sayılır.
 - Uygulamaya özel koruma için aynı işlem kimliği, arabirim ve servis portu tekrar görülmeli, ayrıca izlenen işlemin okuma veya yazma sayacı artmalıdır. Tek başına VPN trafiği başlangıç geçmişini değiştirmez.
@@ -14,15 +24,15 @@ Pil durumuna uyum sağlayan, VPN ve uzak erişim işlerini koruyan hafif bir Win
 
 ## Pil ve sıcaklık
 
-**Status** altında varsa cihazın pil tüketimi (W), Windows’un bildirdiği en sıcak bölge (°C) ve geçerli çalışma durumu görünür. Bu değerler tüm cihazın pil tüketimini ve bir ısı bölgesini gösterir. Uygulamanın tüketimini veya işlemci çekirdeğinin sıcaklığını göstermez. Pil yoksa pil verisi kullanılmaz. **Zone n/a** geçerli ısı bölgesi ölçümü olmadığını belirtir.
+**Status → Details** altında varsa cihazın pil tüketimi (W), Windows’un bildirdiği en sıcak bölge (°C) ve geçerli çalışma durumu görünür. Bu değerler tüm cihazın pil tüketimini ve bir ısı bölgesini gösterir. Uygulamanın tüketimini veya işlemci çekirdeğinin sıcaklığını göstermez. Pil yoksa pil verisi kullanılmaz. **Zone n/a** geçerli ısı bölgesi ölçümü olmadığını belirtir.
 
 - Oturum boyunca etkin ve boşta pil tüketimi, ayrıca prizde ve pilde sıcaklık ayrı öğrenilir. En erken 15 saniyede bir mevcut kontroller kullanılır. Dört ölçümden sonra art arda iki yüksek değer gerekir. Yüksek tüketim eşiği olağan değerin en az %25 ve en az 1,5 W üstüdür. Isı eşiği olağanın 6 °C üstü ve en az 55 °C’dir. 85 °C’de doğrudan önlem alınır. Bunlar uygulamanın çalışma eşikleridir.
-- **Automatic optimization** açıkken pilde veya tasarruf durumunda izleyici kendi işlemi için Windows EcoQoS ister. Dışarıdan ayarlanan önceliği korur. Pil %20 veya altındaysa, Windows düşük pil veya tasarruf bildirirse, tüketim ya da sıcaklık yükselirse izleyici denetimleri seyrekleştirir. Boştaki denetim aralığı prizde 5, pilde 10, tasarrufta 15 saniyedir. Tasarrufta normal servis inceleme aralığı 30 dakikaya çıkar. Daha seyrek denetim kısa takılmaları kaçırabilir.
+- **Automatic optimization** açıkken pilde veya tasarruf durumunda izleyici kendi işlemi için Windows EcoQoS ister. Dışarıdan ayarlanan önceliği korur. Pil %20 veya altındaysa, Windows düşük pil veya tasarruf bildirirse, tüketim ya da sıcaklık yükselirse izleyici denetimleri seyrekleştirir. Varsayılan boşta denetim aralığı prizde 5, pilde 10, tasarrufta 15 saniyedir. Tasarrufta normal servis inceleme aralığı 30 dakikaya çıkar. Daha seyrek denetim kısa takılmaları kaçırabilir.
 - Öğrenme durdurulunca enerji izleme de durur. Yeni model verileri diske yazılmaz. Güç planı, şarj sınırı, fan, işlemci sınırları ve servis ayarları değiştirilmez.
 
 ## Oyun, toplantı ve derleme koruması
 
-**Status** mevcut ipuçlarını gösterir. Özel tam ekran Direct3D olası oyun, diğer tam ekran uygulamalar ayrı bir kategori olarak görünür. Uyumlu iletişim uygulamalarının pencere sınıfları, tam ekran durumu ve tarayıcı veya iletişim uygulamasında Windows sunum modu olası toplantı sinyalleridir. Mikrofon, kamera, başlık, tuş ve sekme içeriği okunmaz. Kenarlıksız oyunlar ve tarayıcı toplantıları kaçabilir. Bu ipuçları kesin tanı koymaz.
+**Status → Details** mevcut ipuçlarını gösterir. Özel tam ekran Direct3D olası oyun, diğer tam ekran uygulamalar ayrı bir kategori olarak görünür. Uyumlu iletişim uygulamalarının pencere sınıfları, tam ekran durumu ve tarayıcı veya iletişim uygulamasında Windows sunum modu olası toplantı sinyalleridir. Mikrofon, kamera, başlık, tuş ve sekme içeriği okunmaz. Kenarlıksız oyunlar ve tarayıcı toplantıları kaçabilir. Bu ipuçları kesin tanı koymaz.
 
 Kullanıcı etkinken aynı oturumda çalışan bilinen derleyici ve derleme araçları en sık 12 saniyede bir kontrol edilir. Etkin araç işareti korumayı geçici olarak uzatır. Kısa derlemeler kaçabilir, bekleyen bir araç da korumayı tetikleyebilir. Koruma arka plan önceliklerini geri alır ve yeni müdahaleleri erteler. Olası oyun, toplantı, sunum ve tam ekran sırasında CPU bildirimleri de bastırılır.
 
@@ -39,23 +49,23 @@ Eski sürüm açıksa menüsünden çıkın. **MemoryWatchLite.exe** dosyasını
 - **Portable** dosyanın bulunduğu klasörde çalışır ve başlangıç kaydı oluşturmaz. İndirilen dosyayı elle açtığınızda tercih yeniden sorulur.
 - **Install for this user** dosyayı %LOCALAPPDATA%\MemoryWatchLite Desktop klasörüne kopyalar ve kurulu sürümü çalıştırır. İsterseniz **Start at sign-in with automatic updates** kutusunu işaretleyin. Kurulu kopya doğrudan açılır.
 - **Settings** menüsünde başlangıç, öğrenme, CPU uyarıları, bellek önceliği ve arka plan uygulaması ayarları vardır. Taşınabilir kullanımdan otomatik başlangıca geçmek için **Install and start at sign-in** seçeneğini kullanın. Başlangıç tercihi kalıcıdır. Öğrenmeyi durdurma kalıcıdır. CPU uyarı ayarı oturum içindir.
-- **Status** menüsünde CPU ve bellek durumu, tahminler, sürüm ve lisans bulunur. Menü açıldığında geçici öncelik değişiklikleri geri alınır.
+- **Settings** altında servis incelemesi, başlangıç önerileri, About ve License bulunur. Sağ tık menüsü geçici öncelik değişikliklerini geri almayı dener.
 - Özeti silmek için kaldırmadan önce **Learn app switches** seçimini kaldırın. Kaldırmak için kurulu kopyada otomatik başlatmayı kapatın, **Exit** ile çıkın ve kurulu EXE'yi silin. Kurulum mevcut dosyaların üzerine yazmaz. Tanınan eski başlangıç kaydı yalnızca onayınızla değiştirilir.
 
 ## Otomatik ve elle güncelleme
 
 Kurulu kopya için **Start at Windows sign-in** açıksa **Auto-update at sign-in** varsayılan olarak açıktır. Eski sürümün tanınan başlangıç kaydı v0.20 ilk kez çalışınca güncellenir. Sonraki oturum açılışında MemoryWatch başladıktan yaklaşık 90 saniye sonra GitHub bir kez kontrol edilir. Daha yeni ve doğrulanmış bir sürüm varsa ek onay olmadan yüklenir. Yalnızca MemoryWatch yeniden başlar. **Settings → Auto-update at sign-in** ile kapatabilirsiniz. Windows başlangıcını kapatıp yeniden açmak otomatik güncellemeyi yeniden etkinleştirir.
 
-Taşınabilir kullanımda ve elle açılışta otomatik kontrol yapılmaz. **Check and update** elle kontrol eder. v0.12 ve öncesinden bir kez elle geçin. Eski sürüm v0.32.0’a geçerken kendi güncelleyicisini kullanır. Bundan sonra aynı EXE kısa süreli bir Rust işlemi olarak Windows WinHTTP ve CNG ile GitHub bildirimini, imzayı, SHA-256 özetini ve EXE sürümünü doğrular. Güncel sürümde yalnızca küçük bildirim indirilir. Otomatik kontrol sessizdir. Çevrimdışıysanız bir sonraki oturumda tekrar denenir. Uygulama güncellemek için PowerShell çalıştırmaz.
+Taşınabilir kullanımda ve elle açılışta otomatik kontrol yapılmaz. **Check and update** elle kontrol eder. v0.12 ve öncesinden bir kez elle geçin. Eski sürüm v0.33.0’a geçerken kendi güncelleyicisini kullanır. Bundan sonra aynı EXE kısa süreli bir Rust işlemi olarak Windows WinHTTP ve CNG ile GitHub bildirimini, imzayı, SHA-256 özetini ve EXE sürümünü doğrular. Güncel sürümde yalnızca küçük bildirim indirilir. Otomatik kontrol sessizdir. Çevrimdışıysanız bir sonraki oturumda tekrar denenir. Uygulama güncellemek için PowerShell çalıştırmaz.
 
 Doğrulama başarısızsa güncelleme yapılmaz. Yeni sürüm başlatılamazsa veya açılışta kapanırsa yardımcı işlem eski sürüme dönmeyi dener. Açılış doğrulanamazsa yedek EXE'nin yanında kalır. Elle geri yüklemeden önce Live'ı kapatın. Sürekli çalışan güncelleme servisi veya zamanlanmış görev yoktur.
 
 ## Servis etkinliği
-**Status → Analyze missing hosts (admin, 20s)** yalnızca normal ölçüm bazı servis işlemlerini okuyamadığında görünür. İsterseniz Windows onayıyla yaklaşık 20 saniyelik ayrı bir inceleme başlatın. Önceki normal ölçümle karşılaştırın. İşlem sayısı zamanla değişebilir. İki 10 saniyelik aralıkta da en yüksek asgari CPU yükünü gösteren işlem öne çıkar. Her iki aralıkta bir mantıksal çekirdeğin en az %20’sini kullanıyorsa yavaşlama tekrarlandığında inceleyin. Paylaşılan işlemlerde kaynak tüketimi tek bir servise yüklenemez. Korumalı işlemler okunamayabilir. Rapor kapanınca yetki sona erer. Servisler, izleyici ve güncelleyici değişmez. Geçici rapor ve güncelleme işlemleri 1–2 MiB sürekli özel RAM hedefinin dışındadır.
+**Settings → Analyze missing hosts (admin, 20s)** yalnızca normal ölçüm bazı servis işlemlerini okuyamadığında görünür. İsterseniz Windows onayıyla yaklaşık 20 saniyelik ayrı bir inceleme başlatın. Önceki normal ölçümle karşılaştırın. İşlem sayısı zamanla değişebilir. İki 10 saniyelik aralıkta da en yüksek asgari CPU yükünü gösteren işlem öne çıkar. Her iki aralıkta bir mantıksal çekirdeğin en az %20’sini kullanıyorsa yavaşlama tekrarlandığında inceleyin. Paylaşılan işlemlerde kaynak tüketimi tek bir servise yüklenemez. Korumalı işlemler okunamayabilir. Rapor kapanınca yetki sona erer. Servisler, izleyici ve güncelleyici değişmez. Geçici rapor ve güncelleme işlemleri 1–2 MiB sürekli özel RAM hedefinin dışındadır.
 
 ### Sonuçlardan öğrenme
 
-**Status → Before / during** bölümünde iyileşen, değişmeyen, kötüleşen ve atlanan karşılaştırmaların sayısını görebilirsiniz. Desteklenen aynı arka plan işleminin yaklaşık 15 saniyelik boşta bekleme süresi ile 10 saniyelik geçici öncelik dönemi karşılaştırılır. Pencere veya güç kaynağı değişirse, işlem yeniden çalışmaya başlarsa ya da CPU yükü 20 yüzde puanından fazla değişirse sonuç atlanır.
+**Status → Details → Before / during** bölümünde iyileşen, değişmeyen, kötüleşen ve atlanan karşılaştırmaların sayısını görebilirsiniz. Desteklenen aynı arka plan işleminin yaklaşık 15 saniyelik boşta bekleme süresi ile 10 saniyelik geçici öncelik dönemi karşılaştırılır. Pencere veya güç kaynağı değişirse, işlem yeniden çalışmaya başlarsa ya da CPU yükü 20 yüzde puanından fazla değişirse sonuç atlanır.
 
 - Bellek önceliğinde özel yerleşik belleğin en az 1 MiB azalması ve düşüşün önceki eğilimi aynı süre için en az 1 MiB aşması gerekir. Sistemin kullanılabilir belleği de azalmamalıdır.
 - EcoQoS ve CPU önceliğinde her iki dönemde en az üçer pencere yanıtı aranır. Yük en az %60 iken ön plandaki pencerenin ortalama yanıt süresinde 32 ms veya daha fazla düşüş olumlu işarettir. Takılma, yanıtta belirgin yavaşlama veya sayfa hatalarında sıçrama olumsuz sayılabilir. Bu gözlemler tek başına nedensellik göstermez.
@@ -64,14 +74,14 @@ Doğrulama başarısızsa güncelleme yapılmaz. Yeni sürüm başlatılamazsa v
 
 ### 14 günlük geri dönüş sonuçları
 
-**Status → 14d returns** son 14 UTC gününde, müdahaleden 3–30 dakika sonra aynı pencereye ve aynı işlem örneğine yapılan doğrulanmış dönüşleri sayar. İlk 8 saniyede takılma doğrulanırsa veya en az iki yanıt alınıp dönüşten itibaren en az iki saniye geçerse bir sonuç kaydedilebilir. Bekleyen gözlemin üzerine aynı uygulama için yeni bir müdahale yazılmaz.
+**Status → Details → 14d returns** son 14 UTC gününde, müdahaleden 3–30 dakika sonra aynı pencereye ve aynı işlem örneğine yapılan doğrulanmış dönüşleri sayar. İlk 8 saniyede takılma doğrulanırsa veya en az iki yanıt alınıp dönüşten itibaren en az iki saniye geçerse bir sonuç kaydedilebilir. Bekleyen gözlemin üzerine aynı uygulama için yeni bir müdahale yazılmaz.
 
 - **RAM kept** ilk karşılaştırma olumluysa ve özel yerleşik bellek dönüşte hâlâ müdahale öncesinden en az 1 MiB düşükse artar. **Rebound** bu farkın eşik altına düştüğünü gösterir. Motor bu durumda risk puanını azaltmaz.
 - **CPU clean** ilk yanıt ölçümü iyileşen ve dönüşte yanıt veren uygulamaları gösterir. CPU kazancının sürekli olduğunu göstermez. **Flat** nötr, **adverse** olumsuz sonuçları, **skipped** ise değerlendirilemeyen dönüşleri sayar. Hiç dönülmeyen veya yarıda kesilen gözlemler toplamın dışındadır.
 - Günlük sekiz sayaç 112 bayt tutar. Her biri günde en fazla 255 olay sayar. Eski 864 baytlık kayıt okunur ve sonraki kayıtta yeni biçime geçilir. Eski sürümler yeni biçimi okuyamaz. İşlem kimlikleri ve ham ölçümler kalıcı olarak kaydedilmez. Ek zamanlayıcı veya arka plan işlemi yoktur.
 
 
-**Status → Service activity** ekranı öğrenme açıkken yaklaşık 35 saniye sonra hazır olur. İlk ölçüm 20. saniyede başlar. Motor normalde yaklaşık 15 dakikada bir 15 saniye arayla iki ölçüm alır. İşlem kimliğini ve başlangıç zamanını eşleştirir. Ortak işlemler bir kez sayılır. Özel bellek taahhüdü ve CPU süresi ölçülebilen işlemleri kapsar. Bunlar geri kazanılabilir RAM ve sistem CPU yüzdesi değildir.
+**Settings → Service activity** ekranı öğrenme açıkken yaklaşık 35 saniye sonra hazır olur. İlk ölçüm 20. saniyede başlar. Motor normalde yaklaşık 15 dakikada bir 15 saniye arayla iki ölçüm alır. İşlem kimliğini ve başlangıç zamanını eşleştirir. Ortak işlemler bir kez sayılır. Özel bellek taahhüdü ve CPU süresi ölçülebilen işlemleri kapsar. Bunlar geri kazanılabilir RAM ve sistem CPU yüzdesi değildir.
 
 CPU sayaçları okunamayan servisler için de doğrudan bağımlılıklar ayrı sorgulanır. En fazla 256 servis, ad uzunluğu 80 UTF-16 biriminden kısaysa, mevcut kontroller sırasında en fazla 12 servislik gruplar halinde incelenir. Ekranda tamamlanan sorgu sayısı ve ön koşulu veya etkin bağımlısı olan servis sayısı gösterilir. Bağımlılık görünmemesi servis durdurma gerekçesi sayılmaz.
 
@@ -79,7 +89,7 @@ En çok CPU süresi kullanan işlem için okuma ve yazma miktarı, bir örnek se
 
 ## Başlangıç önerileri
 
-**Status** altında yalnızca en güçlü aday gösterilir. Öneriyi seçip onaylarsanız Windows başlangıç ayarları açılır. Uygulamanın etkin olup olmadığını ve indirme, eşitleme veya ses gibi arka plan işlerini kontrol edin. MemoryWatch hiçbir başlangıç girdisini kendiliğinden devre dışı bırakmaz.
+**Settings** altında yalnızca en güçlü aday gösterilir. Öneriyi seçip onaylarsanız Windows başlangıç ayarları açılır. Uygulamanın etkin olup olmadığını ve indirme, eşitleme veya ses gibi arka plan işlerini kontrol edin. MemoryWatch hiçbir başlangıç girdisini kendiliğinden devre dışı bırakmaz.
 
 **Settings → Trim startup** altında önerilen uygulama için **Disable** seçeneğini kullanın. Uygulama adını, komutu ve parametrelerini kontrol edip onaylayın. Yalnızca ilgili kullanıcı Run kaydı kaldırılır. Açık uygulama çalışmaya devam eder. Bu işlem Windows servislerine veya zamanlanmış görevlere dokunmaz.
 
@@ -94,7 +104,7 @@ Steam, Spotify, Epic Games Launcher, GOG Galaxy, Battle.net ve EA Desktop için 
 
 ### Dolaylı kullanım belirtileri
 
-**Status → Indirect use** korunan ilişkilerin ve oturumdaki toplam ağ sinyallerinin sayısını gösterir. Motor, desteklenen başlangıç istemcileri ile izlenen arka plan uygulamalarının ön plandaki işlemin üst işlemi olup olmadığını kontrol eder. Ayrıca sakin bir arka plan işleminin aynı uygulamaya iki ayrı geçişte etkinleşmesini arar. Geçişler arasında 15 saniye ile 30 dakika bulunmalıdır. İşlemci süresinde en az 60 ms veya okuma ve yazma toplamında 128 KiB artış sinyal sayılır.
+**Status → Details → Indirect use** korunan ilişkilerin ve oturumdaki toplam ağ sinyallerinin sayısını gösterir. Motor, desteklenen başlangıç istemcileri ile izlenen arka plan uygulamalarının ön plandaki işlemin üst işlemi olup olmadığını kontrol eder. Ayrıca sakin bir arka plan işleminin aynı uygulamaya iki ayrı geçişte etkinleşmesini arar. Geçişler arasında 15 saniye ile 30 dakika bulunmalıdır. İşlemci süresinde en az 60 ms veya okuma ve yazma toplamında 128 KiB artış sinyal sayılır.
 
 Ön plandaki uygulama izlenen istemciyle doğrudan veya ikisinin de bağlandığı tek bir Windows servisi üzerinden iletişim kurabilir. Motor, IPv4 ve IPv6 geri döngü bağlantılarının iki ucunu en erken 20 saniye arayla eşleştirir. Aracı servis çalışıyor ve kendine ait bir işlemde olmalıdır. 20–45 saniye arayla aynı ilişki görülmeli ve ilgili tüm işlemlerin toplam okuma veya yazma trafiği artmalıdır. Odak değişince ölçüm sıfırlanır.
 
@@ -104,7 +114,7 @@ Bu sinyaller nedensellik kanıtı değildir. Yalnızca müdahaleyi azaltmak içi
 
 ## Bir uygulama kısa süreliğine yanıt vermediğinde
 
-**Status** menüsünde oturumdaki olay sayısını, biliniyorsa son uygulamanın adını, tespitin üzerinden geçen saniyeyi, olası etkenleri ve o anki kullanılabilir RAM'i görebilirsiniz. **Busy UI** pencerenin iş parçacığının bir mantıksal işlemcinin en az %80'ini kullandığını, **High CPU** sistem yükünün en az %85 olduğunu, **Low RAM** ise aşağıdaki %5 bellek eşiğine ulaşıldığını gösterir. Birden fazla etken birlikte görülebilir. **Unclear** yeterli veri olmadığını veya ölçülen değerlerin eşikleri aşmadığını belirtir. Bu işaretler tek başına kesin nedeni göstermez.
+**Status → Details** menüsünde oturumdaki olay sayısını, biliniyorsa son uygulamanın adını, tespitin üzerinden geçen saniyeyi, olası etkenleri ve o anki kullanılabilir RAM'i görebilirsiniz. **Busy UI** pencerenin iş parçacığının bir mantıksal işlemcinin en az %80'ini kullandığını, **High CPU** sistem yükünün en az %85 olduğunu, **Low RAM** ise aşağıdaki %5 bellek eşiğine ulaşıldığını gösterir. Birden fazla etken birlikte görülebilir. **Unclear** yeterli veri olmadığını veya ölçülen değerlerin eşikleri aşmadığını belirtir. Bu işaretler tek başına kesin nedeni göstermez.
 
 **Learn app switches** açıkken etkin kullanımda iki veya üç saniyede bir ön plandaki pencereye [Windows WM_NULL iletisi](https://learn.microsoft.com/en-us/windows/win32/api/winuser/nf-winuser-sendmessagetimeoutw) gönderilir. Aynı pencere 300 ms arayla yapılan iki kontrolde de 180 ms içinde yanıt vermezse tek olay sayılır. 20 saniye giriş olmadığında son giriş zamanı 5–15 saniyede bir kontrol edilir. Öğrenmeyi kapatmak sonucu siler ve kontrolleri durdurur. Giriş içeriği ve pencere başlıkları okunmaz, olaylar dosyaya yazılmaz.
 
@@ -122,7 +132,7 @@ Menüde ortalamayı ve olağandışı dönem sayısını görebilirsiniz. Uygula
 
 ### Küçültülmüş uygulamaların keşfi
 
-Öğrenme ve otomatik optimizasyon açıkken, kullanıcı etkinken mevcut denetimlerden yararlanarak en sık 30 saniyede bir en fazla 16 farklı küçültülmüş işlemi değerlendirir. **Status** son taramadaki sayıları gösterir. **Minimized** incelenen işlemleri, **supported** ilk güvenlik denetimlerini geçenleri, **idle** keşif yoluyla uzun süreli hareketsizliği doğrulananları sayar. Bu sayılar uygulanan müdahaleleri göstermez.
+Öğrenme ve otomatik optimizasyon açıkken, kullanıcı etkinken mevcut denetimlerden yararlanarak en sık 30 saniyede bir en fazla 16 farklı küçültülmüş işlemi değerlendirir. **Status → Details** son taramadaki sayıları gösterir. **Minimized** incelenen işlemleri, **supported** ilk güvenlik denetimlerini geçenleri, **idle** keşif yoluyla uzun süreli hareketsizliği doğrulananları sayar. Bu sayılar uygulanan müdahaleleri göstermez.
 
 - Yerleşik profillerde önceden küçültülmüş uygulamanın aynı pencere ve işlemle en az iki dakika görünmesi, CPU süresi ve giriş çıkış sayaçlarının değişmemesi gerekir. 45 saniyeyi aşan boşlukta kanıt sıfırlanır. Bu yoldan yalnızca bellek önceliği değerlendirilebilir. Bellek müdahalesi için en az 16 MiB özel yerleşik RAM gerekir.
 - Ön planda yakın zamanda kullanılan her destekli EXE için tek bir örnek 30 dakikaya kadar hatırlanır. Sıralama, öğrenilen bekleme süresini aşan hareketsizliği, özel RAM miktarını ve önceki ön plan kullanımını dikkate alır. Yönetici yetkili işlemler, servisler ve alt işlemi olan hedefler atlanır. Değişiklikten önce 15 saniyelik ek hareketsizlik denetimi uygulanır.
@@ -150,9 +160,9 @@ Bellek önceliği düşürüldükten sonraki bir dakika içinde uygulamaya döne
 
 **Automatic optimization** açıksa motor en az sekiz geçerli yük aralığından sonra, son CPU yükü en az %85 ve öğrenilen ortalamadan en az 10 yüzde puanı yüksekse desteklenen uygulamaları değerlendirir. En az iki geri dönüş gözlemi, düşük hızlı dönüş sıklığı ve ek koruma cezasının olmaması gerekir. Hızlı geçiş sırasında işlem yapılmaz. Etkin veya sıradaki tahmini uygulamaya dokunulmaz.
 
-Pencere 15 saniyelik son kontrolde küçültülmüş kalmalıdır. Yerleşik profiller boşta olmalı, yeni CPU adayları hafif işlem sınırında kalmalı ve G/Ç sayaçları değişmemelidir. Sistem yükü doğrulama sırasında en az %75 olmalıdır. Windows'un yönettiği güç ayarı ve normal CPU önceliği doğrulanırsa [EcoQoS](https://learn.microsoft.com/en-us/windows/win32/api/processthreadsapi/nf-processthreadsapi-setprocessinformation) ve normalin altı CPU önceliği birlikte en fazla yaklaşık 10 saniye uygulanır. CPU ve bellek değişiklikleri aynı anda uygulanmaz. Sınırı aşan etkinlik, odağa dönüş veya yükün %60'ın altına düşmesi erken geri yüklemeyi tetikler. Dışarıdan değiştirilen öncelikler korunur. **Status** uygulanan EcoQoS sayısını gösterir. İzleyiciyi zorla kapatmak geri yüklemeyi engelleyebilir.
+Pencere 15 saniyelik son kontrolde küçültülmüş kalmalıdır. Yerleşik profiller boşta olmalı, yeni CPU adayları hafif işlem sınırında kalmalı ve G/Ç sayaçları değişmemelidir. Sistem yükü doğrulama sırasında en az %75 olmalıdır. Windows'un yönettiği güç ayarı ve normal CPU önceliği doğrulanırsa [EcoQoS](https://learn.microsoft.com/en-us/windows/win32/api/processthreadsapi/nf-processthreadsapi-setprocessinformation) ve normalin altı CPU önceliği birlikte en fazla yaklaşık 10 saniye uygulanır. CPU ve bellek değişiklikleri aynı anda uygulanmaz. Sınırı aşan etkinlik, odağa dönüş veya yükün %60'ın altına düşmesi erken geri yüklemeyi tetikler. Dışarıdan değiştirilen öncelikler korunur. **Status → Details** uygulanan EcoQoS sayısını gösterir. İzleyiciyi zorla kapatmak geri yüklemeyi engelleyebilir.
 
-Kullanılabilir RAM %5 eşiğine indiğinde (128–1024 MiB aralığı), keşif, uygulama geçişi veya Windows bellek sinyali bir kontrol başlatabilir. Etkin uygulama ve tahmin edilen sonraki uygulama korunur. Tüm görünür pencereler küçültülmüş olmalı, işlem başlangıç zamanı doğrulanmalı ve bellek müdahalesi için CPU ile G/Ç sayaçları 15 saniye değişmemelidir. Bir defada tek işlemin bellek önceliği normal koşullarda en fazla 10 saniye düşürülür. Yeniden uygulama için iki dakika beklenir. Etkinlik, uygulamaya dönüş, bellek durumunun düzelmesi veya menüyü açma erken geri yüklemeyi tetikler. **Status** altında kontrol ve uygulama sayıları görünür.
+Kullanılabilir RAM %5 eşiğine indiğinde (128–1024 MiB aralığı), keşif, uygulama geçişi veya Windows bellek sinyali bir kontrol başlatabilir. Etkin uygulama ve tahmin edilen sonraki uygulama korunur. Tüm görünür pencereler küçültülmüş olmalı, işlem başlangıç zamanı doğrulanmalı ve bellek müdahalesi için CPU ile G/Ç sayaçları 15 saniye değişmemelidir. Bir defada tek işlemin bellek önceliği normal koşullarda en fazla 10 saniye düşürülür. Yeniden uygulama için iki dakika beklenir. Etkinlik, uygulamaya dönüş, bellek durumunun düzelmesi veya menüyü açma erken geri yüklemeyi tetikler. **Status → Details** altında kontrol ve uygulama sayıları görünür.
 
 Otomatik optimizasyon, yerleşik istisnalar ve yeni uygulamaların toplu istisnası Windows hesabınızda HKCU\Software\MemoryWatchLite altındaki BackgroundV1 değerinde saklanır. Yeni keşfedilen uygulamaların tekil istisnaları ve uygulamaya özgü keşif verileri öğrenmeyi durdurana veya izleyiciyi kapatana kadar bellekte tutulur. 14 günlük toplu sonuçlarda uygulama adı bulunmaz.
 
@@ -164,4 +174,4 @@ Windows hangi sayfaların RAM'den çıkarılacağına karar verir. Yeniden okuma
 
 İlk gözlemde, geçişler sürerken yaklaşık beş dakikada bir ve normal çıkışta değişiklikler kaydedilir. Son kayıttan itibaren geçen her tam hafta için geçiş ağırlıkları yükleme sırasında yarıya iner. 30 günlük veya daha eski kayıtlar yüklenmez. Tahminler uygulama bu oturumda tekrar görüldüğünde kullanılabilir. Öğrenmeyi kapatmak geçmişi siler, izlemeyi ve otomatik optimizasyonu siz tekrar açana kadar durdurur. **Monitor memory hints** yalnızca izleyicinin kendi bellek önceliğini yönetir. Önceki sürümden geçişte eski tek ölçümlü maliyet günlükleri sıfırlanır. Doğrudan kullanım geçmişi ve uyumlu alışkanlık kayıtları korunur. İlişki çiftleri ve işlem kimlikleri diske yazılmaz.
 
-[Ölçümler](https://github.com/EzerchE/MemoryWatch-Lite/blob/v0.32.0/BENCHMARK.md) · [Geliştirici araçları](https://github.com/EzerchE/MemoryWatch-Lite/blob/v0.32.0/DIAGNOSTICS.tr.md) · [Ticari olmayan kullanım lisansı](https://github.com/EzerchE/MemoryWatch-Lite/blob/v0.32.0/LICENSE) · [Kahve ısmarla](https://buymeacoffee.com/ezerche)
+[Ölçümler](https://github.com/EzerchE/MemoryWatch-Lite/blob/v0.33.0/BENCHMARK.md) · [Geliştirici araçları](https://github.com/EzerchE/MemoryWatch-Lite/blob/v0.33.0/DIAGNOSTICS.tr.md) · [Ticari olmayan kullanım lisansı](https://github.com/EzerchE/MemoryWatch-Lite/blob/v0.33.0/LICENSE) · [Kahve ısmarla](https://buymeacoffee.com/ezerche)

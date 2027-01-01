@@ -1,3 +1,5 @@
+#[path = "panel.rs"]
+mod panel;
 // Live build. A single UI thread owns the window and monitor.
 use super::*;
 #[repr(C)]
@@ -87,7 +89,7 @@ unsafe extern "system" fn proc(w: H, msg: u32, a: usize, b: isize) -> isize {
         return 0;
     }
     if msg == 0x8001 && matches!(b, 0x202 | 0x205 | 0x7b | 0x400 | 0x401) {
-        PostMessageW(w, 0x8002, 0, 0);
+        PostMessageW(w, if b == 0x202 { 0x8006 } else { 0x8002 }, 0, 0);
         return 0;
     }
     if msg != 0 && msg == TASKBAR {
@@ -212,10 +214,10 @@ impl Tray {
     #[inline(never)]
     unsafe fn build_menu(&self, observer: &focus::Observer) -> H {
         let root = CreatePopupMenu();
-        let status = CreatePopupMenu();
+
         let settings = CreatePopupMenu();
-        if root == 0 || status == 0 || settings == 0 {
-            for h in [root, status, settings] {
+        if root == 0 || settings == 0 {
+            for h in [root, settings] {
                 if h != 0 {
                     DestroyMenu(h);
                 }
@@ -225,118 +227,12 @@ impl Tray {
         let add = |m: H, flags: u32, id: usize, s: &str| {
             AppendMenuW(m, flags, id, wide::<160>(s).as_ptr());
         };
-        let mut b = [0; 160];
-        let mut t = Text {
-            buf: &mut b,
-            len: 0,
-        };
-        let _ = write!(t, "Status   {} MiB free", free());
-        add(
-            root,
-            16,
-            status as usize,
-            core::str::from_utf8(&t.buf[..t.len]).unwrap_or("Status"),
-        );
+        add(root, 0, 20, "Status...");
         add(root, 16, settings as usize, "Settings");
         add(root, 0, 9, "Check and update");
         add(root, 0, 4, "Buy me a coffee");
         add(root, 0x800, 0, "");
         add(root, 0, 1, "Exit");
-        AppendMenuW(status, 1, 0, self.data.tip.as_ptr());
-        let info = |line: &Text| {
-            add(
-                status,
-                1,
-                0,
-                core::str::from_utf8(&line.buf[..line.len]).unwrap_or("Status"),
-            )
-        };
-        if observer.active() {
-            t.len = 0;
-            observer.energy.describe(&mut t, GetTickCount64());
-            info(&t);
-            let a = &observer.model.engine.alerts;
-            t.len = 0;
-            if let Some(base) = a.baseline() {
-                let _ = write!(t, "Usual CPU {}%  |  {} episodes", base, a.count);
-            } else {
-                let _ = write!(t, "Learning CPU load");
-            }
-            info(&t);
-            t.len = 0;
-            let now = GetTickCount64();
-            observer.graph.describe(&mut t, now);
-            info(&t);
-            t.len = 0;
-            let review = observer.history.status(&mut t);
-            add(
-                status,
-                if review { 0 } else { 1 },
-                16,
-                core::str::from_utf8(&t.buf[..t.len]).unwrap_or("History"),
-            );
-            t.len = 0;
-            add(status, 0, 18, "Service activity...");
-            observer.stalls.describe(&mut t, now);
-            info(&t);
-            t.len = 0;
-            observer.model.engine.describe(
-                performance::read(),
-                now,
-                observer.model.expected(now),
-                &mut t,
-            );
-            info(&t);
-            t.len = 0;
-            observer.model.summary(&mut t, now);
-            info(&t);
-            t.len = 0;
-            observer.model.stats(&mut t);
-            info(&t);
-            t.len = 0;
-            let _ = write!(
-                t,
-                "Memory hints  |  {} applied, {} restored",
-                observer.hint.applied, observer.hint.restored
-            );
-            info(&t);
-            t.len = 0;
-            let [better, flat, worse, skip] = observer.target.results;
-            let _ = write!(
-                t,
-                "Before / during  |  {} better, {} flat, {} worse, {} skipped",
-                better, flat, worse, skip
-            );
-            info(&t);
-            t.len = 0;
-            observer.history.describe_returns(&mut t);
-            info(&t);
-            t.len = 0;
-            let (_, checks, applied) = observer.target.counts();
-            let (_, windows, matched, ready) = observer.target.discovery();
-            let _ = write!(
-                t,
-                "{} | Minimized {} / supported {} / idle {} | Checks {} / hints {} (EcoQoS {}) / results {}",
-                if observer.target.tempo() >= 16 {
-                    "Rapid switching"
-                } else {
-                    "Adaptive"
-                },
-                windows,matched,ready,checks,
-                applied,
-                observer.target.eco_count(),
-                observer.target.outcomes
-            );
-            info(&t);
-        } else {
-            add(status, 1, 0, "Learning paused");
-        }
-        add(status, 0x800, 0, "");
-        if observer.active() && observer.services.measured < observer.services.hosts {
-            add(status, 0, 19, "Analyze missing hosts (admin, 20s)...");
-        }
-        add(status, 0, 8, "About");
-        add(status, 0, 15, "License");
         setup::options(settings);
         add(settings, 0x800, 0, "");
         add(
@@ -373,10 +269,32 @@ impl Tray {
         if trim != 0 {
             observer.history.trim_menu(settings, trim);
         }
+        add(settings, 0x800, 0, "");
+        if observer.active() {
+            let mut b = [0; 160];
+            let mut t = Text {
+                buf: &mut b,
+                len: 0,
+            };
+            if observer.history.status(&mut t) {
+                add(
+                    settings,
+                    0,
+                    16,
+                    core::str::from_utf8(&t.buf[..t.len]).unwrap_or("Review startup"),
+                )
+            }
+            add(settings, 0, 18, "Service activity...");
+            if observer.services.measured < observer.services.hosts {
+                add(settings, 0, 19, "Analyze missing hosts (admin, 20s)...");
+            }
+        }
+        add(settings, 0, 8, "About");
+        add(settings, 0, 15, "License");
         root
     }
     #[inline(never)]
-    unsafe fn menu(&mut self, observer: &mut focus::Observer) -> bool {
+    unsafe fn menu(&mut self, observer: &mut focus::Observer, pressure: bool) -> bool {
         let w = self.data.window;
         let menu = self.build_menu(observer);
         if menu == 0 {
@@ -410,6 +328,7 @@ impl Tray {
             observer.hint.restore(GetTickCount64());
         }
         match item{
+            20=>panel::show(w,observer,pressure),
             9=>{self.update_at=0;if !update::launch(false){setup::message(w,"Native updater could not start. Download the EXE from the official release page.",false);}},
             4=>setup::support(w),
             5|6|13|14|17=>{if observer.target.restored(){self.handoff=setup::action(w,item);}},
@@ -420,7 +339,7 @@ impl Tray {
             19=>update::admin_report(w,observer.services.measured,observer.services.hosts),
             500..=505|510..=515=>observer.history.trim(w,item),
             7|400..=418|430..=437=>{observer.target.change(w,item);if !observer.target.enabled(){observer.energy.apply(false);}},
-            8=>{if setup::message(w,"Adaptive Windows performance assistant. Protects active VPN and remote workloads. Checks indirect use and sustained cost before suggesting startup changes. Adapts CPU and memory priority under pressure. Adapts to battery and heat. Native Rust updates at sign-in. Optional sustained service load analysis. See Settings to opt out. Noncommercial use.\n\nSupport development at buymeacoffee.com/ezerche?",true){setup::support(w);}},
+            8=>{if setup::message(w,"Adaptive Windows assistant. Learns plugged-in and battery usage separately. Left-click for live status and actions. Protects VPN and remote workloads. Checks indirect use and sustained cost before suggesting startup changes. Adapts CPU and memory priority under pressure. Adapts to battery and heat. Native Rust updates at sign-in. Optional sustained service load analysis. See Settings to opt out. Noncommercial use.\n\nSupport development at buymeacoffee.com/ezerche?",true){setup::support(w);}},
             _=>{}
         }
         let exit = item == 1 || self.handoff;
@@ -438,6 +357,7 @@ impl Tray {
         observer: &mut focus::Observer,
     ) -> u32 {
         let handles = [quit, signal, self.ready];
+        panel::refresh(observer, pressure);
         let mut hover = 0;
         loop {
             let now = GetTickCount64();
@@ -474,6 +394,10 @@ impl Tray {
                 observer
                     .energy
                     .refresh(now, observer.stalls.idle, observer.target.enabled());
+                if observer.energy.mode == 2 {
+                    observer.target.workload_until = now + 5000;
+                    observer.target.restore();
+                }
                 observer
                     .stalls
                     .poll(now, observer.session, &observer.energy);
@@ -510,6 +434,7 @@ impl Tray {
                         &mut observer.history,
                     );
                 }
+                panel::refresh(observer, pressure);
                 observer.services.batch();
                 continue;
             }
@@ -548,12 +473,19 @@ impl Tray {
             while PeekMessageW(&mut m, 0, 0, 0, 1) != 0 {
                 match m.id {
                     0x12 => return 0,
+                    0x8006 => panel::show(self.data.window, observer, pressure),
+                    0x8007 => {
+                        observer.target.restore();
+                        observer.hint.restore(GetTickCount64());
+                        observer.stalls.interrupt();
+                        panel::details(observer);
+                    }
                     0x8002 => {
                         observer.target.restore();
                         observer.hint.restore(GetTickCount64());
                         self.update(free(), pressure);
                         observer.stalls.interrupt();
-                        if self.menu(observer) {
+                        if self.menu(observer, pressure) {
                             return 0;
                         }
                     }
@@ -600,6 +532,7 @@ impl Tray {
         if self.ready != 0 {
             CloseHandle(self.ready);
         }
+        panel::close();
         DestroyWindow(self.data.window);
         DestroyIcon(self.normal);
         DestroyIcon(self.amber);
@@ -620,7 +553,8 @@ pub unsafe fn test_menu() -> bool {
     let root = t.build_menu(&observer.observer);
     let settings = GetSubMenu(root, 1);
     let ok = GetMenuItemCount(root) == 6
-        && GetSubMenu(root, 0) != 0
+        && GetMenuItemID(root, 0) == 20
+        && panel::test(&observer.observer)
         && settings != 0
         && GetMenuItemID(root, 2) == 9
         && GetMenuItemID(root, 5) == 1

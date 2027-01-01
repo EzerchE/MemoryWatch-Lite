@@ -1,12 +1,22 @@
-# MemoryWatch Lite v0.32.0
+# MemoryWatch Lite v0.33.0
 
-A lightweight Rust assistant for Windows that adapts to battery power and protects VPN and remote access workloads. It weighs sustained resource costs and indirect use through local TCP connections and Windows services before recommending startup changes. Under pressure it can temporarily adjust CPU and memory priority for eligible apps.
+A lightweight Rust assistant for Windows that learns plugged-in and battery usage separately. Its status window ranks issues and explains which actions are in effect.
 
 [Download for Windows x64](https://github.com/EzerchE/MemoryWatch-Lite/releases/latest/download/MemoryWatchLite.exe) · [Buy me a coffee](https://buymeacoffee.com/ezerche) · [Türkçe](https://github.com/EzerchE/MemoryWatch-Lite/blob/main/README.tr.md)
 
+## Status window
+
+Left-click the tray icon or right-click and choose **Status**. The window follows the Windows language or region. Click the language control or press **L** to switch between English and Turkish for the session. **D** opens the English technical details. **Esc** closes the panel.
+
+Checks appear in severity order with text labels. Red indicates critical conditions, amber calls for attention, gray means pending data and green indicates normal operation. Memory pressure follows the Windows signal. Each row describes the action in effect or what is being monitored. For example, thermal protection spaces out the monitor's own checks. It does not control fans. The Win32 panel reuses existing wakeups without a browser, separate timer or rendering worker.
+
+## Plugged-in and battery profiles
+
+Two in-memory profiles track CPU load and app switching pace separately. After four valid active intervals per source, bounded averages adapt to changing habits. Power transitions and long gaps skip the comparison. Unusually rapid switches or high load request early restoration and defer new background priority hints. During quiet periods idle checks may stretch to 8 seconds on AC or 15 on battery. Pending stall confirmations keep their deadlines. These profiles reset on restart or when learning stops.
+
 ## VPN and remote access
 
-**Status** shows VPN and remote activity counts and the temporary guard. Browsing a file share can trigger protection without opening the VPN client. During active monitoring, two observations 20–45 seconds apart must show at least 64 KiB total growth, including 1 KiB in each direction, on a recognized tunnel or an interface carrying remote access sessions in both observations. The monitor attempts to undo its own background priority hints and defers new ones for 45 seconds. Further activity renews this protection.
+**Status → Details** shows VPN and remote activity counts and the temporary guard. Browsing a file share can trigger protection without opening the VPN client. During active monitoring, two observations 20–45 seconds apart must show at least 64 KiB total growth, including 1 KiB in each direction, on a recognized tunnel or an interface carrying remote access sessions in both observations. The monitor attempts to undo its own background priority hints and defers new ones for 45 seconds. Further activity renews this protection.
 
 - The monitor queries the preferred Windows interface for up to 12 established IPv4 or IPv6 TCP connections on standard SSH, SMB, NFS, RDP, VNC and WinRM destination ports. Tunnel detection uses PPP and tunnel types and adapter labels such as Tailscale and WireGuard.
 - App-specific protection requires a repeated owner PID, interface and service port plus increased read or write bytes for the tracked process. Tunnel activity alone never changes startup usage history.
@@ -14,15 +24,15 @@ A lightweight Rust assistant for Windows that adapts to battery power and protec
 
 ## Battery and thermal adaptation
 
-**Status** shows available whole-device battery draw (W), the hottest reported Windows thermal zone (°C) and the current mode. These readings cannot isolate the monitor’s power use or identify CPU core temperature. Battery logic is skipped without a battery. **Zone n/a** means no valid zone reading. Missing zones are retried after five minutes.
+**Status → Details** shows available whole-device battery draw (W), the hottest reported Windows thermal zone (°C) and the current mode. These readings cannot isolate the monitor’s power use or identify CPU core temperature. Battery logic is skipped without a battery. **Zone n/a** means no valid zone reading. Missing zones are retried after five minutes.
 
 - Existing wakeups supply readings at least 15 seconds apart. Separate session baselines track active and idle battery draw and AC versus battery temperatures. After four samples, two high readings trigger conservation. Draw must exceed baseline by at least 25% and 1.5 W. A zone must be at least 6 °C above baseline and reach 55 °C. A reading of 85 °C triggers immediately. These are scheduling thresholds only.
-- With **Automatic optimization** enabled, the monitor requests EcoQoS for itself on battery or in conservation mode and respects outside overrides. Low battery (20% or less), Windows low-power flags, elevated draw or heat reduce polling. Idle checks are spaced 5 seconds on AC, 10 on battery and 15 in conservation mode. Conservation spaces routine service surveys to 30 minutes. Slower checks can miss short stalls. Pending stall confirmations retain their original timing.
+- With **Automatic optimization** enabled, the monitor requests EcoQoS for itself on battery or in conservation mode and respects outside overrides. Low battery (20% or less), Windows low-power flags, elevated draw or heat reduce polling. Default idle checks are spaced 5 seconds on AC, 10 on battery and 15 in conservation mode. Conservation spaces routine service surveys to 30 minutes. Slower checks can miss short stalls. Pending stall confirmations retain their original timing.
 - Pause learning to stop energy monitoring. No additional profile is saved. This never edits power plans, charging limits, fan controls, CPU limits or service configurations.
 
 ## Game, meeting and build protection
 
-**Status** identifies likely games from exclusive full-screen Direct3D. Other full-screen apps get a separate label. A conferencing window class, a full-screen communications app or Windows presentation mode with a browser or communications client can indicate a meeting. No microphone, camera, title, key or tab content is read. Borderless games and browser calls may be missed. These are hints, not proof.
+**Status → Details** identifies likely games from exclusive full-screen Direct3D. Other full-screen apps get a separate label. A conferencing window class, a full-screen communications app or Windows presentation mode with a browser or communications client can indicate a meeting. No microphone, camera, title, key or tab content is read. Borderless games and browser calls may be missed. These are hints, not proof.
 
 During active use the monitor checks for known same-session compiler and build processes at most once every 12 seconds. Detection briefly extends protection. Short builds may be missed and idle build tools can trigger a hold. Protection restores existing temporary background changes and defers new ones. CPU balloons are suppressed in likely game, meeting, presentation and full-screen contexts.
 
@@ -39,23 +49,23 @@ Exit any older monitor. Download **MemoryWatchLite.exe** to a writable local fol
 - **Portable** runs from the current folder and makes no startup entry. Each manual launch of the downloaded file offers the choice again.
 - **Install for this user** copies the EXE to %LOCALAPPDATA%\MemoryWatchLite Desktop and runs that copy. Tick **Start at sign-in with automatic updates** if desired. The installed copy opens directly.
 - **Settings** contains sign-in, app learning, CPU alerts, memory hints, automatic optimization and exclusions. In portable mode choose **Install and start at sign-in** to enable startup. Sign-in is persistent. Pausing learning persists. CPU alert preferences apply to this session.
-- **Status** shows CPU load, memory headroom, switch predictions, About and License. Opening the menu ends any temporary priority hints early.
+- **Settings** also contains service analysis, startup review, About and License. Right-clicking requests early restoration of temporary priority changes.
 - To erase learned summaries, uncheck **Learn app switches** before removal. **Remove** by disabling sign-in from the installed copy, choosing **Exit** and deleting that EXE. Setup never overwrites existing files. Only confirmed, recognized older MemoryWatch startup entries can be migrated.
 
 ## Automatic and manual updates
 
 With **Start at Windows sign-in** enabled, the installed copy defaults to **Auto-update at sign-in**. On first run v0.20 upgrades its recognized older startup entry. From the next sign-in it checks GitHub once about 90 seconds after launch. A newer verified release installs without another prompt. Only MemoryWatch restarts. Turn this off under **Settings → Auto-update at sign-in**. Disabling and re-enabling Windows startup enables automatic updates again.
 
-Portable and manual launches skip automatic checks. Use **Check and update** for a manual check. Upgrade from v0.12 or earlier manually once. The previous release uses its own updater to reach v0.32.0. Subsequent updates use the same EXE as a short-lived Rust worker with Windows WinHTTP and CNG. It verifies the pinned signature, SHA-256 digest and EXE version. An up-to-date check downloads just the manifest. Automatic checks are silent and retry next sign-in if offline. The app launches no PowerShell for updates.
+Portable and manual launches skip automatic checks. Use **Check and update** for a manual check. Upgrade from v0.12 or earlier manually once. The previous release uses its own updater to reach v0.33.0. Subsequent updates use the same EXE as a short-lived Rust worker with Windows WinHTTP and CNG. It verifies the pinned signature, SHA-256 digest and EXE version. An up-to-date check downloads just the manifest. Automatic checks are silent and retry next sign-in if offline. The app launches no PowerShell for updates.
 
 If verification fails the running copy stays in place. If the replacement fails to launch or exits during startup, the helper attempts to restore the previous copy. If startup remains uncertain, it leaves the backup beside the EXE. Exit Live before recovering a backup manually. No update service, scheduled task or periodic network check is installed.
 
 ## Service activity
-**Status → Analyze missing hosts (admin, 20s)** appears only when the standard sample misses service hosts. Approve Windows elevation to run an optional read-only check. Compare the earlier standard count with the new one. Host populations can change. The report ranks hosts by the lower of two consecutive 10-second CPU rates. Review a host if both reach 20% of one logical core and slowdowns recur. Protected processes may remain inaccessible. Closing the report ends the worker. It never changes services, elevates the monitor or runs updates. Temporary workers use additional memory outside the 1–2 MiB resident private working set target.
+**Settings → Analyze missing hosts (admin, 20s)** appears only when the standard sample misses service hosts. Approve Windows elevation to run an optional read-only check. Compare the earlier standard count with the new one. Host populations can change. The report ranks hosts by the lower of two consecutive 10-second CPU rates. Review a host if both reach 20% of one logical core and slowdowns recur. Protected processes may remain inaccessible. Closing the report ends the worker. It never changes services, elevates the monitor or runs updates. Temporary workers use additional memory outside the 1–2 MiB resident private working set target.
 
 ### Learning from outcomes
 
-**Status → Before / during** counts better, flat, worse and skipped comparisons. For a supported background process, the monitor compares the existing 15-second idle check with the following 10-second priority change. It skips interrupted trials, observed changes in foreground window or power source, and CPU load shifts over 20 percentage points.
+**Status → Details → Before / during** counts better, flat, worse and skipped comparisons. For a supported background process, the monitor compares the existing 15-second idle check with the following 10-second priority change. It skips interrupted trials, observed changes in foreground window or power source, and CPU load shifts over 20 percentage points.
 
 - Memory priority requires a private working set drop of at least 1 MiB that also beats the time-adjusted prior trend by at least 1 MiB. Available system RAM must hold steady or rise.
 - CPU priority and EcoQoS use existing foreground window checks. Improvement requires at least three responses per period and a mean response time drop of at least 32 ms under continued load of 60% or more. A confirmed stall, a 32 ms slowdown or over 64 excess process page faults can flag harm. Page faults include soft faults. These comparisons cannot establish cause or a user-visible speedup.
@@ -64,14 +74,14 @@ If verification fails the running copy stays in place. If the replacement fails 
 
 ### Checking returns over 14 days
 
-**Status → 14d returns** counts verified returns to the same window and process instance 3–30 minutes after a change, across the last 14 UTC days including today. A confirmed stall or two replies with at least two seconds elapsed since return qualify within the first eight seconds. A pending observation blocks another change for that entry until resolved, interrupted or expired.
+**Status → Details → 14d returns** counts verified returns to the same window and process instance 3–30 minutes after a change, across the last 14 UTC days including today. A confirmed stall or two replies with at least two seconds elapsed since return qualify within the first eight seconds. A pending observation blocks another change for that entry until resolved, interrupted or expired.
 
 - **RAM kept** requires a positive initial comparison and private resident memory still at least 1 MiB below the pre-change level on return. **Rebound** means the remaining difference fell below that threshold. Rebound earns no reduction in risk.
 - **CPU clean** means a better initial response comparison and a responsive return. It cannot establish sustained CPU savings. **Flat**, **adverse** and **skipped** count neutral, adverse and inconclusive observations. Interrupted observations and absent returns are omitted.
 - Eight daily counters occupy 112 bytes, capped at 255 per category per day. Existing 864-byte records are read and upgraded at the next save. Older clients cannot read the new format. No raw measurements or process IDs are persisted. No additional timer or background process.
 
 
-Open **Status → Service activity** after about 35 seconds with learning enabled. Sampling starts after 20 seconds. Normally every 15 minutes, two readings 15 seconds apart match process IDs and creation times. Each shared host counts once. Total private commit and CPU time cover measurable hosts. These figures cannot establish reclaimable RAM or overall CPU percentage.
+Open **Settings → Service activity** after about 35 seconds with learning enabled. Sampling starts after 20 seconds. Normally every 15 minutes, two readings 15 seconds apart match process IDs and creation times. Each shared host counts once. Total private commit and CPU time cover measurable hosts. These figures cannot establish reclaimable RAM or overall CPU percentage.
 
 The monitor checks direct dependency links separately, including for hosts with unreadable CPU counters. It checks up to 256 service names shorter than 80 UTF-16 units in batches of up to 12, using existing wakeups. The report counts completed checks and services with prerequisites or active dependents. Unknown or absent links never authorize a service change.
 
@@ -79,7 +89,7 @@ For the busiest CPU host the report shows read/write volume when available, one 
 
 ## Startup suggestions
 
-**Status** shows the strongest candidate. Select it and confirm to open Windows Startup Apps. Check whether it is enabled and whether you need background downloads, sync or playback. MemoryWatch never disables startup entries automatically.
+**Settings** shows the strongest candidate. Select it and confirm to open Windows Startup Apps. Check whether it is enabled and whether you need background downloads, sync or playback. MemoryWatch never disables startup entries automatically.
 
 In **Settings → Trim startup**, choose **Disable** for the suggested client. Review the displayed command and arguments, then confirm. Only that per-user Run entry is removed. Running applications, services and scheduled tasks stay untouched.
 
@@ -94,7 +104,7 @@ Recognized per-user Run entries cover Steam, Spotify, Epic Games Launcher, GOG G
 
 ### Indirect use
 
-**Status → Indirect use** counts currently protected relationships and cumulative network signals. The monitor checks whether a tracked startup client or background app is the foreground process’s parent. It also looks for a quiet provider becoming active across two separate switches to the same app, 15 seconds to 30 minutes apart. A burst requires at least 60 ms of CPU time or 128 KiB of combined reads and writes.
+**Status → Details → Indirect use** counts currently protected relationships and cumulative network signals. The monitor checks whether a tracked startup client or background app is the foreground process’s parent. It also looks for a quiet provider becoming active across two separate switches to the same app, 15 seconds to 30 minutes apart. A burst requires at least 60 ms of CPU time or 128 KiB of combined reads and writes.
 
 The foreground app can connect to a tracked client directly or both can connect to the same Windows service. On existing active wakeups at least 20 seconds apart, the monitor matches both ends of established IPv4 and IPv6 loopback connections. A service must be running in its own process. The same relationship must appear twice, 20–45 seconds apart, with increased read/write bytes for every participant. Focus changes reset the comparison.
 
@@ -104,7 +114,7 @@ These signals can correlate by chance. They can only suppress an action. A linke
 
 ## When an app briefly stops responding
 
-Open **Status** to see the session count and latest incident. The last line for a stall shows the app when available, seconds since detection, resource clues and available RAM at confirmation. **Busy UI** means the window thread used at least 80% of one logical processor. **High CPU** means at least 85% system load. **Low RAM** uses the same 5% reserve described below. These clues can overlap. **Unclear** means no measured signal crossed a threshold or data was unavailable. None establishes a root cause.
+Open **Status → Details** to see the session count and latest incident. The last line for a stall shows the app when available, seconds since detection, resource clues and available RAM at confirmation. **Busy UI** means the window thread used at least 80% of one logical processor. **High CPU** means at least 85% system load. **Low RAM** uses the same 5% reserve described below. These clues can overlap. **Unclear** means no measured signal crossed a threshold or data was unavailable. None establishes a root cause.
 
 With **Learn app switches** on, the monitor sends a [Windows WM_NULL message](https://learn.microsoft.com/en-us/windows/win32/api/winuser/nf-winuser-sendmessagetimeoutw) every two to three seconds during activity. Two 180 ms timeouts on the same foreground window, with a 300 ms pause, count as one episode. After 20 seconds without input it checks the last input time every 5–15 seconds until activity resumes. Pausing learning clears the result and stops probing. No input content, window titles or incident files are collected.
 
@@ -114,7 +124,7 @@ Very short stalls between samples, a frozen tab inside a responsive browser and 
 
 With learning enabled, Live compares system-wide CPU load between foreground switches to your session baseline. Eight valid intervals warm up the model. A warning needs at least three consecutive intervals spanning 15 seconds or more, each at 85% or higher and 20 percentage points above the current baseline. CPU warnings have a 30-minute cooldown. Windows can suppress notifications. During memory pressure CPU alerts stay silent. The tray icon turns amber. Confirmed pressure triggers an automatic eligibility check and, if enabled, a temporary memory priority hint for the monitor itself. No memory pop-up or click is required.
 
-The menu shows the learned average and qualifying episodes. Quiet desktops with no app switches may miss a sustained load. A warning is a prompt to check Task Manager, not attribution to an app. No process is changed by an alert.
+Details shows the learned CPU average when available. Quiet desktops with no app switches may miss a sustained load. A warning is a prompt to check Task Manager, not attribution to an app. No process is changed by an alert.
 
 ## Automatic background optimization
 
@@ -122,7 +132,7 @@ The menu shows the learned average and qualifying episodes. Quiet desktops with 
 
 ### Discovering minimized apps
 
-With learning and automatic optimization on, the monitor reuses active-session wakeups to inspect up to 16 distinct minimized processes no more than once every 30 seconds. **Status** reports the latest scan. **Minimized** counts inspected processes, **supported** counts initial matches and **idle** counts newly discovered instances with sustained inactivity. These counts do not indicate changes made.
+With learning and automatic optimization on, the monitor reuses active-session wakeups to inspect up to 16 distinct minimized processes no more than once every 30 seconds. **Status → Details** reports the latest scan. **Minimized** counts inspected processes, **supported** counts initial matches and **idle** counts newly discovered instances with sustained inactivity. These counts do not indicate changes made.
 
 - For built-in profiles, an already minimized instance must keep the same window, PID and creation time with unchanged CPU time and I/O operation counts over at least two minutes. A gap over 45 seconds resets the evidence. Discovery alone only permits consideration for a memory hint. All memory hints require at least 16 MiB of private working set.
 - The monitor remembers one recently focused instance per supported executable for up to 30 minutes. Ranking favors time beyond the learned wait, private footprint and prior foreground use. Elevated targets, service hosts and processes with children are skipped. Another 15-second idle check precedes a change.
@@ -150,9 +160,9 @@ Returning within one minute of a confirmed hint adds extra protection for that a
 
 With **Automatic optimization** enabled, a recent CPU sample must reach 85% and exceed the learned baseline by at least ten percentage points after eight valid intervals. The app needs at least two observed returns, a low quick-return score and no extra protection penalty. Rapid switching, active work and the predicted next app block CPU changes.
 
-The app must remain minimized through a final 15-second check. Built-in profiles must be idle. Dynamic CPU candidates must remain within the light-work limit with unchanged I/O counts. System load must still average at least 75% during confirmation. Only normal-priority processes with Windows-managed throttling qualify for [EcoQoS](https://learn.microsoft.com/en-us/windows/win32/api/processthreadsapi/nf-processthreadsapi-setprocessinformation) and below-normal CPU priority for up to about ten seconds. CPU and memory hints are mutually exclusive per target. Excess activity, foreground return or a load sample below 60% triggers early restoration. External priority changes are respected. **Status** counts EcoQoS applications. A forced monitor exit can prevent restoration.
+The app must remain minimized through a final 15-second check. Built-in profiles must be idle. Dynamic CPU candidates must remain within the light-work limit with unchanged I/O counts. System load must still average at least 75% during confirmation. Only normal-priority processes with Windows-managed throttling qualify for [EcoQoS](https://learn.microsoft.com/en-us/windows/win32/api/processthreadsapi/nf-processthreadsapi-setprocessinformation) and below-normal CPU priority for up to about ten seconds. CPU and memory hints are mutually exclusive per target. Excess activity, foreground return or a load sample below 60% triggers early restoration. External priority changes are respected. **Status → Details** counts EcoQoS applications. A forced monitor exit can prevent restoration.
 
-At low headroom (5% of RAM, bounded to 128–1024 MiB), a discovery pass, foreground change or Windows memory signal can start an idle check. All visible windows must be minimized. Live protects the active app and predicted next app. It checks process creation time and for memory hints requires unchanged CPU and I/O counters for 15 seconds. Only one instance can receive a below-normal memory hint at once, for up to ten seconds under normal scheduling, with a two-minute cooldown. Returning to the app, activity, recovery or opening the menu requests restoration. **Status** shows idle checks and applied hints.
+At low headroom (5% of RAM, bounded to 128–1024 MiB), a discovery pass, foreground change or Windows memory signal can start an idle check. All visible windows must be minimized. Live protects the active app and predicted next app. It checks process creation time and for memory hints requires unchanged CPU and I/O counters for 15 seconds. Only one instance can receive a below-normal memory hint at once, for up to ten seconds under normal scheduling, with a two-minute cooldown. Returning to the app, activity, recovery or opening the menu requests restoration. **Status → Details** shows idle checks and applied hints.
 
 The automatic switch, built-in exclusions and group exclusion are saved in BackgroundV1 under HKCU\Software\MemoryWatchLite for this Windows account. Individual session exclusions and the dynamic candidate table are cleared when learning is paused or the monitor exits. Aggregate 14-day return counts contain no app names.
 
@@ -164,6 +174,6 @@ Windows decides which pages to reclaim. Reading them back can cause delays. A fo
 
 Changes are saved at first observation, about every five minutes during switches and on normal exit. On load, weights halve per full week since the last save. Records at least 30 days old are ignored. Predictions require the destination to be observed again this session. Turning learning off erases the summary and pauses monitoring and automatic optimization until you turn it on again. **Monitor memory hints** controls the monitor's own memory priority. Upgrading resets old single-sample cost days while preserving direct usage and compatible habit data. Relationship pairs and process IDs stay in memory.
 
-The 1–2 MiB design target covers private resident memory. [Measurements](https://github.com/EzerchE/MemoryWatch-Lite/blob/v0.32.0/BENCHMARK.md) describe test conditions and limits. [Developer diagnostics](https://github.com/EzerchE/MemoryWatch-Lite/blob/v0.32.0/DIAGNOSTICS.md) remain in the source repository.
+The 1–2 MiB design target covers private resident memory. [Measurements](https://github.com/EzerchE/MemoryWatch-Lite/blob/v0.33.0/BENCHMARK.md) describe test conditions and limits. [Developer diagnostics](https://github.com/EzerchE/MemoryWatch-Lite/blob/v0.33.0/DIAGNOSTICS.md) remain in the source repository.
 
-[Noncommercial license](https://github.com/EzerchE/MemoryWatch-Lite/blob/v0.32.0/LICENSE) · [Support development](https://buymeacoffee.com/ezerche)
+[Noncommercial license](https://github.com/EzerchE/MemoryWatch-Lite/blob/v0.33.0/LICENSE) · [Support development](https://buymeacoffee.com/ezerche)

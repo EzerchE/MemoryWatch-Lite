@@ -111,6 +111,7 @@ impl Observer {
                     self.target.tick(&self.model);
                     self.target.consider(w, pid, key);
                     if meaningful {
+                        self.energy.switched();
                         self.learn(&key, now);
                     }
                     self.hint.update(
