@@ -296,15 +296,16 @@ impl Tray {
             info(&t);
             t.len = 0;
             let (_, checks, applied) = observer.target.counts();
+            let (_, windows, matched, ready) = observer.target.discovery();
             let _ = write!(
                 t,
-                "{}  |  {} checks, {} hints ({} EcoQoS), {} outcomes",
+                "{} | Minimized {} / supported {} / idle {} | Checks {} / hints {} (EcoQoS {}) / results {}",
                 if observer.target.tempo() >= 16 {
                     "Rapid switching"
                 } else {
                     "Adaptive"
                 },
-                checks,
+                windows,matched,ready,checks,
                 applied,
                 observer.target.eco_count(),
                 observer.target.outcomes
@@ -401,8 +402,8 @@ impl Tray {
             18=>observer.services.show(w),
             19=>update::admin_report(w,observer.services.measured,observer.services.hosts),
             500..=505|510..=515=>observer.history.trim(w,item),
-            7|400..=409=>observer.target.change(w,item),
-            8=>{if setup::message(w,"Adaptive Windows performance assistant. Protects likely games, meetings and builds. Forecasts RAM pressure and disk activity locally. Native Rust updates at sign-in. Optional sustained service load analysis. See Settings to opt out. Noncommercial use.\n\nSupport development at buymeacoffee.com/ezerche?",true){setup::support(w);}},
+            7|400..=412=>observer.target.change(w,item),
+            8=>{if setup::message(w,"Adaptive Windows performance assistant. Discovers idle minimized apps, ranks safe targets and restores temporary priorities. Protects sensitive work. Native Rust updates at sign-in. Optional sustained service load analysis. See Settings to opt out. Noncommercial use.\n\nSupport development at buymeacoffee.com/ezerche?",true){setup::support(w);}},
             _=>{}
         }
         let exit = item == 1 || self.handoff;
@@ -461,6 +462,9 @@ impl Tray {
                         observer.target.restore();
                     }
                     let risk = ctx.imminent(s, now);
+                    observer
+                        .target
+                        .discover(&observer.model, observer.session, now);
                     observer
                         .hint
                         .update(now, risk || observer.model.should_yield(now, s));
@@ -586,7 +590,8 @@ pub unsafe fn test_menu() -> bool {
         && GetMenuItemID(settings, 0) == 5
         && GetMenuItemID(settings, 1) == 14
         && GetMenuItemID(settings, 6) == 7
-        && GetMenuItemCount(GetSubMenu(settings, 7)) == 10
+        && GetMenuItemCount(GetSubMenu(settings, 7)) == 13
+        && GetMenuItemID(GetSubMenu(settings, 7), 12) == 412
         && GetSubMenu(settings, 8) != 0;
     DestroyMenu(root);
     ok

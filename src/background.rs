@@ -1,4 +1,5 @@
-// Only recently observed foreground instances can become candidates.
+#[path = "discovery.rs"]
+mod discovery;
 use super::*;
 use tray::wide;
 #[link(name = "user32", kind = "raw-dylib")]
@@ -18,7 +19,7 @@ unsafe extern "system" fn hidden(w: H, p: H) -> i32 {
     (IsWindowVisible(w) == 0 || pid(w) != p as u32 || IsIconic(w) != 0) as i32
 }
 // Stable persisted bit positions. Append only. Unknown executables are never eligible.
-const APPS: [(&str, &str); 10] = [
+const APPS: [(&str, &str); 13] = [
     ("notepad", "Notepad"),
     ("mspaint", "Paint (mspaint)"),
     ("paint", "Paint"),
@@ -29,6 +30,9 @@ const APPS: [(&str, &str); 10] = [
     ("i_view64", "IrfanView 64"),
     ("i_view32", "IrfanView 32"),
     ("charmap", "Character Map"),
+    ("imageglass", "ImageGlass"),
+    ("xnviewmp", "XnView MP"),
+    ("jpegview", "JPEGView"),
 ];
 const OFF: u32 = 1 << 31;
 const ALL: u32 = (1 << APPS.len()) - 1;
@@ -61,6 +65,9 @@ fn valid_location(i: usize, path: &[u16]) -> bool {
         7 => eq(path, r"C:\Program Files\IrfanView\i_view64.exe"),
         8 => eq(path, r"C:\Program Files (x86)\IrfanView\i_view32.exe"),
         9 => eq(path, r"C:\Windows\System32\charmap.exe"),
+        10 => eq(path, r"C:\Program Files\ImageGlass\ImageGlass.exe"),
+        11 => eq(path, r"C:\Program Files\XnViewMP\xnviewmp.exe"),
+        12 => eq(path, r"C:\Program Files\JPEGView\JPEGView.exe"),
         _ => false,
     }
 }
@@ -236,6 +243,7 @@ impl Policy {
     }
 }
 pub struct Target {
+    survey: discovery::Survey,
     policy: Policy,
     seen: [Seen; APPS.len()],
     prefs: u32,
@@ -248,7 +256,7 @@ pub struct Target {
     checks: u32,
 }
 impl Target {
-    pub fn scores(&self) -> [u8; 10] {
+    pub fn scores(&self) -> [u8; 13] {
         self.policy.apps.map(|a| a.risk[0] | a.risk[1] << 4)
     }
     pub fn restore_scores(&mut self, data: &[u8]) {
@@ -337,16 +345,25 @@ impl Target {
     }
     #[cfg(all(qa, setup_probe))]
     pub unsafe fn test_settings() -> bool {
-        let mut t: Target = zeroed();
+        static mut FIRST_INSTANCE: core::mem::MaybeUninit<Target> =
+            core::mem::MaybeUninit::zeroed();
+        let t = &mut *core::ptr::addr_of_mut!(FIRST_INSTANCE).cast::<Target>();
         t.load();
         if !t.enabled() || !t.accepts(0) {
             return false;
         }
         t.change(0, FIRST);
         t.change(0, FIRST + 9);
-        let mut restored: Target = zeroed();
+        t.change(0, FIRST + 12);
+        // SetupProbe is single-threaded. Keep the second simulated instance off the stack.
+        static mut SECOND: core::mem::MaybeUninit<Target> = core::mem::MaybeUninit::zeroed();
+        let restored = &mut *core::ptr::addr_of_mut!(SECOND).cast::<Target>();
         restored.load();
-        if restored.accepts(0) || restored.accepts(9) || !restored.accepts(1) {
+        if restored.accepts(0)
+            || restored.accepts(9)
+            || restored.accepts(12)
+            || !restored.accepts(1)
+        {
             return false;
         }
         restored.change(0, 7);
@@ -356,7 +373,7 @@ impl Target {
         }
         t.change(0, 7);
         restored.load();
-        restored.enabled() && !restored.accepts(0) && !restored.accepts(9)
+        restored.enabled() && !restored.accepts(0) && !restored.accepts(9) && !restored.accepts(12)
     }
     pub unsafe fn change(&mut self, w: H, item: i32) {
         let bit = if item == 7 {
@@ -382,10 +399,14 @@ impl Target {
     }
     pub fn transition(&mut self, event: habits::Change, now: u64) {
         if self.enabled() {
+            if matches!(event, habits::Change::Start) {
+                self.reset_discovery();
+            }
             self.policy.transition(event, now);
         }
     }
     pub fn interrupt(&mut self) {
+        self.reset_discovery();
         self.policy.reset_context();
     }
     pub unsafe fn consider(&mut self, window: H, id: u32, name: [u8; 64]) {
@@ -395,6 +416,7 @@ impl Target {
         if !self.accepts(i) || window != GetForegroundWindow() || pid(window) != id {
             return;
         }
+        self.survey.forget(i);
         let old = self.seen[i];
         self.seen[i] = Seen::default();
         let h = OpenProcess(0x1000, 0, id);
@@ -455,12 +477,17 @@ impl Target {
     }
     pub unsafe fn clear(&mut self) {
         self.restore();
+        self.survey = Default::default();
         self.outcomes = 0;
         self.policy = Policy::default();
         self.seen.fill(Seen::default());
     }
     fn eligible(&self, i: usize, now: u64, model: &habits::Model) -> bool {
-        if !self.accepts(i) || !self.seen[i].fresh(now) || !self.policy.ready(i, now) {
+        if !self.accepts(i)
+            || !self.survey.allows(i, now)
+            || !self.seen[i].fresh(now)
+            || !self.policy.ready(i, now)
+        {
             return false;
         }
         let mut key = [0; 64];
@@ -482,16 +509,18 @@ impl Target {
             {
                 return;
             }
+            let tight = Lease::tight(performance::transition());
+            let mut best = 0;
             for offset in 0..APPS.len() {
                 let i = (self.cursor + offset) % APPS.len();
                 if !self.eligible(i, now, model) {
                     continue;
                 }
-                let cpu = pressure && self.policy.cold(i);
+                let cpu = pressure && !self.survey.discovered(i) && self.policy.cold(i);
                 if !self.policy.apps[i].allows(cpu, self.policy.tempo, now) {
                     continue;
                 }
-                if !cpu && !Lease::tight(performance::transition()) {
+                if !cpu && !tight {
                     continue;
                 }
                 let app = self.seen[i];
@@ -503,17 +532,36 @@ impl Target {
                 if h == 0 {
                     continue;
                 }
-                if identity(h, i) != Some(app.born) || priority(h) != Some(5) {
+                let mib = discovery::private_mib(h).unwrap_or(0);
+                if identity(h, i) != Some(app.born)
+                    || priority(h) != Some(5)
+                    || !discovery::ordinary(h)
+                    || (!cpu && mib < 16)
+                    || !self.survey.consistent(i, h)
+                {
                     CloseHandle(h);
                     continue;
                 }
+                let a = &self.policy.apps[i];
+                let guard = a.guard(self.policy.tempo) + 30000 * a.risk[cpu as usize] as u64;
+                let age = now.saturating_sub(a.away).saturating_sub(guard) / 1000;
+                let score = discovery::score(age, mib, !self.survey.discovered(i));
+                if self.lease.handle != 0 {
+                    if score <= best {
+                        CloseHandle(h);
+                        continue;
+                    }
+                    CloseHandle(self.lease.handle);
+                }
+                best = score;
                 self.lease.cpu_mode = cpu;
                 self.lease.load = performance::transition();
                 self.slot = i;
-                self.cursor = (i + 1) % APPS.len();
                 self.lease.handle = h;
+            }
+            if self.lease.handle != 0 {
+                self.cursor = (self.slot + 1) % APPS.len();
                 self.checks = self.checks.saturating_add(1);
-                break;
             }
         }
         if self.lease.handle == 0 {
@@ -546,7 +594,13 @@ impl Target {
         if self.lease.until == 0
             && self.lease.next != 0
             && now >= self.lease.next
-            && !services::non_service(app.id)
+            && (!services::non_service(app.id)
+                || !discovery::no_children(app.id)
+                || !discovery::ordinary(self.lease.handle)
+                || !self.survey.consistent(self.slot, self.lease.handle)
+                || (!self.lease.cpu_mode
+                    && discovery::private_mib(self.lease.handle).unwrap_or(0) < 16)
+                || !app.minimized())
         {
             self.restore();
             return;
@@ -772,6 +826,17 @@ impl Lease {
 // window state without moving the user's focus or consuming system memory.
 #[cfg(all(qa, bg_probe))]
 pub unsafe fn probe(t: &mut Target, model: &mut habits::Model) -> u32 {
+    if !discovery::tests() {
+        return 131;
+    }
+    let trusted = wide::<96>(r"C:\Program Files\ImageGlass\ImageGlass.exe");
+    let end = trusted.iter().position(|&v| v == 0).unwrap_or(96);
+    if !valid_location(10, &trusted[..end])
+        || valid_location(11, &trusted[..end])
+        || index("chrome").is_some()
+    {
+        return 132;
+    }
     let mut a = Return::default();
     a.away = 1;
     a.trial.start = 100;
@@ -826,6 +891,10 @@ pub unsafe fn probe(t: &mut Target, model: &mut habits::Model) -> u32 {
         id = id.saturating_mul(10).saturating_add((v - 48) as u32);
     }
     let h = OpenProcess(0x1400 | 0x200 | 0x100000, 0, id);
+    if !discovery::ordinary(h) || !discovery::no_children(id) || discovery::private_mib(h).is_none()
+    {
+        return 133;
+    }
     let mut path = [0; 512];
     let mut size = 512;
     if h == 0

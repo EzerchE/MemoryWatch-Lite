@@ -6,6 +6,14 @@ Compare matched workloads with and without each change on the same hardware, wit
 
 These are evaluation criteria. Live does not time user actions or collect system-wide disk traces.
 
+## v0.24.0 background discovery
+
+The isolated monitor observed a real desktop for 150 seconds with writes to other applications suppressed. The external Rust sampler took 16 readings. Private working set averaged 680 KiB and peaked at 1,420 KiB among sampled values. Private commit peaked at 1,936 KiB. CPU time increased by 218.75 ms, with zero additional process read/write bytes. Resident pages fluctuated between 292 and 1,420 KiB. This single session cannot establish a reduction relative to previous releases.
+
+Five discovery passes ran. The final snapshot reported zero minimized processes, zero supported matches and zero qualified discoveries. Eleven foreground switches, 76 response checks, no confirmed stalls and one self-priority adjustment with successful restoration were observed. There was no eligible external intervention. External memory savings and responsiveness gains remain unmeasured.
+
+Deterministic Rust checks covered duplicate windows, scan limits, 120-second evidence, stale observations, changed window/PID/creation time, I/O activity, small working sets, ranking and path validation. A separate isolated process exercised Windows token, child-process and private-memory checks, actual memory priority, EcoQoS, CPU class and rollback. The setup and restart probes covered the expanded menu, exclusions and 13 risk scores. Update replacement, tamper rejection and rollback passed. The 121.5 KiB release EXE excludes test fixtures.
+
 ## v0.23.0 workload, memory and disk signals
 
 A 40-second prototype using PDH averaged 4,966 KiB private working set. It exceeded the target and was discarded. The release samples the Windows volume with zero desired file access. Each successful disk performance request is paired with a release of its counter reference. Unsupported counters produce no prediction.

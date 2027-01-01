@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.24.0
+
+- Discover already minimized instances with bounded, session-local Rust checks. Require sustained idle evidence and actual memory pressure.
+- Rank candidates by learned return protection, idle time and private footprint. Skip elevated targets and processes with children.
+- Add exclusions for ImageGlass, XnView MP and JPEGView. Persist their risk scores without increasing the 864-byte history record.
+
 ## 0.23.0
 
 - Handle confirmed memory pressure silently with the existing safety checks and tray indicator.
