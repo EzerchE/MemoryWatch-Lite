@@ -6,6 +6,18 @@ Compare matched workloads with and without each change on the same hardware, wit
 
 These are evaluation criteria. Live does not time user actions or collect system-wide disk traces.
 
+## v0.26.0 paired background feedback
+
+**Controlled comparison.** A separate idle Windows fixture received a real temporary memory priority change after 15 seconds untouched, followed by restoration after 10 seconds. The first comparison was skipped. A second run completed in 25.23 seconds and was classified flat. Both restored the original priority. Eligibility and pressure were supplied by the test. No system pressure was induced. No gain was detected in the matched pair.
+
+**Decision tests.** Rust checks covered natural memory recovery, an additional working set drop beyond that trend, excess page faults, power and window changes, missing replies, faster responses, stalls, mode isolation and waiting longer after two neutral results. Controlled timing and counters test decisions only. The CPU and EcoQoS checks also exercised Windows priority changes, external override and rollback on the fixture.
+
+**Real desktop.** An isolated monitor ran on battery for 150 seconds. The Rust reader sampled 16 times at ten-second intervals. Mean private working set was 1,413 KiB, sampled peak 1,436 KiB and peak private commit 1,920 KiB. CPU time was 93.75 ms and process read/write byte deltas were zero. There were 37 response checks with no confirmed stall, no app switches, no eligible background apps and no priority hints. This build suppresses external app changes. This run measures overhead and cannot demonstrate everyday performance gains.
+
+**Overlap.** During a concurrent 60-second slice, two independent readers took seven samples each. Installed v0.25.0 averaged 1,269 KiB private resident memory (peak 1,292 KiB, CPU 62.5 ms). Isolated v0.26.0 averaged 1,423 KiB (peak 1,440 KiB, CPU 31.25 ms). The latter used 154 KiB more on average. Independent sample times explain the different peaks. Session age, tray UI and test isolation differ. These short samples cannot attribute the differences to the code change.
+
+**Distribution.** The release EXE is 128 KiB. A separate read-only GitHub manifest check took 484 ms and 31.25 ms of CPU time. The worker peaked at 13,992 KiB total working set and 2,840 KiB sampled private commit. The 1-2 MiB goal covers the resident monitor's private working set. Isolated startup, settings, history, service reporting, update rejection, rollback and installation tests passed.
+
 ## v0.25.0 battery and thermal adaptation
 
 The isolated monitor ran on battery on a real desktop for 150 seconds. Windows remained on the Balanced plan. An external Rust reader took 16 samples. Private working set averaged 1,223 KiB and peaked at 1,428 KiB among samples. Private commit peaked at 1,916 KiB. Monitor CPU time increased by 203.125 ms, with zero additional process read/write bytes. The release executable is 125 KiB.

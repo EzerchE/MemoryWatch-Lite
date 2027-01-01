@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.26.0
+
+- Compare idle and temporary priority periods in Rust using target memory trends, page faults and existing foreground response checks.
+- Show better, flat, worse and skipped comparisons in Status. Repeated neutral results or adverse evidence can extend future waits after a verified return.
+- Keep existing history, app exclusions, rollback and power settings. No additional timers.
+
 ## 0.25.0
 
 - Learn separate battery discharge and thermal-zone baselines in Rust. Skip unavailable telemetry.

@@ -117,6 +117,8 @@ include!("state.rs");
 mod alerts;
 #[cfg(tray)]
 mod background;
+#[cfg(tray)]
+mod benefit;
 #[cfg(any(tray, selftest))]
 mod energy;
 #[cfg(tray)]

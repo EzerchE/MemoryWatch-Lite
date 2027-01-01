@@ -113,6 +113,7 @@ struct Return {
     samples: u8,
     penalty: u8,
     risk: [u8; 2],
+    flat: [bool; 2],
     trial: Trial,
 }
 // A trial belongs to one verified window. No observations survive a context break.
@@ -121,7 +122,7 @@ struct Trial {
     start: u64,
     returned: u64,
     mode: usize,
-    recovered: bool,
+    effect: benefit::ResultKind,
     replied: bool,
 }
 impl Return {
@@ -152,10 +153,30 @@ impl Return {
             (*risk + 6).min(15)
         } else if delay <= 60000 {
             (*risk + 2).min(15)
-        } else if delay >= 180000 && t.recovered {
-            risk.saturating_sub(1)
         } else {
-            return false;
+            use benefit::ResultKind::*;
+            let prior = &mut self.flat[t.mode];
+            match t.effect {
+                Worse => {
+                    *prior = false;
+                    (*risk + 3).min(15)
+                }
+                Flat => {
+                    *prior = !*prior;
+                    if *prior {
+                        return false;
+                    }
+                    (*risk + 1).min(15)
+                }
+                Better => {
+                    *prior = false;
+                    if delay < 180000 {
+                        return false;
+                    }
+                    risk.saturating_sub(1)
+                }
+                Unknown => return false,
+            }
         };
         true
     }
@@ -250,12 +271,15 @@ pub struct Target {
     lease: Lease,
     slot: usize,
     cursor: usize,
-    baseline: performance::Snapshot,
+    pub results: [u32; 4],
     pub outcomes: u32,
     observed: u32,
     checks: u32,
 }
 impl Target {
+    pub fn pair(&mut self) -> &mut benefit::Pair {
+        &mut self.lease.pair
+    }
     pub fn scores(&self) -> [u8; 13] {
         self.policy.apps.map(|a| a.risk[0] | a.risk[1] << 4)
     }
@@ -446,23 +470,28 @@ impl Target {
     pub unsafe fn restore(&mut self) {
         self.lease.restore();
         let t = &mut self.policy.apps[self.slot].trial;
-        if self.lease.handle != 0
-            && t.start != 0
-            && !self.lease.failed
-            && self.lease.until == 0
-            && t.returned == 0
-        {
-            let dt = GetTickCount64().saturating_sub(t.start);
-            if (4000..=15000).contains(&dt) {
-                let end = performance::transition();
-                t.recovered = if t.mode == 1 {
-                    end.load(self.baseline).is_some_and(|p| p < 60)
-                } else {
-                    end.total != 0
-                        && end.total == self.baseline.total
-                        && end.available >= self.baseline.available + 32
-                };
-            }
+        if self.lease.pending {
+            self.lease.pending = false;
+            use benefit::ResultKind::*;
+            let effect = if !self.lease.failed
+                && self.lease.until == 0
+                && t.start != 0
+                && t.returned == 0
+                && self.seen[self.slot].minimized()
+                && WaitForSingleObject(self.lease.handle, 0) == 258
+            {
+                self.lease.effect
+            } else {
+                Unknown
+            };
+            let n = &mut self.results[match effect {
+                Better => 0,
+                Flat => 1,
+                Worse => 2,
+                Unknown => 3,
+            }];
+            *n = n.saturating_add(1);
+            t.effect = effect;
         }
         if self.lease.handle != 0
             && (self.restored() || WaitForSingleObject(self.lease.handle, 0) == 0)
@@ -479,6 +508,8 @@ impl Target {
         self.restore();
         self.survey = Default::default();
         self.outcomes = 0;
+        self.results = [0; 4];
+        self.lease.pair = Default::default();
         self.policy = Policy::default();
         self.seen.fill(Seen::default());
     }
@@ -607,7 +638,7 @@ impl Target {
         }
         self.lease.step(now);
         if self.lease.count != before {
-            self.baseline = performance::transition();
+            self.lease.pending = true;
             self.policy.apps[self.slot].trial = Trial {
                 start: now,
                 mode: self.lease.cpu_mode as usize,
@@ -703,6 +734,9 @@ impl CpuLease {
     }
 }
 struct Lease {
+    pair: benefit::Pair,
+    pending: bool,
+    effect: benefit::ResultKind,
     cpu: CpuLease,
     cpu_mode: bool,
     load: performance::Snapshot,
@@ -758,14 +792,16 @@ impl Lease {
             return;
         };
         if self.until != 0 {
-            if now >= self.until
-                || current != self.baseline
-                || (if self.cpu_mode {
-                    !self.cpu.intact(h)
+            let intact = current == self.baseline
+                && if self.cpu_mode {
+                    self.cpu.intact(h)
                 } else {
-                    priority(h) != Some(4)
-                })
-            {
+                    priority(h) == Some(4)
+                };
+            if now >= self.until || !intact {
+                if intact {
+                    self.effect = self.pair.finish(h, self.cpu_mode);
+                }
                 self.restore();
             } else {
                 self.next = (now + 2000).min(self.until);
@@ -781,6 +817,8 @@ impl Lease {
             return;
         }
         if self.next == 0 {
+            self.pair.begin(h);
+            self.effect = Default::default();
             self.baseline = current;
             self.next = now + 15000;
             return;
@@ -803,6 +841,7 @@ impl Lease {
                 return;
             }
             self.until = now + 10000;
+            self.pair.mark(h);
             self.count += 1;
             self.next = now + 2000;
             return;
@@ -817,6 +856,7 @@ impl Lease {
             self.restore();
             return;
         }
+        self.pair.mark(h);
         self.count += 1;
         self.next = now + 2000;
     }
@@ -858,15 +898,22 @@ pub unsafe fn probe(t: &mut Target, model: &mut habits::Model) -> u32 {
     {
         return 121;
     }
-    for (mode, recovered, delay, expected) in [
-        (1, false, 100, [6, 2]),
-        (0, false, 200000, [6, 2]),
-        (0, true, 200000, [5, 2]),
+    use benefit::ResultKind::*;
+    if !benefit::tests() {
+        return 136;
+    }
+    for (mode, effect, delay, expected) in [
+        (1, Unknown, 100, [6, 2]),
+        (0, Unknown, 200000, [6, 2]),
+        (0, Better, 200000, [5, 2]),
+        (1, Flat, 200000, [5, 2]),
+        (1, Flat, 200000, [5, 3]),
+        (0, Worse, 200000, [8, 3]),
     ] {
         a.trial = Trial {
             start: 10,
             mode,
-            recovered,
+            effect,
             ..Default::default()
         };
         a.back(10 + delay);
@@ -880,7 +927,7 @@ pub unsafe fn probe(t: &mut Target, model: &mut habits::Model) -> u32 {
     }
     a.trial.start = 10;
     a.back(20);
-    if a.observe(10000, true) || a.risk != [5, 2] {
+    if a.observe(10000, true) || a.risk != [8, 3] {
         return 124;
     }
     let mut val = [0u16; 16];
@@ -1084,7 +1131,12 @@ pub unsafe fn probe(t: &mut Target, model: &mut habits::Model) -> u32 {
     CloseHandle(h);
     CloseHandle(event);
     if ok {
-        0
+        match t.effect {
+            Flat => 0,
+            Unknown => 137,
+            Better => 138,
+            Worse => 139,
+        }
     } else {
         66
     }

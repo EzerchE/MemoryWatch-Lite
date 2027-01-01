@@ -298,6 +298,14 @@ impl Tray {
             );
             info(&t);
             t.len = 0;
+            let [better, flat, worse, skip] = observer.target.results;
+            let _ = write!(
+                t,
+                "Before / during  |  {} better, {} flat, {} worse, {} skipped",
+                better, flat, worse, skip
+            );
+            info(&t);
+            t.len = 0;
             let (_, checks, applied) = observer.target.counts();
             let (_, windows, matched, ready) = observer.target.discovery();
             let _ = write!(
@@ -406,7 +414,7 @@ impl Tray {
             19=>update::admin_report(w,observer.services.measured,observer.services.hosts),
             500..=505|510..=515=>observer.history.trim(w,item),
             7|400..=412=>{observer.target.change(w,item);if !observer.target.enabled(){observer.energy.apply(false);}},
-            8=>{if setup::message(w,"Adaptive Windows performance assistant. Learns battery draw and thermal trends, adapts its own energy use and protects sensitive work. Native Rust updates at sign-in. Optional sustained service load analysis. See Settings to opt out. Noncommercial use.\n\nSupport development at buymeacoffee.com/ezerche?",true){setup::support(w);}},
+            8=>{if setup::message(w,"Adaptive Windows performance assistant. Compares background priority changes with earlier idle periods and learns from app responsiveness. Adapts to battery and heat. Native Rust updates at sign-in. Optional sustained service load analysis. See Settings to opt out. Noncommercial use.\n\nSupport development at buymeacoffee.com/ezerche?",true){setup::support(w);}},
             _=>{}
         }
         let exit = item == 1 || self.handoff;
@@ -482,6 +490,10 @@ impl Tray {
                         .update(now, risk || observer.model.should_yield(now, s));
                 }
                 if let Some((w, p, stall)) = observer.stalls.response.take() {
+                    observer
+                        .target
+                        .pair()
+                        .reply(w, observer.stalls.latency_ms, stall);
                     observer.history.dirty |=
                         observer.target.feedback(w, p, stall, GetTickCount64());
                 }

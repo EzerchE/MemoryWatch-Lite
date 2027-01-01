@@ -24,7 +24,13 @@ try {
     $env:MWL_IDLE_FIXTURE=[string]$idle.Id
     Start-Sleep -Seconds 1
     $check=Start-Process "$qa\BackgroundProbe.exe" -WindowStyle Hidden -Wait -PassThru
-    if($check.ExitCode){throw "Background probe failed $($check.ExitCode)"}
+    switch($check.ExitCode){
+        0 {'Matched idle fixture comparison: flat'}
+        137 {'Idle fixture comparison skipped (unmatched context)'}
+        138 {'Matched idle fixture comparison: better'}
+        139 {'Matched idle fixture comparison: worse'}
+        default {throw "Background probe failed $($check.ExitCode)"}
+    }
     "PASS monitor EcoQoS policy, target EcoQoS, CPU class, rollback, external override, eligibility, predicted app protection, activity rejection, idle confirmation, priority and restoration in $($check.ExitTime-$check.StartTime)"
     if(!$idle.WaitForExit(12000) -or $idle.ExitCode){throw 'Fixture did not exit cleanly'}
 } finally {

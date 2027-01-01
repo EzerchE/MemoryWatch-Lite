@@ -51,6 +51,7 @@ pub struct Detector {
     base: Snapshot,
     thread: Option<u64>,
     confirmed: bool,
+    pub latency_ms: u64,
     pub checks: u32,
     pub idle: bool,
     pub response: Option<(H, u32, bool)>,
@@ -118,6 +119,7 @@ impl Detector {
             self.interrupt();
             return;
         }
+        self.latency_ms = end - now;
         self.checks = self.checks.saturating_add(1);
         if ok != 0 {
             self.interrupt();

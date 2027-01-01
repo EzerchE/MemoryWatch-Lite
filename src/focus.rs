@@ -103,6 +103,7 @@ impl Observer {
                     let s = performance::transition();
                     let change = self.model.event(key, now, awake / 10000, s);
                     let meaningful = !matches!(change, habits::Change::Same);
+                    self.target.pair().focus(w);
                     self.target.transition(change, now);
                     self.target.tick(&self.model);
                     self.target.consider(w, pid, key);

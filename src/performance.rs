@@ -24,9 +24,9 @@ pub struct Snapshot {
     pub total: u32,
     pub available: u32,
     idle: u64,
-    kernel: u64,
+    pub(super) kernel: u64,
     user: u64,
-    power: u8,
+    pub(super) power: u8,
     pub commit_left: u32,
 }
 #[cfg(tray)]
