@@ -22,6 +22,7 @@ if($IsolatedTests){
     $targets['LauncherProbe']='tray,launcher_probe'
     $targets['SetupProbe']='tray,setup_probe'
     $targets['BackgroundProbe']='tray,bg_probe'
+    $targets['StallProbe']='tray,stall_probe'
     $targets['IdleProbe']='tray,idle_probe'
 }
 if ($WithProbe) {

@@ -1,6 +1,6 @@
-# MemoryWatch Lite v0.15.0
+# MemoryWatch Lite v0.16.0
 
-Windows için hafif bir performans yardımcısı. Uygulamalar arasında ne hızla geçiş yaptığınızı ve hangi uygulamalara hemen döndüğünüzü cihazda öğrenir. Bellek baskısı altında geri dönme ihtimaliniz yüksek olan uygulamaları korur, desteklenen boşta kalmış uygulamaları otomatik değerlendirir.
+Windows için hafif bir performans yardımcısı. Uygulama geçişlerinizi öğrenir, bellek baskısında etkin işlerinizi korur ve ön plandaki pencerenin tekrarlanan yanıt gecikmelerini izler. Son takılmayı ve olası etkenleri **Status** menüsünde gösterir.
 
 [Windows x64 indir](https://github.com/EzerchE/MemoryWatch-Lite/releases/latest/download/MemoryWatchLite.exe) · [Geliştirmeyi destekle](https://buymeacoffee.com/ezerche) · [English](https://github.com/EzerchE/MemoryWatch-Lite)
 
@@ -20,6 +20,14 @@ v0.12 veya daha eski bir sürümden bir kez elle geçin. Bundan sonra **Check an
 
 Doğrulama başarısızsa güncelleme yapılmaz. Yeni sürüm başlatılamazsa veya açılışta kapanırsa yardımcı işlem eski sürüme dönmeyi dener. Açılış doğrulanamazsa yedek EXE'nin yanında kalır. Elle geri yüklemeden önce Live'ı kapatın. Sürekli çalışan güncelleme servisi veya zamanlanmış görev yoktur.
 
+## Bir uygulama kısa süreliğine yanıt vermediğinde
+
+**Status** menüsünde oturumdaki olay sayısını, biliniyorsa son uygulamanın adını, tespitin üzerinden geçen saniyeyi, olası etkenleri ve o anki kullanılabilir RAM'i görebilirsiniz. **Busy UI** pencerenin iş parçacığının bir mantıksal işlemcinin en az %80'ini kullandığını, **High CPU** sistem yükünün en az %85 olduğunu, **Low RAM** ise aşağıdaki %5 bellek eşiğine ulaşıldığını gösterir. Birden fazla etken birlikte görülebilir. **Unclear** yeterli veri olmadığını veya ölçülen değerlerin eşikleri aşmadığını belirtir. Bu işaretler tek başına kesin nedeni göstermez.
+
+**Learn app switches** açıkken etkin kullanımda yaklaşık iki saniyede bir ön plandaki pencereye [Windows WM_NULL iletisi](https://learn.microsoft.com/en-us/windows/win32/api/winuser/nf-winuser-sendmessagetimeoutw) gönderilir. Aynı pencere 300 ms arayla yapılan iki kontrolde de 180 ms içinde yanıt vermezse tek olay sayılır. 20 saniye giriş olmadığında yalnızca son giriş zamanı beş saniyede bir kontrol edilir. Öğrenmeyi kapatmak sonucu siler ve kontrolleri durdurur. Giriş içeriği ve pencere başlıkları okunmaz, olaylar dosyaya yazılmaz.
+
+İki kontrol arasındaki çok kısa gecikmeler, tarayıcı yanıt verirken tek bir sekmenin donması ve erişilemeyen pencerelerdeki sorunlar gözden kaçabilir. Yanıt kontrolü uygulama önceliğini değiştirmez. Tarayıcılar otomatik optimizasyon kapsamı dışındadır.
+
 ## Öğrenen performans uyarıları
 
 Öğrenme açıkken sekiz geçerli uygulama geçiş aralığıyla sistemin normal CPU yükü öğrenilir. En az 15 saniyeyi kapsayan art arda üç aralıkta yük hem %85'e ulaşır hem de öğrenilen ortalamayı en az 20 yüzde puanı geçerse uyarı verilir. CPU uyarıları arasında en az 30 dakika vardır. Bellek baskısında bellek uyarısı önceliklidir. Windows bildirimleri engelleyebilir.
@@ -34,7 +42,7 @@ Menüde ortalamayı ve olağandışı dönem sayısını görebilirsiniz. Uygula
 
 Eğitim başlatmanız gerekmez. Motor, bir uygulamadan ayrıldığınızda başlangıçta iki dakika bekler. İki geri dönüş gözlemledikten sonra son dönüş sürelerinize göre bu süreyi ayarlar. Hızlı geçişlerde tüm adayları daha uzun korur. Bu sırada **Status** altında **Rapid switching** görünür.
 
-Bellek önceliği düşürüldükten sonraki bir dakika içinde uygulamaya dönerseniz o uygulamaya ek koruma sağlar. Tekrarlanan hızlı dönüşlerde koruma üç kademeye kadar artar. Sonraki bir müdahaleden en az üç dakika sonra dönerseniz bir kademe azalır. Hiç dönmezseniz bunu başarı saymaz. Odak belirsizleştiğinde veya uyku aralığı algılandığında yarım kalan gözlemler iptal edilir. Öğrenilenler yalnızca oturum boyunca bellekte tutulur. Ek zamanlayıcı veya bulut modeli kullanılmaz.
+Bellek önceliği düşürüldükten sonraki bir dakika içinde uygulamaya dönerseniz o uygulamaya ek koruma sağlar. Tekrarlanan hızlı dönüşlerde koruma üç kademeye kadar artar. Sonraki bir müdahaleden en az üç dakika sonra dönerseniz bir kademe azalır. Hiç dönmezseniz bunu başarı saymaz. Odak belirsizleştiğinde veya uyku aralığı algılandığında yarım kalan gözlemler iptal edilir. Öğrenilenler yalnızca oturum boyunca bellekte tutulur. Geri dönüş koruması uygulama geçişlerini kullanır ve bulut modeli gerektirmez.
 
 Kullanılabilir RAM %5 eşiğine indiğinde (128–1024 MiB aralığı), uygulama geçişi veya Windows bellek sinyali bir kontrol başlatabilir. Etkin uygulama ve tahmin edilen sonraki uygulama korunur. Tüm görünür pencereler küçültülmüş olmalı, işlem başlangıç zamanı doğrulanmalı ve CPU ile G/Ç sayaçları 15 saniye değişmemelidir. Bir defada tek işlemin bellek önceliği normal koşullarda en fazla 10 saniye düşürülür. Yeniden uygulama için iki dakika beklenir. Etkinlik, uygulamaya dönüş, bellek durumunun düzelmesi veya menüyü açma erken geri yüklemeyi tetikler. **Status** altında kontrol ve uygulama sayıları görünür.
 
@@ -46,4 +54,4 @@ Windows hangi sayfaların RAM'den çıkarılacağına karar verir. Yeniden okuma
 
 En fazla 24 uygulama adı ve geçiş alışkanlıkları yalnızca RAM'de tutulur. Pencere başlıkları, tuşlar ve adresler okunmaz. Telemetri ve etkinlik günlüğü yoktur. **Monitor memory hints** seçimini kaldırmak izleyicinin kendi öncelik değişikliklerini kapatır. **Learn app switches** seçimini kaldırmak öğrenmeyi durdurur, otomatik optimizasyonu durdurur ve geçmişi siler. Yeniden başlatıldığında öğrenme sıfırdan başlar.
 
-[Ölçümler](https://github.com/EzerchE/MemoryWatch-Lite/blob/v0.15.0/BENCHMARK.md) · [Geliştirici araçları](https://github.com/EzerchE/MemoryWatch-Lite/blob/v0.15.0/DIAGNOSTICS.tr.md) · [Ticari olmayan kullanım lisansı](https://github.com/EzerchE/MemoryWatch-Lite/blob/v0.15.0/LICENSE) · [Kahve ısmarla](https://buymeacoffee.com/ezerche)
+[Ölçümler](https://github.com/EzerchE/MemoryWatch-Lite/blob/v0.16.0/BENCHMARK.md) · [Geliştirici araçları](https://github.com/EzerchE/MemoryWatch-Lite/blob/v0.16.0/DIAGNOSTICS.tr.md) · [Ticari olmayan kullanım lisansı](https://github.com/EzerchE/MemoryWatch-Lite/blob/v0.16.0/LICENSE) · [Kahve ısmarla](https://buymeacoffee.com/ezerche)

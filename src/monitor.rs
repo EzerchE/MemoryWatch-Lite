@@ -126,6 +126,8 @@ mod performance;
 #[cfg(tray)]
 mod setup;
 #[cfg(tray)]
+mod stall;
+#[cfg(tray)]
 mod tray;
 #[cfg(tray)]
 mod update;
@@ -749,6 +751,10 @@ unsafe fn run() -> u32 {
     #[cfg(all(qa, tray, setup_probe))]
     if cfg!(setup_probe) {
         return if setup::check() { 0 } else { 51 };
+    }
+    #[cfg(all(qa, tray, stall_probe))]
+    if cfg!(stall_probe) {
+        return stall::probe();
     }
     #[cfg(all(qa, tray, bg_probe))]
     if cfg!(bg_probe) {

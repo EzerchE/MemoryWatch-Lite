@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.16.0
+
+- Detect repeated foreground window timeouts and show the latest episode in Status. Pause learning to stop checks and clear the result.
+- Compare UI thread usage, system CPU and available RAM during a delay. Unknown evidence stays inconclusive.
+- Added a hidden-window test for confirmation, interrupted samples, duplicate suppression and recovery.
+
 ## 0.15.0
 
 - Learned switching pace and per-app return patterns now adjust how long automatic optimization waits after a verified departure.

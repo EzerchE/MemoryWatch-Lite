@@ -19,7 +19,7 @@ struct IconData {
     balloon: H,
 }
 #[repr(C)]
-struct Message {
+pub struct Message {
     window: H,
     id: u32,
     w: usize,
@@ -34,7 +34,7 @@ extern "system" {
 }
 #[link(name = "user32", kind = "raw-dylib")]
 extern "system" {
-    fn CreateWindowExW(
+    pub fn CreateWindowExW(
         style: u32,
         class: *const u16,
         title: usize,
@@ -51,7 +51,7 @@ extern "system" {
     fn SetWindowLongPtrW(w: H, index: i32, value: isize) -> isize;
     fn DefWindowProcW(w: H, msg: u32, a: usize, b: isize) -> isize;
     fn RegisterWindowMessageW(name: *const u16) -> u32;
-    fn DestroyWindow(w: H) -> i32;
+    pub fn DestroyWindow(w: H) -> i32;
     fn CreateIcon(
         module: H,
         w: i32,
@@ -69,7 +69,7 @@ extern "system" {
         mask: u32,
         flags: u32,
     ) -> u32;
-    fn PeekMessageW(m: *mut Message, w: H, low: u32, high: u32, flags: u32) -> i32;
+    pub fn PeekMessageW(m: *mut Message, w: H, low: u32, high: u32, flags: u32) -> i32;
     fn DispatchMessageW(m: *const Message) -> isize;
     fn CreatePopupMenu() -> H;
     pub fn AppendMenuW(menu: H, flags: u32, id: usize, text: *const u16) -> i32;
@@ -258,6 +258,9 @@ impl Tray {
             info(&t);
             t.len = 0;
             let now = GetTickCount64();
+            observer.stalls.describe(&mut t, now);
+            info(&t);
+            t.len = 0;
             observer.model.engine.describe(
                 performance::read(),
                 now,
@@ -367,7 +370,7 @@ impl Tray {
             10=>self.mute_cpu=!self.mute_cpu,
             15=>setup::license(w),
             7|400..=409=>observer.target.change(w,item),
-            8=>{if setup::message(w,"Adaptive Windows performance assistant. Learns switching pace, return patterns and CPU load locally. Protects likely returns under memory pressure. Checks GitHub only on request. Noncommercial use.\n\nSupport development at buymeacoffee.com/ezerche?",true){setup::support(w);}},
+            8=>{if setup::message(w,"Adaptive Windows performance assistant. Learns app returns locally and checks foreground stalls for CPU and memory pressure. See Status for the latest clues. Checks GitHub only on request. Noncommercial use.\n\nSupport development at buymeacoffee.com/ezerche?",true){setup::support(w);}},
             _=>{}
         }
         let exit = item == 1 || self.handoff;
@@ -397,8 +400,13 @@ impl Tray {
             if due.is_some_and(|d| now >= d) {
                 return 2;
             }
+            if observer.active() && now >= observer.stalls.deadline() {
+                observer.stalls.poll(now, observer.session);
+                continue;
+            }
             let deadline = due
                 .into_iter()
+                .chain(observer.active().then_some(observer.stalls.deadline()))
                 .chain(observer.hint.deadline())
                 .chain(observer.target.deadline())
                 .min();
@@ -432,6 +440,7 @@ impl Tray {
                         observer.target.restore();
                         observer.hint.restore(GetTickCount64());
                         self.update(free(), pressure, false);
+                        observer.stalls.interrupt();
                         if self.menu(observer) {
                             return 0;
                         }

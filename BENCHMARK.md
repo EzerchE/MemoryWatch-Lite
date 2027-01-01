@@ -6,6 +6,23 @@ Compare matched workloads with and without each change on the same hardware, wit
 
 These are evaluation criteria. Live does not time user actions or collect system-wide disk traces.
 
+## v0.16.0 foreground stall diagnostics
+
+A 120-second passive desktop run recorded 63 window checks, seven app switches, four valid learning intervals and zero repeated timeouts. The installed monitor continued running. This isolated build suppressed tray registration and could not change other apps' priorities. The release was built during the observation.
+
+| Metric | Result |
+| --- | ---: |
+| Samples at ten-second intervals | 13 |
+| Private working set, mean | 277.5 KiB |
+| Sampled private working set | 56 to 884 KiB |
+| Private commit | 1232 to 1320 KiB |
+| CPU time delta | 15.625 ms |
+| Read and write byte deltas | 0 / 0 |
+
+The first sample excludes startup. Sampling can miss peaks. No natural stall occurred, so the run cannot establish real-world detection accuracy or explain a past freeze.
+
+The isolated desktop test created a hidden message-only window on a separate thread. It withheld message processing, interrupted one pending sample, confirmed a subsequent pair of real timeouts, rejected a duplicate and verified recovery after message processing resumed. Foreground and own-process checks were bypassed for this fixture only. Synthetic boundary checks covered UI thread, CPU and memory thresholds and missing measurements. Setup, exclusions, priority restoration and signed update rollback tests also passed.
+
 ## v0.15.0 return-aware protection
 
 The 120-second passive desktop test captured 11 switches and seven valid intervals. The final pace score was 28, above the rapid-switching threshold of 16. No next-app forecasts or supported candidates occurred. The observer had no permission on its handles to modify other applications and suppressed tray registration. The installed version kept running.

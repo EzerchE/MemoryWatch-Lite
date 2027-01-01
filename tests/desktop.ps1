@@ -9,6 +9,9 @@ try {
     $setup=Start-Process "$qa\SetupProbe.exe" -WindowStyle Hidden -Wait -PassThru
     if($setup.ExitCode -or (Get-FileHash $copy).Hash -ne (Get-FileHash "$qa\SetupProbe.exe").Hash){throw "Setup probe failed $($setup.ExitCode)"}
     'PASS setup, menu, exclusions, optimization switch and preference reload'
+    $stall=Start-Process "$qa\StallProbe.exe" -WindowStyle Hidden -Wait -PassThru
+    if($stall.ExitCode){throw "Stall probe failed $($stall.ExitCode)"}
+    'PASS hidden window stall, deduplication, recovery and evidence thresholds'
     $idle=Start-Process "$qa\IdleProbe.exe" -WindowStyle Hidden -PassThru
     $env:MWL_IDLE_FIXTURE=[string]$idle.Id
     Start-Sleep -Seconds 1

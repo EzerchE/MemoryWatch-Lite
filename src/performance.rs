@@ -63,7 +63,7 @@ pub unsafe fn transition() -> Snapshot {
     s
 }
 impl Snapshot {
-    fn load(self, old: Self) -> Option<u64> {
+    pub fn load(self, old: Self) -> Option<u64> {
         if old.kernel == 0 || self.kernel == 0 {
             return None;
         }

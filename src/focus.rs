@@ -16,8 +16,8 @@ extern "system" {
         flags: u32,
     ) -> H;
     fn UnhookWinEvent(h: H) -> i32;
-    fn GetForegroundWindow() -> H;
-    fn GetWindowThreadProcessId(w: H, pid: *mut u32) -> u32;
+    pub fn GetForegroundWindow() -> H;
+    pub fn GetWindowThreadProcessId(w: H, pid: *mut u32) -> u32;
     fn PostMessageW(w: H, m: u32, a: usize, b: isize) -> i32;
 }
 #[link(name = "kernel32", kind = "raw-dylib")]
@@ -33,7 +33,8 @@ unsafe extern "system" fn changed(_: H, _: u32, w: H, _: i32, _: i32, _: u32, _:
 }
 pub struct Observer {
     hook: H,
-    session: u32,
+    pub session: u32,
+    pub stalls: stall::Detector,
     pub target: background::Target,
     pub hint: yielding::Hint,
     pub model: habits::Model,
@@ -65,11 +66,13 @@ impl Observer {
         self.hint.restore(GetTickCount64());
         self.target.clear();
         self.model.clear();
+        self.stalls = Default::default();
     }
     pub unsafe fn sample(&mut self, w: H) {
         if !self.active() {
             return;
         }
+        self.stalls.interrupt();
         let mut pid = 0;
         let mut awake = 0;
         if w != 0
