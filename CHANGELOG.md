@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.2.0
+
+- Added optional, rate-limited reclamation of idle helper working sets with a follow-up measurement and rebound guard.
+- Added per-process commit trend warnings using six five-minute windows and synthetic trajectory tests.
+- Added an isolated control/treatment benchmark for developers.
+- Switched to apps-v2.csv to avoid mixing incompatible column layouts. The default executable remains read-only.
+
 ## 0.1.0
 
 - Portable Windows x64 release with read-only monitoring by default.
@@ -9,6 +16,6 @@
 
 ## Planned work
 
-- Compare repeated, matched workloads and report uncertainty in measured savings.
+- Validate long-running workloads across hardware configurations.
 - Attribute embedded browser memory to host applications without counting it twice.
 - Separate startup peaks from sustained growth across multiple sessions.

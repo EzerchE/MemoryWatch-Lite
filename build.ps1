@@ -1,4 +1,5 @@
 # Build portable x64 binaries with the linker included in Rust for Windows.
+param([switch]$WithProbe)
 $ErrorActionPreference = 'Stop'
 Set-Location -LiteralPath $PSScriptRoot
 $toolchain = rustc --print sysroot
@@ -11,10 +12,15 @@ $common = @('--edition','2021','--target','x86_64-pc-windows-msvc',
     '-C','opt-level=s','-C','link-arg=/ENTRY:start','-C','link-arg=/NODEFAULTLIB',
     '-C','link-arg=/DYNAMICBASE','-C','link-arg=/NXCOMPAT','-C','link-arg=/Brepro',
     '-C','strip=symbols')
-$targets = [ordered]@{ MemoryWatchLite=''; Adaptive='adaptive'; StopWatch='stop'; SelfTest='selftest' }
+$targets = [ordered]@{ MemoryWatchLite=''; Adaptive='adaptive'; Reclaim='adaptive,reclaim'; StopWatch='stop'; SelfTest='selftest' }
+if ($WithProbe) {
+    $targets['ControlProbe']='probe'
+    $targets['ReclaimProbe']='probe,treatment'
+}
 foreach ($item in $targets.GetEnumerator()) {
     $options = @()
-    if ($item.Value) { $options = @('--cfg',$item.Value) }
+    if ($item.Value) { foreach ($flag in $item.Value.Split(',')) { $options += @('--cfg',$flag) } }
+    if ($item.Key -like "*Probe") { $options += @("-A","dead_code") }
     rustc @common @options -o "dist\$($item.Key).exe" src\monitor.rs
     if ($LASTEXITCODE) { throw "Failed to build $($item.Key)" }
 }

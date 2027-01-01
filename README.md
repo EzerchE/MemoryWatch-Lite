@@ -7,7 +7,7 @@ A small Windows x64 monitor for answering a practical question. **Which apps are
 ## Start in read-only mode
 
 1. Extract the ZIP to a new, writable folder for your account. Use Windows 11 22H2 or later with current updates and the x64 Visual C++ runtime. The binaries are unsigned. Compare the ZIP's SHA-256 with the release checksum.
-2. Run **MemoryWatchLite.exe** without administrator rights. It runs without a window. Open **apps.csv** in a text editor or run **View.ps1** in PowerShell for a summary. The first sample appears immediately, then every 30 seconds. If a spreadsheet locks the CSV, close it. After three consecutive sample or write failures the monitor exits.
+2. Run **MemoryWatchLite.exe** without administrator rights. It runs without a window. Open **apps-v2.csv** in a text editor or run **View.ps1** in PowerShell for a summary. The first sample appears immediately, then every 30 seconds. If a spreadsheet locks the CSV, close it. After three consecutive sample or write failures the monitor exits.
 3. Run **StopWatch.exe** to exit. Use it before switching modes or moving files. Delete the extracted folder to uninstall. No installer, service, scheduled task or automatic startup entry is created.
 
 The default executable only observes. It groups Chrome, Edge, Firefox and Edge WebView2 processes by name in the current Windows session. A WebView2 host can serve different apps. Its RAM is counted separately.
@@ -27,11 +27,33 @@ To track up to 12 additional programs, copy **extra-apps.example.txt** to **extr
 
 A group is marked **large_under_pressure** when it occupies at least 10% of usable RAM during pressure. **growing** flags an increase of 128 MiB or more in roughly five minutes. **growing_under_pressure** combines growth and pressure. **partial** means a process could not be measured. **absent** means the group was not found. A growth flag alone cannot diagnose a leak.
 
+## Investigating possible leaks
+
+Look for **suspects** in View.ps1 or the CSV. All modes track private commit separately for each PID and creation time. A warning requires six completed five-minute windows with at least eight observations each. Each window minimum must rise at least 8 MiB above the preceding one and the total rise must reach 128 MiB. A fresh process, a lost sample sequence or a gap over 65 seconds restarts tracking. A fall below the most recent completed floor clears the signal.
+
+**observed** counts process histories covered on this sample (256 slots across groups). **maxFloorGrowthMiB** is the largest qualifying rise in the group. These are heuristics. Legitimate caches can grow steadily and slow leaks can escape detection. Repeat the same workload, allow it to idle and confirm with an application profiler before diagnosing a leak. No process is terminated or trimmed because of a warning.
+
 ## Optional adaptive mode
 
 Run **Adaptive.exe** instead of the default monitor. It can lower the memory priority of idle crash-reporting and storage helpers in standard machine-wide Chrome, Edge and WebView2 installations on the C drive. It checks process identity, role and CPU and I/O counters. Supported helpers must be idle across at least 60 seconds and have normal memory priority. It never empties working sets, closes tabs or terminates processes.
 
 The change from 5 to 4 is a hint to the Windows memory manager. Results depend on workload. On activity, pressure recovery or a normal stop, the program attempts to restore priorities it changed. A forced termination can leave hints in place until the helper exits. Detection uses a Windows native command-line query for supported executables. If unavailable, role detection fails closed. One public monitor runs per Windows session.
+
+## Optional working set reclamation
+
+**Reclaim.exe** is an experimental alternative to Adaptive.exe. Use it only if you accept the possibility of extra page faults or a delay when a helper becomes active. Start only one mode. StopWatch.exe stops the running public mode. The public builds do not update a previously installed copy.
+
+Reclaim mode includes adaptive hints. It can also ask [Windows to trim a working set](https://learn.microsoft.com/en-us/windows/win32/api/psapi/nf-psapi-emptyworkingset) for at most one qualifying helper per 30-second pass. This requires less than 1024 MiB available RAM, an eligible crash or storage helper with this program's priority hint, at least 2 MiB of private resident memory and 180 seconds of unchanged CPU and I/O counters. The monitor rechecks identity and activity on a separate handle. No main browser process, renderer, custom group or global standby list is targeted.
+
+A helper has a 30-minute cooldown. If at least half of the initial drop returns at follow-up, it is skipped for the rest of that monitored process history. A process restart or monitor restart starts a new history.
+
+| Event field | Interpretation |
+| --- | --- |
+| trims, dropKiB | Successful calls and immediate private working set decrease on this pass. |
+| followups, retainedKiB | Checks at 60–95 seconds and the part of the original drop still visible, capped at the initial drop. |
+| reboundKiB, errors | Amount that returned on those checks and failed access, trim or post-read attempts. |
+
+Check the event rows in View.ps1. The application RAM columns are sampled before that pass's trim. A missing follow-up is inconclusive. The counters are observations, not cumulative savings. Windows can retain pages in cache, page them back in, or trim them independently. Commit is unchanged. A small helper may never qualify. See [test methods and results](BENCHMARK.md).
 
 ## Privacy and development
 

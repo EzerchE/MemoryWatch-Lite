@@ -2,7 +2,7 @@
 #![no_main]
 #![windows_subsystem = "windows"]
 #![allow(non_snake_case)]
-// x86_64 Windows 11. No elevation, network, configuration writes or memory purges.
+// x86_64 Windows 11. No elevation, network, configuration writes or global memory purges.
 #[link(name = "vcruntime140", kind = "raw-dylib")]
 extern "C" {
     fn __CxxFrameHandler3();
@@ -64,6 +64,7 @@ extern "system" {
     fn ProcessIdToSessionId(pid: u32, s: *mut u32) -> i32;
     fn OpenProcess(access: u32, inherit: i32, pid: u32) -> H;
     fn QueryFullProcessImageNameW(h: H, f: u32, p: *mut u16, len: *mut u32) -> i32;
+    fn K32EmptyWorkingSet(h: H) -> i32;
     fn K32GetProcessMemoryInfo(h: H, p: *mut Mem, n: u32) -> i32;
     fn GetProcessIoCounters(h: H, p: *mut u64) -> i32;
     fn GetProcessTimes(h: H, c: *mut u64, e: *mut u64, k: *mut u64, u: *mut u64) -> i32;
@@ -88,10 +89,13 @@ extern "system" {
 }
 #[link(name = "msvcrt", kind = "raw-dylib")]
 extern "C" {
+    fn memmove(a: *mut u8, b: *const u8, n: usize) -> *mut u8;
     fn memcpy(a: *mut u8, b: *const u8, n: usize) -> *mut u8;
     fn memset(a: *mut u8, b: i32, n: usize) -> *mut u8;
     fn memcmp(a: *const u8, b: *const u8, n: usize) -> i32;
 }
+#[used]
+static MOVE: unsafe extern "C" fn(*mut u8, *const u8, usize) -> *mut u8 = memmove;
 #[used]
 static COPY: unsafe extern "C" fn(*mut u8, *const u8, usize) -> *mut u8 = memcpy;
 #[used]
@@ -104,6 +108,9 @@ fn panic(_: &core::panic::PanicInfo) -> ! {
 }
 include!("groups.rs");
 const MAX_APPS: usize = 16;
+include!("analysis.rs");
+#[cfg(probe)]
+include!("probe.rs");
 const M: u64 = 1048576;
 #[derive(Copy, Clone, Default)]
 struct Tot {
@@ -115,6 +122,15 @@ struct Tot {
     lower: u32,
     lower_ws: u64,
     helper_ws: u64,
+    risk: u32,
+    growth: u64,
+    observed: u32,
+    trims: u32,
+    drop: u64,
+    checks: u32,
+    retained: u64,
+    returned: u64,
+    denied: u32,
 }
 #[derive(Copy, Clone, Default)]
 struct Slot {
@@ -127,14 +143,18 @@ struct Slot {
     owned: bool,
     role: bool,
     valid: bool,
+    trend: Trend,
+    outcome: Outcome,
 }
 struct Watch {
+    totals: [Tot; MAX_APPS],
     table: [Slot; 256],
     groups: [[u8; 64]; MAX_APPS],
     group_count: usize,
     history: [[u64; 10]; MAX_APPS],
     round: usize,
     pressure: bool,
+    can_trim: bool,
     session: u32,
     command: [u16; 8192],
     output: [u8; 8192],
@@ -367,7 +387,7 @@ impl Watch {
         }
         t.ws += m.private_ws as u64;
         t.commit += m.commit as u64;
-        if cfg!(adaptive) && !cfg!(selftest) {
+        {
             if let Some((born, cpu)) = times(h) {
                 if let Some(index) = self
                     .table
@@ -380,11 +400,20 @@ impl Watch {
                         *s = Slot {
                             pid,
                             born,
-                            role: helper(h, i, &mut self.command),
+                            role: !cfg!(selftest) && helper(h, i, &mut self.command),
                             ..Default::default()
                         };
                     }
+                    t.observed += 1;
+                    let growth =
+                        s.trend
+                            .observe(now, m.commit as u64, now.saturating_sub(s.last) > 65000);
+                    if growth > 0 {
+                        t.risk += 1;
+                        t.growth = t.growth.max(growth);
+                    }
                     if s.role {
+                        s.outcome.follow(now, m.private_ws as u64, t);
                         t.helpers += 1;
                         t.helper_ws += m.private_ws as u64;
                         let mut io = [0; 6];
@@ -405,6 +434,20 @@ impl Watch {
                             s,
                             self.pressure && ok && now.saturating_sub(s.idle) >= 60000,
                         );
+                        if cfg!(reclaim)
+                            && self.can_trim
+                            && s.owned
+                            && ok
+                            && s.outcome.eligible(
+                                now,
+                                now.saturating_sub(s.idle),
+                                self.pressure,
+                                m.private_ws as u64,
+                            )
+                        {
+                            self.can_trim = false;
+                            reclaim(s, now, t);
+                        }
                         if s.owned {
                             t.lower += 1;
                             t.lower_ws += m.private_ws as u64
@@ -427,7 +470,8 @@ impl Watch {
         let now = GetTickCount64();
         let free = ram[2] / M;
         self.pressure = pressure(self.pressure, free);
-        let mut totals = [Tot::default(); MAX_APPS];
+        self.can_trim = free < 1024;
+        self.totals.fill(Tot::default());
         let h = CreateToolhelp32Snapshot(2, 0);
         if h == -1 {
             return false;
@@ -441,7 +485,9 @@ impl Watch {
         }
         while ok != 0 {
             if let Some(i) = app(self, &e.name) {
-                self.sample(e.pid, i, &mut totals[i], now)
+                let mut values = self.totals[i];
+                self.sample(e.pid, i, &mut values, now);
+                self.totals[i] = values;
             }
             ok = Process32NextW(h, &mut e);
         }
@@ -460,7 +506,7 @@ impl Watch {
             buf: &mut self.output,
             len: 0,
         };
-        for (i, t) in totals.iter().take(self.group_count).enumerate() {
+        for (i, t) in self.totals.iter().take(self.group_count).enumerate() {
             let j = self.round % 10;
             let old = self.history[i][j];
             let ready = self.round >= 10 && old > 0 && t.count != 0 && t.miss == 0;
@@ -473,7 +519,7 @@ impl Watch {
             let state = classify(self.pressure, t.ws, delta, ram[1], t.count, t.miss);
             let result = writeln!(
                 log,
-                "{}-{:02}-{:02}T{:02}:{:02}:{:02},{},{},{},{},{},{},{},{},{},{},{},{},{},{}",
+                "{}-{:02}-{:02}T{:02}:{:02}:{:02},{},{},{},{},{},{},{},{},{},{},{},{},{},{},{},{},{},{},{},{},{},{},{}",
                 tm[0],
                 tm[1],
                 tm[3],
@@ -493,7 +539,7 @@ impl Watch {
                 t.lower,
                 t.lower_ws / 1024,
                 state,
-                ready as u8
+                ready as u8,t.observed,t.risk,t.growth/M,t.trims,t.drop/1024,t.checks,t.retained/1024,t.returned/1024,t.denied
             );
             if result.is_err() {
                 return false;
@@ -525,10 +571,12 @@ unsafe fn save(data: &[u8]) -> bool {
     let Some(ix) = path[..n].iter().rposition(|&x| x == 92) else {
         return false;
     };
-    let filename = if cfg!(selftest) {
+    let filename = if cfg!(probe) {
+        "probe.csv\0"
+    } else if cfg!(selftest) {
         "selfcheck.csv\0"
     } else {
-        "apps.csv\0"
+        "apps-v2.csv\0"
     };
     for (k, b) in filename.encode_utf16().enumerate() {
         path[ix + 1 + k] = b
@@ -550,7 +598,16 @@ unsafe fn save(data: &[u8]) -> bool {
         }
         size = 0;
     }
-    let good=(size>0||write(h,b"time,availableMiB,pressure,app,count,unreadable,privateWSKiB,commitKiB,delta5minMiB,helpers,helperWSKiB,lowered,loweredWSKiB,state,deltaValid\n"))&&write(h,data);
+    let good = (size > 0
+        || write(
+            h,
+            if cfg!(probe) {
+                b"treatment,beforeKiB,immediateKiB,after60KiB,rewarmedKiB\n"
+            } else {
+                b"time,availableMiB,pressure,app,count,unreadable,privateWSKiB,commitKiB,delta5minMiB,helpers,helperWSKiB,lowered,loweredWSKiB,state,deltaValid,observed,suspects,maxFloorGrowthMiB,trims,dropKiB,followups,retainedKiB,reboundKiB,errors\n"
+            },
+        ))
+        && write(h, data);
     CloseHandle(h);
     good
 }
@@ -565,6 +622,9 @@ unsafe fn run() -> u32 {
         return 1;
     }
     if cfg!(selftest) {
+        if !analysis_tests() {
+            return 18;
+        }
         if !pressure(false, 1023)
             || pressure(false, 1024)
             || !pressure(true, 1500)
@@ -641,5 +701,12 @@ unsafe fn run() -> u32 {
 }
 #[no_mangle]
 pub extern "system" fn start() -> ! {
-    unsafe { ExitProcess(run()) }
+    #[cfg(probe)]
+    unsafe {
+        ExitProcess(probe())
+    }
+    #[cfg(not(probe))]
+    unsafe {
+        ExitProcess(run())
+    }
 }

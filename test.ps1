@@ -7,7 +7,7 @@ function Invoke-Check($name, $expected) {
     if ($p.ExitCode -ne $expected) { throw "$name returned $($p.ExitCode)" }
 }
 try {
-    foreach ($n in 'SelfTest','MemoryWatchLite','Adaptive','StopWatch') {
+    foreach ($n in 'SelfTest','MemoryWatchLite','Adaptive','Reclaim','StopWatch') {
         Copy-Item -LiteralPath "$bin\$n.exe" -Destination $tmp
     }
     Invoke-Check SelfTest 0
@@ -24,15 +24,28 @@ try {
         Start-Sleep -Seconds 2
         if ($monitor.HasExited) { throw 'Close the public monitor before testing.' }
         Invoke-Check Adaptive 3
-        $rows = @(Import-Csv "$tmp\apps.csv")
-        if ($rows.Count -ne 4 -or $rows.Where({$_.lowered -ne '0'}).Count) { throw 'Read-only check failed' }
+        Invoke-Check Reclaim 3
+        $rows = @(Import-Csv "$tmp\apps-v2.csv")
+        if ($rows.Count -ne 4 -or $rows.Where({$_.lowered -ne '0' -or $_.trims -ne '0' -or $_.suspects -ne '0' -or $_.followups -ne '0' -or $_.deltaValid -ne '0'}).Count) { throw 'Read-only check failed' }
     } finally {
         if (!$monitor.HasExited) { Invoke-Check StopWatch 0 }
     }
     if (!$monitor.WaitForExit(5000)) { throw 'Stop failed' }
-    'PASS: thresholds, classification, priority round trip, configuration, read-only mode, single instance, shutdown.'
+    foreach ($mode in 'Adaptive','Reclaim') {
+        $monitor = Start-Process "$tmp\$mode.exe" -PassThru -WindowStyle Hidden
+        try {
+            Start-Sleep -Seconds 1
+            if ($monitor.HasExited) { throw "$mode exited unexpectedly" }
+            $sample = @(Import-Csv "$tmp\apps-v2.csv" | Select-Object -Last 4)
+            if ($sample.Count -ne 4 -or $sample.Where({$_.trims -ne '0' -or $_.lowered -ne '0'}).Count) { throw 'Startup guard failed' }
+        } finally {
+            if (!$monitor.HasExited) { Invoke-Check StopWatch 0 }
+        }
+        if (!$monitor.WaitForExit(5000)) { throw 'Mode stop failed' }
+    }
+    'PASS: leak trajectories, reclaim gates, rebound, startup guard, thresholds, classification, priority round trip, configuration, read-only mode, single instance, shutdown.'
 } finally {
-    foreach ($name in 'SelfTest.exe','MemoryWatchLite.exe','Adaptive.exe','StopWatch.exe','apps.csv','selfcheck.csv','extra-apps.txt') {
+    foreach ($name in 'SelfTest.exe','MemoryWatchLite.exe','Adaptive.exe','Reclaim.exe','StopWatch.exe','apps-v2.csv','selfcheck.csv','extra-apps.txt') {
         $f = Join-Path $tmp $name
         if (Test-Path -LiteralPath $f) { Remove-Item -LiteralPath $f }
     }
