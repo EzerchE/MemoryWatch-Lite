@@ -81,6 +81,15 @@ impl Model {
     fn observe(&mut self, key: Name, wall: u64, awake: u64) {
         self.event(key, wall, awake, Default::default());
     }
+    #[cfg(tray)]
+    pub fn protected(&self, name: &Name, now: u64) -> bool {
+        self.current == 0
+            || now.saturating_sub(self.last_wall) > GAP
+            || self.names[self.current - 1] == *name
+            || self
+                .predict()
+                .is_some_and(|(i, _, _)| self.names[i] == *name)
+    }
     pub fn expected(&self, now: u64) -> Option<u32> {
         if now.saturating_sub(self.last_wall) > GAP {
             return None;

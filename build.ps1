@@ -2,6 +2,8 @@
 param([switch]$WithProbe,[switch]$IsolatedTests,[switch]$ReplayOnly)
 $ErrorActionPreference = 'Stop'
 Set-Location -LiteralPath $PSScriptRoot
+$version=(Get-Content VERSION -Raw).Trim()
+$env:MWL_TITLE="MemoryWatch Lite v$version"
 $toolchain = rustc --print sysroot
 $lld = Join-Path $toolchain 'lib\rustlib\x86_64-pc-windows-msvc\bin\rust-lld.exe'
 if (!(Test-Path -LiteralPath $lld)) { throw 'Install stable Rust for x86_64-pc-windows-msvc.' }
@@ -13,6 +15,11 @@ $common = @('--edition','2021','--target','x86_64-pc-windows-msvc',
     '-C','link-arg=/DYNAMICBASE','-C','link-arg=/NXCOMPAT','-C','link-arg=/Brepro',
     '-C','strip=symbols')
 $targets = [ordered]@{ MemoryWatchLite=''; Tray='tray'; Adaptive='adaptive'; Reclaim='adaptive,reclaim'; StopWatch='stop'; SelfTest='selftest'; SeedStateProbe='stateprobe,seed'; ReadStateProbe='stateprobe' }
+if($IsolatedTests){
+    $targets['SetupProbe']='tray,setup_probe'
+    $targets['BackgroundProbe']='tray,bg_probe'
+    $targets['IdleProbe']='tray,idle_probe'
+}
 if ($WithProbe) {
     $targets['FullPoolProbe']='probe,poolbench'
     $targets['CompactPoolProbe']='probe,poolbench,treatment'
@@ -35,6 +42,11 @@ foreach ($item in $targets.GetEnumerator()) {
     }
     if ($item.Value) { foreach ($flag in $item.Value.Split(',')) { $options += @('--cfg',$flag) } }
     if ($item.Key -like "*Probe" -or $item.Key -eq "Tray") { $options += @("-A","dead_code") }
+    if($item.Key -eq 'Tray'){
+        $res=Join-Path $PSScriptRoot "$out\version.res"
+        & "$PSScriptRoot\version-resource.ps1" -Version $version -OutputPath $res
+        $options+=@('-C',"link-arg=$res")
+    }
     rustc @common @options -o "$out\$($item.Key).exe" src\monitor.rs
     if ($LASTEXITCODE) { throw "Failed to build $($item.Key)" }
 }

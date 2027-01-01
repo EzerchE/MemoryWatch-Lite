@@ -4,7 +4,24 @@
 
 Compare matched workloads with and without each change on the same hardware, with power mode held constant. Separate battery and plugged-in runs. Record RAM capacity, storage type and workload. Keep [useful pages](https://learn.microsoft.com/en-us/windows/win32/memory/working-set) resident when memory pressure is low. For repeatable workloads, measure median and p95 time from switching back to an app until it responds to a known action. Track sustained pressure duration, hard faults requiring storage reads, read bytes, CPU time and energy where available. More free RAM alone earns no credit. Reject changes that introduce stalls, lose state or interrupt background work. A foreground event alone cannot establish readiness.
 
-These are evaluation criteria. Live v0.9 does not time user actions or collect system-wide disk traces.
+These are evaluation criteria. Live does not time user actions or collect system-wide disk traces.
+
+## v0.11.0 portable assistant
+
+**Desktop.** An isolated 100-second run sampled private working set every ten seconds. Eleven observations averaged 841.09 KiB (828–876 KiB). Private commit ranged from 1232 to 1320 KiB. CPU time and process read/write deltas were zero at counter resolution. One switch, zero eligible predictions, zero self hints. No user application was enrolled. This excludes shell registration, setup, menu rendering, startup and exit. It does not establish a speedup or a hard memory cap.
+
+**Background fixture.** An idle executable ran alongside a manager probe. The probe used synthetic headroom and bypassed interactive selection and window checks. It read real CPU and I/O counters and verified memory priority 5, then 4 after 15 idle seconds, then 5 after ten more seconds. Elapsed time was 25.27 seconds. No physical memory pressure was generated.
+
+**Setup fixture.** An isolated directory and a non-startup registry value verified byte-identical copying, refusal to overwrite, preference creation, conflict detection and removal. This did not exercise sign-in, the production Run key or visible dialogs.
+
+Run in PowerShell 7 with stable x64 MSVC Rust.
+
+    .\build.ps1 -IsolatedTests
+    .\test.ps1 -IsolatedTests
+    .\tests\desktop.ps1
+    .\tests\passive.ps1 -Seconds 100
+
+Before publishing, update VERSION, the purpose and instructions in both READMEs, CHANGELOG.md, benchmark evidence, the About dialog and version-resource.ps1. Run .\build.ps1 followed by .\package.ps1. Verify the GitHub description, release notes and [support link](https://buymeacoffee.com/ezerche).
 
 ## v0.10.0 self memory priority
 

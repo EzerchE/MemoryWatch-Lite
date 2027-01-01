@@ -1,4 +1,4 @@
-// Optional read-only build. A single UI thread owns the window and monitor.
+// Live build. A single UI thread owns the window and monitor.
 use super::*;
 #[repr(C)]
 struct IconData {
@@ -72,7 +72,7 @@ extern "system" {
     fn PeekMessageW(m: *mut Message, w: H, low: u32, high: u32, flags: u32) -> i32;
     fn DispatchMessageW(m: *const Message) -> isize;
     fn CreatePopupMenu() -> H;
-    fn AppendMenuW(menu: H, flags: u32, id: usize, text: *const u16) -> i32;
+    pub fn AppendMenuW(menu: H, flags: u32, id: usize, text: *const u16) -> i32;
     fn TrackPopupMenu(menu: H, flags: u32, x: i32, y: i32, reserved: i32, w: H, rect: usize)
         -> i32;
     fn DestroyMenu(menu: H) -> i32;
@@ -96,7 +96,7 @@ unsafe extern "system" fn proc(w: H, msg: u32, a: usize, b: isize) -> isize {
     }
     DefWindowProcW(w, msg, a, b)
 }
-fn wide<const N: usize>(s: &str) -> [u16; N] {
+pub fn wide<const N: usize>(s: &str) -> [u16; N] {
     let mut out = [0; N];
     for (p, c) in out[..N - 1].iter_mut().zip(s.encode_utf16()) {
         *p = c;
@@ -183,7 +183,8 @@ impl Tray {
         };
         let _ = write!(
             text,
-            "MemoryWatch Lite Live | {} MiB available | {}",
+            "{} | {} MiB available | {}",
+            env!("MWL_TITLE"),
             free,
             if pressure { "Pressure" } else { "Normal" }
         );
@@ -205,6 +206,7 @@ impl Tray {
         AppendMenuW(menu, 1, 0, self.data.tip.as_ptr());
         AppendMenuW(menu, 0x800, 0, core::ptr::null());
         if observer.active() {
+            observer.target.menu(menu);
             let mut buf = [0; 160];
             let mut text = Text {
                 buf: &mut buf,
@@ -287,6 +289,9 @@ impl Tray {
             AppendMenuW(menu, 0, 2, wide::<48>("Start app learning").as_ptr());
         }
         AppendMenuW(menu, 0x800, 0, core::ptr::null());
+        setup::options(menu);
+        AppendMenuW(menu, 0, 4, wide::<64>("Buy me a coffee - ezerche").as_ptr());
+        AppendMenuW(menu, 0, 8, wide::<64>("About MemoryWatch Lite").as_ptr());
         AppendMenuW(menu, 0, 1, wide::<32>("Exit MemoryWatch Lite").as_ptr());
         let mut point = [0; 2];
         GetCursorPos(point.as_mut_ptr());
@@ -302,6 +307,13 @@ impl Tray {
         if item == 3 {
             observer.hint.disabled = !observer.hint.disabled;
             observer.hint.restore(GetTickCount64());
+        }
+        match item{
+            4=>setup::support(w),
+            5|6=>setup::action(w,item),
+            7=>observer.target.choose(w),
+            8=>{if setup::message(w,"Adaptive Windows performance assistant. Learns app switches locally, monitors memory pressure and helps idle apps yield memory. No telemetry. Noncommercial use.\n\nSupport development at buymeacoffee.com/ezerche?",true){setup::support(w);}},
+            _=>{}
         }
         let exit = item == 1;
         PostMessageW(w, 0, 0, 0);
@@ -324,10 +336,17 @@ impl Tray {
             if observer.hint.deadline().is_some_and(|d| now >= d) {
                 observer.hint.restore(now);
             }
+            if observer.target.deadline().is_some_and(|d| now >= d) {
+                observer.target.tick(&observer.model);
+            }
             if due.is_some_and(|d| now >= d) {
                 return 2;
             }
-            let deadline = due.into_iter().chain(observer.hint.deadline()).min();
+            let deadline = due
+                .into_iter()
+                .chain(observer.hint.deadline())
+                .chain(observer.target.deadline())
+                .min();
             let ms = deadline.map_or(u32::MAX, |d| d.saturating_sub(now) as u32);
             match MsgWaitForMultipleObjectsEx(2, handles.as_ptr(), ms, 0x4ff, 4) {
                 0 => return 0,
@@ -341,6 +360,7 @@ impl Tray {
                 match m.id {
                     0x12 => return 0,
                     0x8002 => {
+                        observer.target.restore();
                         observer.hint.restore(GetTickCount64());
                         self.update(free(), pressure, false);
                         if self.menu(observer) {

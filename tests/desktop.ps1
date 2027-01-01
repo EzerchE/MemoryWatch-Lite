@@ -1,0 +1,25 @@
+# Test only isolated fixtures. The setup fixture never touches Windows startup.
+$ErrorActionPreference='Stop'
+$qa=Join-Path (Split-Path $PSScriptRoot) 'dist\qa'
+$root=Join-Path $qa ([guid]::NewGuid().ToString('N'))
+[void](New-Item -ItemType Directory -Path $root)
+$copy=Join-Path $root 'MemoryWatchLite\MemoryWatchLite.exe'
+try {
+    $env:MWL_TEST_ROOT=$root
+    $setup=Start-Process "$qa\SetupProbe.exe" -WindowStyle Hidden -Wait -PassThru
+    if($setup.ExitCode -or (Get-FileHash $copy).Hash -ne (Get-FileHash "$qa\SetupProbe.exe").Hash){throw "Setup probe failed $($setup.ExitCode)"}
+    'PASS setup copy, overwrite refusal, isolated preference round trip'
+    $idle=Start-Process "$qa\IdleProbe.exe" -WindowStyle Hidden -PassThru
+    $env:MWL_IDLE_FIXTURE=[string]$idle.Id
+    Start-Sleep -Seconds 1
+    $check=Start-Process "$qa\BackgroundProbe.exe" -WindowStyle Hidden -Wait -PassThru
+    if($check.ExitCode){throw "Background probe failed $($check.ExitCode)"}
+    "PASS idle confirmation, below-normal priority and restoration in $($check.ExitTime-$check.StartTime)"
+    if(!$idle.WaitForExit(12000) -or $idle.ExitCode){throw 'Fixture did not exit cleanly'}
+} finally {
+    $env:MWL_TEST_ROOT=$null
+    $env:MWL_IDLE_FIXTURE=$null
+    foreach($p in $copy,(Split-Path $copy),$root){
+        if(Test-Path -LiteralPath $p){Remove-Item -LiteralPath $p -ErrorAction Stop}
+    }
+}

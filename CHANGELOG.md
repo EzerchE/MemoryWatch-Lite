@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.11.0
+
+- One portable executable and a bilingual README with the license. The tray menu offers optional per-user setup and a separate sign-in switch.
+- Select one supported idle app per session. Live checks minimized windows, predicted use, available RAM and activity before briefly lowering its memory priority.
+- Added versioned Windows file details and voluntary [Buy Me a Coffee support](https://buymeacoffee.com/ezerche) in the tray and About dialog.
+- Developer diagnostics remain available from source. No external utility is needed for Live.
+
 ## 0.10.0
 
 - Live can temporarily lower its own memory priority when a learned app transition coincides with limited headroom. Includes a cooldown, early restoration, a session toggle and counters.

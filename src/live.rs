@@ -174,7 +174,10 @@ unsafe fn live_loop(
             0 => return 0,
             1 => {
                 let low = !state.pressure;
-                if !low {
+                if low {
+                    observer.target.tick(&observer.model);
+                } else {
+                    observer.target.restore();
                     observer.hint.restore(GetTickCount64());
                 }
                 signal_change(&mut state, low, observer)

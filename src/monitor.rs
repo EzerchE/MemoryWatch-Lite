@@ -2,7 +2,7 @@
 #![no_main]
 #![windows_subsystem = "windows"]
 #![allow(non_snake_case)]
-// x86_64 Windows 11. No elevation, network, configuration writes or global memory purges.
+// x86_64 Windows 11. No elevation, telemetry or global memory purges.
 #[link(name = "vcruntime140", kind = "raw-dylib")]
 extern "C" {
     fn __CxxFrameHandler3();
@@ -114,11 +114,15 @@ include!("learning.rs");
 include!("pool.rs");
 include!("state.rs");
 #[cfg(tray)]
+mod background;
+#[cfg(tray)]
 mod focus;
 #[cfg(any(tray, selftest))]
 mod habits;
 #[cfg(any(tray, selftest))]
 mod performance;
+#[cfg(tray)]
+mod setup;
 #[cfg(tray)]
 mod tray;
 #[cfg(any(tray, selftest))]
@@ -734,6 +738,20 @@ static mut DATA: core::mem::MaybeUninit<Watch> = core::mem::MaybeUninit::zeroed(
 unsafe fn run() -> u32 {
     // Single-threaded entry. DATA contains only integer, bool and array fields.
     let watch = &mut *core::ptr::addr_of_mut!(DATA).cast::<Watch>();
+    #[cfg(all(qa, tray, setup_probe))]
+    if cfg!(setup_probe) {
+        return if setup::check() { 0 } else { 51 };
+    }
+    #[cfg(all(qa, tray, bg_probe))]
+    if cfg!(bg_probe) {
+        return background::probe(&mut watch.observer.target);
+    }
+    #[cfg(all(qa, tray, idle_probe))]
+    if cfg!(idle_probe) {
+        let h = CreateEventW(0, 1, 0, core::ptr::null());
+        WaitForSingleObject(h, 33000);
+        return 0;
+    }
     #[cfg(all(qa, tray, replay))]
     if cfg!(replay) {
         return yielding::replay(&mut watch.observer);
@@ -798,7 +816,7 @@ unsafe fn run() -> u32 {
     }
     let mut name = [0u16; 64];
     let event = if cfg!(qa) {
-        r"Local\MemoryWatchLite.Test.v10"
+        r"Local\MemoryWatchLite.Test.v11"
     } else {
         r"Local\MemoryWatchLite.Public.v1"
     };
@@ -815,6 +833,8 @@ unsafe fn run() -> u32 {
         return 0;
     }
     if GetLastError() == 183 {
+        #[cfg(all(tray,not(qa)))]
+        setup::message(0,"MemoryWatch Lite is already running. Use its tray menu to exit before switching versions.",false);
         CloseHandle(quit);
         return 3;
     }
