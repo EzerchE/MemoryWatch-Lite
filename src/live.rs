@@ -136,7 +136,13 @@ unsafe fn free() -> u64 {
     ram[2] / M
 }
 #[cfg(tray)]
-unsafe fn live_loop(quit: H, low: H, high: H, tray: &mut tray::Tray) -> u32 {
+unsafe fn live_loop(
+    quit: H,
+    low: H,
+    high: H,
+    tray: &mut tray::Tray,
+    observer: &mut focus::Observer,
+) -> u32 {
     let mut state = Episode::new();
     let Some(initial) = status(low) else {
         return 31;
@@ -150,7 +156,7 @@ unsafe fn live_loop(quit: H, low: H, high: H, tray: &mut tray::Tray) -> u32 {
         notify = false;
         // Wait for the opposite signal. A level-triggered handle stays signalled.
         let signal = if state.pressure { high } else { low };
-        match tray.listen(quit, signal, state.due, state.pressure) {
+        match tray.listen(quit, signal, state.due, state.pressure, observer) {
             0 => return 0,
             1 => state.signal(!state.pressure, GetTickCount64()),
             2 => {
@@ -164,7 +170,7 @@ unsafe fn live_loop(quit: H, low: H, high: H, tray: &mut tray::Tray) -> u32 {
     }
 }
 #[cfg(tray)]
-unsafe fn run_live(quit: H) -> u32 {
+unsafe fn run_live(quit: H, observer: &mut focus::Observer) -> u32 {
     let low = CreateMemoryResourceNotification(0);
     let high = CreateMemoryResourceNotification(1);
     let mut tray: tray::Tray = zeroed();
@@ -173,7 +179,19 @@ unsafe fn run_live(quit: H) -> u32 {
     } else if !tray.open() {
         21
     } else {
-        live_loop(quit, low, high, &mut tray)
+        observer.start(tray.window());
+        let result = live_loop(quit, low, high, &mut tray, observer);
+        #[cfg(qa)]
+        if observer.active() {
+            observer.model.report();
+        }
+        let failed = cfg!(qa) && !observer.active();
+        observer.stop();
+        if failed {
+            34
+        } else {
+            result
+        }
     };
     tray.close();
     if low != 0 {

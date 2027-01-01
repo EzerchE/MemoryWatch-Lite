@@ -1,0 +1,90 @@
+use super::*;
+use core::sync::atomic::{AtomicIsize, Ordering};
+
+// The hook is out of context on this thread. Never borrow the model reentrantly.
+static TARGET: AtomicIsize = AtomicIsize::new(0);
+pub const CHANGED: u32 = 0x8005;
+#[link(name = "user32", kind = "raw-dylib")]
+extern "system" {
+    fn SetWinEventHook(
+        first: u32,
+        last: u32,
+        module: H,
+        cb: unsafe extern "system" fn(H, u32, H, i32, i32, u32, u32),
+        process: u32,
+        thread: u32,
+        flags: u32,
+    ) -> H;
+    fn UnhookWinEvent(h: H) -> i32;
+    fn GetForegroundWindow() -> H;
+    fn GetWindowThreadProcessId(w: H, pid: *mut u32) -> u32;
+    fn PostMessageW(w: H, m: u32, a: usize, b: isize) -> i32;
+}
+#[link(name = "kernel32", kind = "raw-dylib")]
+extern "system" {
+    fn QueryUnbiasedInterruptTime(time: *mut u64) -> i32;
+}
+
+unsafe extern "system" fn changed(_: H, _: u32, w: H, _: i32, _: i32, _: u32, _: u32) {
+    let target = TARGET.load(Ordering::Relaxed);
+    if target != 0 {
+        PostMessageW(target, CHANGED, 0, w);
+    }
+}
+pub struct Observer {
+    hook: H,
+    session: u32,
+    pub model: habits::Model,
+}
+impl Observer {
+    pub fn active(&self) -> bool {
+        self.hook != 0
+    }
+    pub unsafe fn start(&mut self, window: H) {
+        if self.active() || ProcessIdToSessionId(GetCurrentProcessId(), &mut self.session) == 0 {
+            return;
+        }
+        TARGET.store(window, Ordering::Relaxed);
+        // EVENT_SYSTEM_FOREGROUND only. WINEVENT_OUTOFCONTEXT | WINEVENT_SKIPOWNPROCESS.
+        self.hook = SetWinEventHook(3, 3, 0, changed, 0, 0, 2);
+        if !self.active() {
+            TARGET.store(0, Ordering::Relaxed);
+            return;
+        }
+        self.sample(GetForegroundWindow());
+    }
+    pub unsafe fn stop(&mut self) {
+        TARGET.store(0, Ordering::Relaxed);
+        if self.active() {
+            UnhookWinEvent(self.hook);
+        }
+        self.hook = 0;
+        self.model.clear();
+    }
+    pub unsafe fn sample(&mut self, w: H) {
+        if !self.active() {
+            return;
+        }
+        let mut pid = 0;
+        let mut awake = 0;
+        if w != 0
+            && w == GetForegroundWindow()
+            && GetWindowThreadProcessId(w, &mut pid) != 0
+            && pid != 0
+            && pid != GetCurrentProcessId()
+            && QueryUnbiasedInterruptTime(&mut awake) != 0
+        {
+            if let Some(key) = host_name(pid, u64::MAX, self.session) {
+                let mut check = 0;
+                if w == GetForegroundWindow()
+                    && GetWindowThreadProcessId(w, &mut check) != 0
+                    && check == pid
+                {
+                    self.model.observe(key, GetTickCount64(), awake / 10000);
+                    return;
+                }
+            }
+        }
+        self.model.break_chain();
+    }
+}

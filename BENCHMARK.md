@@ -1,4 +1,52 @@
-# Measuring working set changes
+# Responsiveness and memory efficiency
+
+## Criteria for future interventions
+
+Compare matched workloads with and without each change on the same hardware, with power mode held constant. Separate battery and plugged-in runs. Record RAM capacity, storage type and workload. Keep [useful pages](https://learn.microsoft.com/en-us/windows/win32/memory/working-set) resident when memory pressure is low. For repeatable workloads, measure median and p95 time from switching back to an app until it responds to a known action. Track sustained pressure duration, hard faults requiring storage reads, read bytes, CPU time and energy where available. More free RAM alone earns no credit. Reject changes that introduce stalls, lose state or interrupt background work. A foreground event alone cannot establish readiness.
+
+These are evaluation criteria. Live v0.8 does not time user actions or collect system-wide disk traces.
+
+## v0.8.0 Live and passive learning
+
+### How predictions work
+
+Live uses an out-of-context [SetWinEventHook](https://learn.microsoft.com/en-us/windows/win32/api/winuser/nf-winuser-setwineventhook) on the existing message thread for foreground changes. It resolves the executable locally and retains only a normalized stem. It ignores consecutive observations of the same app. Unresolved observations, gaps over five minutes and detected sleep over two seconds break the sequence. The sleep estimate compares elapsed time with [QueryUnbiasedInterruptTime](https://learn.microsoft.com/en-us/windows/win32/api/realtimeapiset/nf-realtimeapiset-queryunbiasedinterrupttime).
+
+The first-order Markov model holds up to 24 names. Replacing the least recently seen inactive app clears its row and column. Before adding to a row with 32 votes, integer division halves its weights. A prediction requires a previous app, four outgoing votes and a unique leader. The menu percentage is the leader's weighted share. It is not calibrated confidence. Following [progressive validation](https://riverml.xyz/latest/api/evaluate/progressive-val-score/), Live scores a guess before learning from the next switch. An isolated build also scores a return to the previous app on the same switches.
+
+A deterministic A-B-C replay of 23 observations yields 12 warm-up switches, then 10/10 correct and 0/10 for the return guess. Other self-tests check a surprise miss, changing patterns, ties, gaps and eviction. Synthetic results check implementation only. Real accuracy can decline as habits change.
+
+### Technology choices
+
+- The Rust table needs no polling thread, Python dependency or download.
+- [Windows ML](https://learn.microsoft.com/en-us/windows/ai/new-windows-ml/overview) supports ONNX inference across hardware providers. This table needs no tensor runtime. We made no runtime footprint comparison.
+- [EcoQoS](https://learn.microsoft.com/en-us/windows/win32/procthread/quality-of-service) is a candidate for future background analysis if measurements show substantial CPU work. Live leaves scheduling unchanged.
+
+### Desktop observation
+
+Run sequentially from the source checkout in PowerShell 7.
+
+    .\build.ps1 -IsolatedTests
+    .\test.ps1 -IsolatedTests
+    .\tests\passive.ps1 -Seconds 300
+
+The isolated build suppresses tray registration, uses its own stop event and emits only aggregate model counters at exit. The sampler runs outside the monitor. Measurements exclude startup, exit and interactive menu rendering. Ten-second intervals can miss short peaks.
+
+The first five-minute run used a development build before adding the requirement that a previous app be available for comparison after a gap. It observed 28 switches and made two predictions. One was correct. The previous-app guess scored zero. This sample is too small to establish a benefit.
+
+| Metric | Five-minute observation |
+| --- | ---: |
+| Samples | 31 |
+| Model storage alone | 2352 bytes |
+| Mean private working set | 473 KiB |
+| Sampled private working set | 164–832 KiB |
+| Private commit | 1156–1248 KiB |
+| CPU time delta | 0 ms at counter precision |
+| Process read / write byte deltas | 0 / 0 |
+
+The final isolated build ran a separate 90-second check. Ten samples averaged 806.4 KiB private working set (792–840 KiB), with 1160–1248 KiB private commit. CPU time and process read/write deltas were zero at counter precision. Two switches yielded no eligible forecast.
+
+The 1–2 MiB budget concerns the monitor's private resident memory. Shared pages, private commit and external test tools are separate. Shell registration can add overhead. The installed pilot remained running separately. These results show neither guaranteed peak usage nor RAM recovered from other apps.
 
 ## v0.7.0 Live on a working Windows desktop
 

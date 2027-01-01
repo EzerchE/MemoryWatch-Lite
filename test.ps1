@@ -96,7 +96,7 @@ try {
         }
         if (!$monitor.WaitForExit(5000)) { throw 'Mode stop failed' }
     }
-    'PASS: Live event model, Live start/stop, log-free operation, pool compaction, restart restore, cooldown, expiry, corruption, host ancestry, PID reuse, CSV safety, WebView2 totals, cold start, learned ranking, profile isolation, backoff, recovery, five-minute feedback, leak trajectories, reclaim gates, rebound, startup guard, thresholds, classification, priority round trip, configuration, read-only mode, single instance, shutdown.'
+    'PASS: app transitions, history reset, habit drift, Live event model, Live start/stop, log-free operation, pool compaction, restart restore, cooldown, expiry, corruption, host ancestry, PID reuse, CSV safety, WebView2 totals, cold start, learned ranking, profile isolation, backoff, recovery, five-minute feedback, leak trajectories, reclaim gates, rebound, startup guard, thresholds, classification, priority round trip, configuration, read-only mode, single instance, shutdown.'
 } finally {
     foreach ($name in 'View.ps1','history-v1.mwl','SeedStateProbe.exe','ReadStateProbe.exe','SelfTest.exe','Tray.exe','MemoryWatchLite.exe','Adaptive.exe','Reclaim.exe','StopWatch.exe','apps-v5.csv','webview-hosts.csv','selfcheck.csv','extra-apps.txt') {
         $f = Join-Path $tmp $name

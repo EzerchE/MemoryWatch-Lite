@@ -1,0 +1,218 @@
+// Session-only online next-app model. No windows, handles, event logs or paths retained.
+use super::*;
+const N: usize = 24;
+const GAP: u64 = 300_000;
+type Name = [u8; 64];
+
+pub struct Model {
+    names: [Name; N],
+    recent: [u64; N],
+    counts: [[u8; N]; N],
+    current: usize, // one-based, zero means no active context
+    previous: usize,
+    last_wall: u64,
+    last_awake: u64,
+    changes: u32,
+    forecasts: u32,
+    hits: u32,
+    baseline: u32,
+}
+impl Model {
+    pub fn clear(&mut self) {
+        self.names.fill([0; 64]);
+        self.recent.fill(0);
+        self.counts.fill([0; N]);
+        self.break_chain();
+        self.changes = 0;
+        self.forecasts = 0;
+        self.hits = 0;
+        self.baseline = 0;
+    }
+    pub fn break_chain(&mut self) {
+        self.current = 0;
+        self.previous = 0;
+    }
+    fn index(&mut self, key: Name) -> usize {
+        if let Some(i) = self.names.iter().position(|n| *n == key) {
+            return i;
+        }
+        let i = self
+            .names
+            .iter()
+            .position(|n| n[0] == 0)
+            .unwrap_or_else(|| {
+                (0..N)
+                    .filter(|&j| j + 1 != self.current)
+                    .min_by_key(|&j| self.recent[j])
+                    .unwrap()
+            });
+        self.names[i] = key;
+        self.counts[i].fill(0);
+        for row in &mut self.counts {
+            row[i] = 0;
+        }
+        if self.previous == i + 1 {
+            self.previous = 0;
+        }
+        i
+    }
+    fn predict(&self) -> Option<(usize, u32, u32)> {
+        if self.previous == 0 {
+            return None;
+        }
+        let row = &self.counts[self.current.checked_sub(1)?];
+        let total = row.iter().map(|&v| v as u32).sum::<u32>();
+        if total < 4 {
+            return None;
+        }
+        let best = *row.iter().max()?;
+        if row.iter().filter(|&&v| v == best).count() != 1 {
+            return None;
+        }
+        Some((row.iter().position(|&v| v == best)?, best as u32, total))
+    }
+    pub fn observe(&mut self, key: Name, wall: u64, awake: u64) {
+        let gap = wall.saturating_sub(self.last_wall);
+        if gap > GAP || gap.saturating_sub(awake.saturating_sub(self.last_awake)) > 2000 {
+            self.break_chain();
+        }
+        self.last_wall = wall;
+        self.last_awake = awake;
+        if self.current != 0 && self.names[self.current - 1] == key {
+            return;
+        }
+        // Score BEFORE eviction and before updating any count.
+        if let Some((guess, _, _)) = self.predict() {
+            self.forecasts += 1;
+            self.hits += (self.names[guess] == key) as u32;
+            self.baseline += (self.previous != 0 && self.names[self.previous - 1] == key) as u32;
+        }
+        let next = self.index(key);
+        if self.current != 0 {
+            let row = &mut self.counts[self.current - 1];
+            if row.iter().map(|&v| v as u32).sum::<u32>() >= 32 {
+                for v in row.iter_mut() {
+                    *v /= 2;
+                }
+            }
+            row[next] += 1;
+            self.changes += 1;
+        }
+        self.recent[next] = wall;
+        self.previous = self.current;
+        self.current = next + 1;
+    }
+    #[cfg(tray)]
+    pub fn summary(&self, line: &mut Text, wall: u64) {
+        if wall.saturating_sub(self.last_wall) <= GAP {
+            if let Some((index, n, total)) = self.predict() {
+                let _ = write!(
+                    line,
+                    "Next likely app: {}  ({}% of weighted switches)",
+                    label(&self.names[index]),
+                    100 * n / total
+                );
+                return;
+            }
+        }
+        let _ = write!(line, "Learning app switches | No clear prediction");
+    }
+    #[cfg(tray)]
+    pub fn stats(&self, line: &mut Text) {
+        let _ = write!(
+            line,
+            "{} switches | {} correct out of {} predictions",
+            self.changes, self.hits, self.forecasts
+        );
+    }
+    #[cfg(all(tray, qa))]
+    pub unsafe fn report(&self) {
+        #[link(name = "kernel32", kind = "raw-dylib")]
+        extern "system" {
+            fn GetStdHandle(which: u32) -> H;
+        }
+        let mut bytes = [0; 168];
+        let mut text = Text {
+            buf: &mut bytes,
+            len: 0,
+        };
+        let _ = writeln!(
+            text,
+            "switches={} predictions={} hits={} previous_app_hits={} model_bytes={}",
+            self.changes,
+            self.forecasts,
+            self.hits,
+            self.baseline,
+            size_of::<Model>()
+        );
+        write(GetStdHandle(-11i32 as u32), &text.buf[..text.len]);
+    }
+}
+#[cfg(selftest)]
+#[inline(never)]
+pub fn tests() -> bool {
+    let mut model: Model = unsafe { zeroed() };
+    let app = |id: u8| {
+        let mut k = [0; 64];
+        k[0] = id;
+        k
+    };
+    let mut t = 0;
+    let mut add = |m: &mut Model, id| {
+        t += 100;
+        m.observe(app(id), t, t);
+    };
+    // Twenty-two transitions. The first twelve warm up three outgoing rows.
+    for i in 0..23 {
+        add(&mut model, 1 + i % 3);
+    }
+    if (model.forecasts, model.hits, model.baseline) != (10, 10, 0) {
+        return false;
+    }
+    model.clear();
+    for _ in 0..4 {
+        add(&mut model, 1);
+        add(&mut model, 1);
+        add(&mut model, 2);
+    }
+    if model.changes != 7 || model.forecasts != 0 {
+        return false;
+    }
+    add(&mut model, 1);
+    if model.predict() != Some((1, 4, 4)) {
+        return false;
+    }
+    add(&mut model, 3);
+    if model.forecasts != 1 || model.hits != 0 {
+        return false;
+    }
+    for _ in 0..80 {
+        add(&mut model, 1);
+        add(&mut model, 3);
+    }
+    add(&mut model, 1);
+    if model.predict().map(|x| x.0) != Some(2) || model.hits < 100 {
+        return false;
+    }
+    let before = model.changes;
+    model.observe(app(2), t + GAP + 1, t + GAP + 1);
+    model.observe(app(3), t + GAP + 9000, t + GAP + 100);
+    if model.changes != before {
+        return false;
+    }
+    model.clear();
+    for i in 1..=N + 1 {
+        model.observe(app(i as u8), i as u64, i as u64);
+    }
+    if model.names[0] != app((N + 1) as u8)
+        || model.counts[0] != [0; N]
+        || model.counts[N - 1][0] != 1
+    {
+        return false;
+    }
+    model.clear();
+    for (i, k) in [1, 2, 1, 2, 1, 3, 1, 3, 1].iter().enumerate() {
+        model.observe(app(*k), i as u64, i as u64);
+    }
+    model.predict().is_none() && model.forecasts == 0 && size_of::<Model>() < 3072
+}

@@ -192,7 +192,11 @@ impl Tray {
         self.data.icon = if pressure { self.amber } else { self.normal };
         self.send(notify)
     }
-    unsafe fn menu(&self) -> bool {
+    pub fn window(&self) -> H {
+        self.data.window
+    }
+    #[inline(never)]
+    unsafe fn menu(&self, observer: &mut focus::Observer) -> bool {
         let w = self.data.window;
         let menu = CreatePopupMenu();
         if menu == 0 {
@@ -200,17 +204,64 @@ impl Tray {
         }
         AppendMenuW(menu, 1, 0, self.data.tip.as_ptr());
         AppendMenuW(menu, 0x800, 0, core::ptr::null());
+        if observer.active() {
+            let mut buf = [0; 160];
+            let mut text = Text {
+                buf: &mut buf,
+                len: 0,
+            };
+            observer.model.summary(&mut text, GetTickCount64());
+            AppendMenuW(
+                menu,
+                1,
+                0,
+                wide::<160>(core::str::from_utf8(&text.buf[..text.len]).unwrap_or("Learning"))
+                    .as_ptr(),
+            );
+            text.len = 0;
+            observer.model.stats(&mut text);
+            AppendMenuW(
+                menu,
+                1,
+                0,
+                wide::<160>(core::str::from_utf8(&text.buf[..text.len]).unwrap_or("")).as_ptr(),
+            );
+            AppendMenuW(
+                menu,
+                0,
+                2,
+                wide::<48>("Pause learning and clear history").as_ptr(),
+            );
+        } else {
+            AppendMenuW(menu, 0, 2, wide::<48>("Start app learning").as_ptr());
+        }
+        AppendMenuW(menu, 0x800, 0, core::ptr::null());
         AppendMenuW(menu, 0, 1, wide::<32>("Exit MemoryWatch Lite").as_ptr());
         let mut point = [0; 2];
         GetCursorPos(point.as_mut_ptr());
         SetForegroundWindow(w);
-        let exit = TrackPopupMenu(menu, 0x182, point[0], point[1], 0, w, 0) == 1;
+        let item = TrackPopupMenu(menu, 0x182, point[0], point[1], 0, w, 0);
+        if item == 2 {
+            if observer.active() {
+                observer.stop();
+            } else {
+                observer.start(w);
+            }
+        }
+        let exit = item == 1;
         PostMessageW(w, 0, 0, 0);
         DestroyMenu(menu);
         exit
     }
 
-    pub unsafe fn listen(&mut self, quit: H, signal: H, due: Option<u64>, pressure: bool) -> u32 {
+    pub unsafe fn listen(
+        &mut self,
+        quit: H,
+        signal: H,
+        due: Option<u64>,
+        pressure: bool,
+        observer: &mut focus::Observer,
+    ) -> u32 {
         let handles = [quit, signal];
         let mut hover = 0;
         loop {
@@ -228,7 +279,7 @@ impl Tray {
                     0x12 => return 0,
                     0x8002 => {
                         self.update(free(), pressure, false);
-                        if self.menu() {
+                        if self.menu(observer) {
                             return 0;
                         }
                     }
@@ -236,6 +287,7 @@ impl Tray {
                         self.added = false;
                         self.update(free(), pressure, false);
                     }
+                    focus::CHANGED => observer.sample(m.l),
                     0x8004 => {
                         let now = GetTickCount64();
                         if now >= hover {

@@ -114,6 +114,10 @@ include!("learning.rs");
 include!("pool.rs");
 include!("state.rs");
 #[cfg(tray)]
+mod focus;
+#[cfg(any(tray, selftest))]
+mod habits;
+#[cfg(tray)]
 mod tray;
 
 #[cfg(any(tray, selftest))]
@@ -164,6 +168,8 @@ struct Slot {
     history: History,
 }
 struct Watch {
+    #[cfg(tray)]
+    observer: focus::Observer,
     totals: [Tot; MAX_APPS],
     table: Pool,
     groups: [[u8; 64]; MAX_APPS],
@@ -735,7 +741,7 @@ unsafe fn run() -> u32 {
     }
     if cfg!(selftest) {
         #[cfg(selftest)]
-        if !live_tests() {
+        if !habits::tests() || !live_tests() {
             return 20;
         }
         if !state_tests(&mut watch.learner, &mut watch.output)
@@ -784,7 +790,7 @@ unsafe fn run() -> u32 {
     }
     let mut name = [0u16; 64];
     let event = if cfg!(qa) {
-        r"Local\MemoryWatchLite.Test.v7"
+        r"Local\MemoryWatchLite.Test.v8"
     } else {
         r"Local\MemoryWatchLite.Public.v1"
     };
@@ -806,7 +812,7 @@ unsafe fn run() -> u32 {
     }
     #[cfg(tray)]
     {
-        return run_live(quit);
+        return run_live(quit, &mut watch.observer);
     }
     #[cfg(not(tray))]
     {

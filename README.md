@@ -4,13 +4,23 @@
 
 [Download the portable ZIP](https://github.com/EzerchE/MemoryWatch-Lite/releases/latest) · [Buy me a coffee](https://buymeacoffee.com/ezerche) · [Türkçe](README.tr.md)
 
-## Start Live in v0.7.0
+## Performance goal
+
+Keep the user's work responsive on the hardware available. Let Windows use spare RAM for useful caches. The 1–2 MiB target applies to Live's own private working set. Judge proposed optimizations against an unchanged workload on the same device using [responsiveness and pressure measurements](BENCHMARK.md). Live v0.8 observes habits without acting on them.
+
+## Passive learning
+
+Live starts session-local learning automatically. Click the tray icon to see the likely next application and the number of correct predictions. Select **Pause learning and clear history** to discard the model and stop observing changes. **Start app learning** starts fresh. Restarting Live also starts fresh. If Windows denies observation, memory alerts still work.
+
+Only the foreground executable is queried on startup and foreground changes. The model holds up to 24 normalized executable names and weighted switch counts in memory. Names can appear in the menu. It saves no activity history and reads no window titles, keystrokes or URLs. Different apps with the same executable name are grouped. Unsupported names and rapid changes can be missed. Predictions never trigger memory changes. See [design and measurements](BENCHMARK.md).
+
+## Start Live in v0.8.0
 
 1. Compare the SHA-256 checksum and extract the ZIP to a new private folder. Use Windows 11 22H2 or later on x64 with the current x64 Visual C++ runtime. The executables are unsigned.
 2. Run **Tray.exe** without elevation. Hover for available RAM or click for the status and exit menu. Choose only one mode per Windows session.
 3. Exit from the menu or run **StopWatch.exe** before changing modes or upgrading. The package creates no startup entry or service. To uninstall, remove any shortcut you made and delete the extracted folder.
 
-Live waits for [Windows memory notifications](https://learn.microsoft.com/en-us/windows/win32/api/memoryapi/nf-memoryapi-creatememoryresourcenotification) and tray interactions. It never scans applications, writes periodic logs, suspends services, trims other processes or controls browser tabs. Browser memory saving stays under the browser's own settings. No browser extension is included or required.
+Live waits for [Windows memory notifications](https://learn.microsoft.com/en-us/windows/win32/api/memoryapi/nf-memoryapi-creatememoryresourcenotification) and responds to foreground changes and tray interactions. It never enumerates running applications, writes periodic logs, suspends services, trims other processes or controls browser tabs. Browser memory saving stays under the browser's own settings. No browser extension is included or required.
 
 - A low signal turns the icon amber. A high signal restores teal. Windows can signal neither condition in the middle range. The icon keeps its previous state there.
 - A low signal starts one confirmation wait, initially nine seconds. A pair of session counters estimates how often pressure persists. Repeated short episodes lengthen the wait, sustained pressure shortens it. The range is 3–15 seconds. Counters are periodically halved. No online service or model file is involved.

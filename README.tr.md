@@ -1,10 +1,14 @@
 # MemoryWatch Lite
 
-Windows x64 için taşınabilir RAM izleyicisi. Bellek azaldığında hangi uygulamaların fiziksel RAM kullandığını gösterir.
+Windows x64 için taşınabilir RAM izleyicisi. Live bellek baskısını bildirir. Uygulama bazında RAM ölçümü için ayrı tanılama modları bulunur.
 
 [Son sürümü indir](https://github.com/EzerchE/MemoryWatch-Lite/releases/latest) · [Projeyi destekle](https://buymeacoffee.com/ezerche) · [English](README.md)
 
-## Live v0.7.0 kullanımı
+## Performans hedefi
+
+Amaç, her cihazda kullanıcının yaptığı işin hızlı ve kesintisiz sürmesidir. Windows kullanılabilir belleği yararlı önbellekler için kullanabilir. 1–2 MiB hedefi yalnızca Live'ın kendi özel fiziksel belleği içindir. Gelecek iyileştirmeleri aynı cihaz ve iş yükünde uygulamaya dönüş süresi, bellek baskısı ve diskten yeniden okuma maliyetiyle değerlendireceğiz. Live v0.8 tahminlere dayanarak uygulamalara müdahale etmez.
+
+## Live v0.8.0 kullanımı
 
 1. ZIP dosyasının SHA-256 değerini doğrulayın ve hesabınıza ait yeni bir klasöre çıkarın. Windows 11 22H2 veya üzeri ve x64 Visual C++ çalışma zamanı gerekir. Uygulama imzasızdır.
 2. Yönetici izni vermeden **Tray.exe** çalıştırın. Simgenin üzerine gelerek kullanılabilir RAM'i okuyun. Menü için simgeye tıklayın. Aynı oturumda yalnızca bir mod çalışır.
@@ -13,6 +17,12 @@ Windows x64 için taşınabilir RAM izleyicisi. Bellek azaldığında hangi uygu
 Live, Windows'un bellek sinyallerini bekler. Düşük bellek sinyalinde simge kehribar rengine döner. Yeterli bellek sinyalinde tekrar turkuaz olur. Ara bölgede son durum korunur. İşlem taraması ve düzenli CSV kaydı yapılmaz. Tarayıcı kendi bellek ayarlarını kullanır. Eklenti gerekmez.
 
 İlk bildirim kontrolü düşük bellek sinyalinden dokuz saniye sonra yapılır. İki yerel sayaç, kısa ve uzun süren bellek baskısı dönemlerine göre beklemeyi 3–15 saniye arasında ayarlar. Her dönem için en fazla bir uyarı gösterilir ve iki uyarı arasında en az 30 dakika geçer. Sayaçlar oturum sonunda sıfırlanır. Live servisleri dondurmaz, sekmeleri kapatmaz ve başka uygulamaların belleğini boşaltmaz.
+
+## Pasif öğrenme
+
+Live açıldığında öğrenme otomatik başlar. Simgeye tıklayarak bir sonraki uygulama tahminini ve kaç tahminin tuttuğunu görebilirsiniz. Yüzde, geçmiş geçişlerdeki ağırlıklı payı gösterir. **Pause learning and clear history** öğrenmeyi durdurur ve geçmişi siler. **Start app learning** veya yeniden başlatma ile sıfırdan öğrenir. Windows gözleme izin vermese de bellek uyarıları çalışır.
+
+Başlangıçta ve ön plandaki pencere değiştiğinde yalnızca ilgili uygulamanın çalıştırılabilir dosya adı sorgulanır. En fazla 24 ad ve geçiş sayaçları RAM'de tutulur. Aynı dosya adını kullanan uygulamalar birlikte değerlendirilir. Bazı adlar ve hızlı geçişler atlanabilir. Tahmin menüde uygulama adı gösterebilir. Pencere başlıkları, tuşlar ve adresler okunmaz. Geçmiş diske kaydedilmez. Tahminler uygulamaların çalışmasını etkilemez. [Teknik ayrıntılar ve ölçümler](BENCHMARK.md)
 
 ## İsteğe bağlı tanılama
 

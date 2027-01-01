@@ -1,0 +1,19 @@
+# Isolated real-desktop observation. Never signal the public instance.
+param([ValidateRange(10,3600)][int]$Seconds=300)
+$ErrorActionPreference='Stop'
+$root=Split-Path $PSScriptRoot
+$bin=Join-Path $root 'dist\qa'
+$report=Join-Path $bin ("aggregate-"+[guid]::NewGuid().ToString('N')+'.txt')
+$p=Start-Process -FilePath "$bin\Tray.exe" -WindowStyle Hidden -PassThru -RedirectStandardOutput $report
+try {
+    Start-Sleep -Seconds 2
+    if($p.HasExited){throw 'Test monitor did not start. Check for another isolated test.'}
+    & "$root\live-load.ps1" -MonitorId $p.Id -Seconds $Seconds -Interval 10
+} finally {
+    if(!$p.HasExited){Start-Process -FilePath "$bin\StopWatch.exe" -WindowStyle Hidden -Wait}
+}
+if(!$p.WaitForExit(6000) -or $p.ExitCode){throw 'Observation failed'}
+$line=Get-Content -LiteralPath $report -Raw
+if($line -notmatch '^switches=\d+ predictions=\d+ hits=\d+ previous_app_hits=\d+ model_bytes=\d+\s*$'){throw 'Missing or invalid aggregate'}
+$line
+Remove-Item -LiteralPath $report

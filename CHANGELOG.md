@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.8.0
+
+- Added a bounded next-app model to Live. It learns from Windows foreground changes in the current session without a polling timer.
+- Added prediction scores and a control to pause observation and clear the session in the tray menu.
+- Added deterministic replay tests and an isolated aggregate benchmark. No change to the separate Reclaim profile or to other applications.
+
 ## 0.7.0
 
 - Tray.exe now runs Live. It waits for Windows memory signals and adjusts notification timing with a small session model. No periodic app scanning or CSV logging in Live.
