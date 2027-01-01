@@ -6,6 +6,30 @@ Compare matched workloads with and without each change on the same hardware, wit
 
 These are evaluation criteria. Live does not time user actions or collect system-wide disk traces.
 
+## v0.12.0 signed updates and learned CPU alerts
+
+Two separate isolated sessions measured private resident pages every ten seconds. The installed monitor remained running independently. Measurements exclude icon registration, interactive menus, startup and the on-demand PowerShell process.
+
+| Duration | Switches | Valid workload intervals | Private working set | Private commit |
+| --- | ---: | ---: | ---: | ---: |
+| 100 s | 10 | 6 | 0–872 KiB | 1236–1320 KiB |
+| 70 s | 7 | 4 | 144–876 KiB | 1224–1308 KiB |
+
+One private working set reading was zero. This does not establish zero resource use. The second run averaged 753.5 KiB. Both runs had zero CPU time and I/O deltas at counter resolution. Sampling can miss peaks. The 2656-byte session model resets between runs. Neither session reached the eight-interval CPU warm-up. SelfTest verified a sustained anomaly, isolated bursts, high habitual load, stale samples and cooldown. No visible alert was forced.
+
+The on-demand Windows PowerShell helper is outside the resident budget. The offline test harness including temporary key generation and two restart tests reached 104.6 MiB total working set. This includes shared pages and is not a production updater benchmark.
+
+Run these checks sequentially, without another isolated monitor active. The update test uses a temporary signing key and simulated transport. It verifies rejection of wrong keys, altered metadata, modified archives and image mismatches. It skips equal and older releases. Real isolated Windows processes exit and restart from a replaced EXE. An injected launch failure checks restoration and restart of the original.
+
+    .\build.ps1 -IsolatedTests
+    .\test.ps1 -IsolatedTests
+    .\tests\passive.ps1 -Seconds 100
+    powershell.exe -NoProfile -NonInteractive -File tests\update.ps1
+
+### Release procedure
+
+Update VERSION, both READMEs, file details, About, release notes and measurements. Build and package with PowerShell 7. The maintainer runs .\sign-release.ps1 with the original Windows CNG key. Include update-v1.txt, the ZIP and SHA256SUMS.txt on the stable release. Run tests\verify-release.ps1 against the published assets. Keep release.pub stable. Losing access to the signing key requires a manual trust transition. The signature authenticates the manifest and its hashes to existing clients. It does not authenticate a first download to Windows.
+
 ## v0.11.0 portable assistant
 
 **Desktop.** An isolated 100-second run sampled private working set every ten seconds. Eleven observations averaged 841.09 KiB (828–876 KiB). Private commit ranged from 1232 to 1320 KiB. CPU time and process read/write deltas were zero at counter resolution. One switch, zero eligible predictions, zero self hints. No user application was enrolled. This excludes shell registration, setup, menu rendering, startup and exit. It does not establish a speedup or a hard memory cap.

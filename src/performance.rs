@@ -98,6 +98,7 @@ impl Snapshot {
 }
 #[derive(Default)]
 pub struct Engine {
+    pub alerts: super::alerts::Cpu,
     prev: Snapshot,
     at: u64,
     pattern: Pattern,
@@ -107,6 +108,7 @@ pub struct Engine {
 }
 impl Engine {
     pub fn reset_interval(&mut self) {
+        self.alerts.gap();
         self.at = 0;
         self.cpu_at = 0;
     }
@@ -128,7 +130,12 @@ impl Engine {
             if let Some(cpu) = s.load(self.prev) {
                 self.cpu = cpu as u32;
                 self.cpu_at = now;
+                self.alerts.sample(now, dt, self.cpu);
+            } else {
+                self.alerts.gap();
             }
+        } else {
+            self.alerts.gap();
         }
         self.at = now;
         self.prev = s;

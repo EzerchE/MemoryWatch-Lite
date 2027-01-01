@@ -3,6 +3,7 @@ param([switch]$WithProbe,[switch]$IsolatedTests,[switch]$ReplayOnly)
 $ErrorActionPreference = 'Stop'
 Set-Location -LiteralPath $PSScriptRoot
 $version=(Get-Content VERSION -Raw).Trim()
+$env:MWL_VERSION=$version
 $env:MWL_TITLE="MemoryWatch Lite v$version"
 $toolchain = rustc --print sysroot
 $lld = Join-Path $toolchain 'lib\rustlib\x86_64-pc-windows-msvc\bin\rust-lld.exe'
@@ -16,6 +17,7 @@ $common = @('--edition','2021','--target','x86_64-pc-windows-msvc',
     '-C','strip=symbols')
 $targets = [ordered]@{ MemoryWatchLite=''; Tray='tray'; Adaptive='adaptive'; Reclaim='adaptive,reclaim'; StopWatch='stop'; SelfTest='selftest'; SeedStateProbe='stateprobe,seed'; ReadStateProbe='stateprobe' }
 if($IsolatedTests){
+    $targets['LauncherProbe']='tray,launcher_probe'
     $targets['SetupProbe']='tray,setup_probe'
     $targets['BackgroundProbe']='tray,bg_probe'
     $targets['IdleProbe']='tray,idle_probe'

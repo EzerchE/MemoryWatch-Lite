@@ -131,6 +131,7 @@ pub struct Tray {
     data: IconData,
     normal: H,
     amber: H,
+    ready: H,
     added: bool,
 }
 impl Tray {
@@ -191,7 +192,13 @@ impl Tray {
         self.data.tip =
             wide(core::str::from_utf8(&text.buf[..text.len]).unwrap_or("MemoryWatch Lite"));
         self.data.icon = if pressure { self.amber } else { self.normal };
-        self.send(notify)
+        if !self.send(notify) {
+            return false;
+        }
+        if self.ready == 0 {
+            self.ready = update::ready();
+        }
+        self.ready != 0
     }
     pub fn window(&self) -> H {
         self.data.window
@@ -213,6 +220,24 @@ impl Tray {
                 len: 0,
             };
             let now = GetTickCount64();
+            let a = &observer.model.engine.alerts;
+            if let Some(base) = a.baseline() {
+                let _ = write!(
+                    text,
+                    "Usual CPU load {}% | Unusual episodes {}",
+                    base, a.count
+                );
+                AppendMenuW(
+                    menu,
+                    1,
+                    0,
+                    wide::<100>(core::str::from_utf8(&text.buf[..text.len]).unwrap_or("CPU"))
+                        .as_ptr(),
+                );
+                text.len = 0;
+            } else {
+                AppendMenuW(menu, 1, 0, wide::<64>("Learning typical CPU load").as_ptr());
+            }
             observer.model.engine.describe(
                 performance::read(),
                 now,
@@ -289,6 +314,12 @@ impl Tray {
             AppendMenuW(menu, 0, 2, wide::<48>("Start app learning").as_ptr());
         }
         AppendMenuW(menu, 0x800, 0, core::ptr::null());
+        AppendMenuW(
+            menu,
+            0,
+            9,
+            wide::<64>("Check GitHub and install signed update").as_ptr(),
+        );
         setup::options(menu);
         AppendMenuW(menu, 0, 4, wide::<64>("Buy me a coffee - ezerche").as_ptr());
         AppendMenuW(menu, 0, 8, wide::<64>("About MemoryWatch Lite").as_ptr());
@@ -309,10 +340,11 @@ impl Tray {
             observer.hint.restore(GetTickCount64());
         }
         match item{
+            9=>{if !update::launch(){setup::message(w,"Windows PowerShell could not start. Download the ZIP from the official release page.",false);}},
             4=>setup::support(w),
             5|6=>setup::action(w,item),
             7=>observer.target.choose(w),
-            8=>{if setup::message(w,"Adaptive Windows performance assistant. Learns app switches locally, monitors memory pressure and helps idle apps yield memory. No telemetry. Noncommercial use.\n\nSupport development at buymeacoffee.com/ezerche?",true){setup::support(w);}},
+            8=>{if setup::message(w,"Adaptive Windows performance assistant. Learns local CPU patterns, monitors memory pressure and helps idle apps yield memory. Checks GitHub only on request. Noncommercial use.\n\nSupport development at buymeacoffee.com/ezerche?",true){setup::support(w);}},
             _=>{}
         }
         let exit = item == 1;
@@ -329,7 +361,7 @@ impl Tray {
         pressure: bool,
         observer: &mut focus::Observer,
     ) -> u32 {
-        let handles = [quit, signal];
+        let handles = [quit, signal, self.ready];
         let mut hover = 0;
         loop {
             let now = GetTickCount64();
@@ -348,10 +380,24 @@ impl Tray {
                 .chain(observer.target.deadline())
                 .min();
             let ms = deadline.map_or(u32::MAX, |d| d.saturating_sub(now) as u32);
-            match MsgWaitForMultipleObjectsEx(2, handles.as_ptr(), ms, 0x4ff, 4) {
+            match MsgWaitForMultipleObjectsEx(
+                if self.ready == 0 { 2 } else { 3 },
+                handles.as_ptr(),
+                ms,
+                0x4ff,
+                4,
+            ) {
                 0 => return 0,
                 1 => return 1,
-                2 => {}
+                2 if self.ready != 0 => {
+                    observer.target.restore();
+                    observer.hint.restore(GetTickCount64());
+                    if observer.target.restored() && observer.hint.deadline().is_none() {
+                        return 0;
+                    }
+                    continue;
+                }
+                2 | 3 => {}
                 258 => continue,
                 _ => return 3,
             }
@@ -371,7 +417,20 @@ impl Tray {
                         self.added = false;
                         self.update(free(), pressure, false);
                     }
-                    focus::CHANGED => observer.sample(m.l),
+                    focus::CHANGED => {
+                        observer.sample(m.l);
+                        let a = &mut observer.model.engine.alerts;
+                        if a.pending {
+                            a.pending = false;
+                            if !pressure && !cfg!(qa) {
+                                self.data.flags = 0x10;
+                                self.data.title = wide("Unusually high CPU load");
+                                self.data.info=wide("CPU use stayed above your usual range across app switches. If work feels slow, check Task Manager before starting more tasks.");
+                                self.data.style = 1;
+                                Shell_NotifyIconW(1, &self.data);
+                            }
+                        }
+                    }
                     0x8004 => {
                         let now = GetTickCount64();
                         if now >= hover {
@@ -389,6 +448,9 @@ impl Tray {
     pub unsafe fn close(&mut self) {
         if self.added {
             Shell_NotifyIconW(2, &self.data);
+        }
+        if self.ready != 0 {
+            CloseHandle(self.ready);
         }
         DestroyWindow(self.data.window);
         DestroyIcon(self.normal);

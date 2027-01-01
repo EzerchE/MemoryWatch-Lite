@@ -113,6 +113,8 @@ include!("hosts.rs");
 include!("learning.rs");
 include!("pool.rs");
 include!("state.rs");
+#[cfg(any(tray, selftest))]
+mod alerts;
 #[cfg(tray)]
 mod background;
 #[cfg(tray)]
@@ -125,6 +127,8 @@ mod performance;
 mod setup;
 #[cfg(tray)]
 mod tray;
+#[cfg(tray)]
+mod update;
 #[cfg(any(tray, selftest))]
 mod yielding;
 
@@ -738,6 +742,10 @@ static mut DATA: core::mem::MaybeUninit<Watch> = core::mem::MaybeUninit::zeroed(
 unsafe fn run() -> u32 {
     // Single-threaded entry. DATA contains only integer, bool and array fields.
     let watch = &mut *core::ptr::addr_of_mut!(DATA).cast::<Watch>();
+    #[cfg(all(qa, tray, launcher_probe))]
+    if cfg!(launcher_probe) {
+        return if update::launch() { 0 } else { 67 };
+    }
     #[cfg(all(qa, tray, setup_probe))]
     if cfg!(setup_probe) {
         return if setup::check() { 0 } else { 51 };
@@ -767,7 +775,12 @@ unsafe fn run() -> u32 {
     }
     if cfg!(selftest) {
         #[cfg(selftest)]
-        if !yielding::tests() || !performance::tests() || !habits::tests() || !live_tests() {
+        if !alerts::tests()
+            || !yielding::tests()
+            || !performance::tests()
+            || !habits::tests()
+            || !live_tests()
+        {
             return 20;
         }
         if !state_tests(&mut watch.learner, &mut watch.output)
@@ -816,7 +829,7 @@ unsafe fn run() -> u32 {
     }
     let mut name = [0u16; 64];
     let event = if cfg!(qa) {
-        r"Local\MemoryWatchLite.Test.v11"
+        r"Local\MemoryWatchLite.Test.v12"
     } else {
         r"Local\MemoryWatchLite.Public.v1"
     };

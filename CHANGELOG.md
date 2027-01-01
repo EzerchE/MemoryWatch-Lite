@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.12.0
+
+- Added a manual, one-click GitHub update with pinned release signatures, ZIP and image verification, graceful restart and startup recovery.
+- Added local CPU baseline learning, burst rejection, cooldown and memory-alert precedence.
+- Kept the portable ZIP to one EXE and a bilingual README. [Support development](https://buymeacoffee.com/ezerche).
+
 ## 0.11.0
 
 - One portable executable and a bilingual README with the license. The tray menu offers optional per-user setup and a separate sign-in switch.

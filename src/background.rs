@@ -57,6 +57,9 @@ pub struct Target {
     count: u32,
 }
 impl Target {
+    pub fn restored(&self) -> bool {
+        self.until == 0
+    }
     pub fn deadline(&self) -> Option<u64> {
         (self.next != 0).then_some(self.next)
     }
