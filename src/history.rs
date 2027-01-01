@@ -133,7 +133,7 @@ pub struct History {
     heavy: [u16; 6],
     used: [u16; 6],
     mib: [u16; 6],
-    dirty: bool,
+    pub(super) dirty: bool,
     saved: u64,
     pub failed: bool,
     restored: bool,
@@ -272,6 +272,7 @@ impl focus::Observer {
         self.model.import(&b[8..776], age);
         if age < 14 {
             self.target.import(&b[776..806]);
+            self.target.restore_scores(&b[847..857]);
         }
         let ram = performance::transition().total / 1024;
         for i in 0..6 {
@@ -306,6 +307,7 @@ impl focus::Observer {
         }
         b[842..846].copy_from_slice(&(performance::transition().total / 1024).to_le_bytes());
         b[846] = h.sampled as u8;
+        b[847..857].copy_from_slice(&self.target.scores());
         let check = checksum(&b[..LEN - 4]);
         b[LEN - 4..].copy_from_slice(&check.to_le_bytes());
         h.failed = !write_record(&b);
@@ -379,6 +381,7 @@ pub unsafe fn probe(o: &mut focus::Observer) -> u32 {
         if h.best() != Some(0) || h.heavy[1] != 0 {
             return 104;
         }
+        o.target.restore_scores(&[0xa3; 10]);
         o.save_history(1);
         return if !o.history.failed { 0 } else { 105 };
     }
@@ -390,7 +393,11 @@ pub unsafe fn probe(o: &mut focus::Observer) -> u32 {
 }
 #[cfg(all(qa, history_probe))]
 unsafe fn verify(o: &mut focus::Observer, a: [u8; 64], b: [u8; 64], raw: &mut [u8; LEN]) -> u32 {
-    if !o.restore_history() || !o.history.restored || o.history.best() != Some(0) {
+    if !o.restore_history()
+        || !o.history.restored
+        || o.history.best() != Some(0)
+        || o.target.scores() != [0xa3; 10]
+    {
         return 106;
     }
     o.model.event(a, 1000, 1000, Default::default());

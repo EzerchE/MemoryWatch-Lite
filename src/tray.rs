@@ -302,7 +302,7 @@ impl Tray {
             let (_, checks, applied) = observer.target.counts();
             let _ = write!(
                 t,
-                "{}  |  {} checks, {} hints ({} EcoQoS)",
+                "{}  |  {} checks, {} hints ({} EcoQoS), {} outcomes",
                 if observer.target.tempo() >= 16 {
                     "Rapid switching"
                 } else {
@@ -310,14 +310,17 @@ impl Tray {
                 },
                 checks,
                 applied,
-                observer.target.eco_count()
+                observer.target.eco_count(),
+                observer.target.outcomes
             );
             info(&t);
         } else {
             add(status, 1, 0, "Learning paused");
         }
         add(status, 0x800, 0, "");
-        add(status, 0, 19, "Advanced services (admin)...");
+        if observer.active() && observer.services.measured < observer.services.hosts {
+            add(status, 0, 19, "Analyze missing hosts (admin, 20s)...");
+        }
         add(status, 0, 8, "About");
         add(status, 0, 15, "License");
         setup::options(settings);
@@ -400,10 +403,10 @@ impl Tray {
             15=>setup::license(w),
             16=>history::review(w),
             18=>observer.services.show(w),
-            19=>update::admin_report(w),
+            19=>update::admin_report(w,observer.services.measured,observer.services.hosts),
             500..=505|510..=515=>observer.history.trim(w,item),
             7|400..=409=>observer.target.change(w,item),
-            8=>{if setup::message(w,"Adaptive Windows performance assistant. Learns habits, monitors service activity and adjusts app priorities. Native Rust updates at sign-in. Optional read-only admin service report. See Settings to opt out. Noncommercial use.\n\nSupport development at buymeacoffee.com/ezerche?",true){setup::support(w);}},
+            8=>{if setup::message(w,"Adaptive Windows performance assistant. Learns from app returns, responsiveness and pressure recovery to adjust priority timing. Native Rust updates at sign-in. Optional sustained service load analysis. See Settings to opt out. Noncommercial use.\n\nSupport development at buymeacoffee.com/ezerche?",true){setup::support(w);}},
             _=>{}
         }
         let exit = item == 1 || self.handoff;
@@ -451,6 +454,10 @@ impl Tray {
             }
             if observer.active() && now >= observer.stalls.deadline() {
                 observer.stalls.poll(now, observer.session);
+                if let Some((w, p, stall)) = observer.stalls.response.take() {
+                    observer.history.dirty |=
+                        observer.target.feedback(w, p, stall, GetTickCount64());
+                }
                 observer.services.batch();
                 continue;
             }

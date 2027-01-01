@@ -1,6 +1,6 @@
-# MemoryWatch Lite v0.20.0
+# MemoryWatch Lite v0.21.0
 
-Windows için hafif bir Rust performans yardımcısı. Kullanım alışkanlıklarını öğrenir, uygulama önceliklerini ayarlar ve servisleri inceler. Aynı EXE imzalı güncellemeleri doğrular ve isterseniz tek seferlik yönetici raporu oluşturur.
+Windows için hafif Rust yardımcısı. Uygulamaya döndüğünüzde pencerenin yanıtını ve kaynak baskısındaki değişimi değerlendirerek geçici öncelik ayarlarının zamanlamasını öğrenir. Tek EXE, yerel öğrenme ve imzalı güncellemeler.
 
 [Windows x64 indir](https://github.com/EzerchE/MemoryWatch-Lite/releases/latest/download/MemoryWatchLite.exe) · [Geliştirmeyi destekle](https://buymeacoffee.com/ezerche) · [English](https://github.com/EzerchE/MemoryWatch-Lite)
 
@@ -18,12 +18,16 @@ Eski sürüm açıksa menüsünden çıkın. **MemoryWatchLite.exe** dosyasını
 
 Kurulu kopya için **Start at Windows sign-in** açıksa **Auto-update at sign-in** varsayılan olarak açıktır. Eski sürümün tanınan başlangıç kaydı v0.20 ilk kez çalışınca güncellenir. Sonraki oturum açılışında MemoryWatch başladıktan yaklaşık 90 saniye sonra GitHub bir kez kontrol edilir. Daha yeni ve doğrulanmış bir sürüm varsa ek onay olmadan yüklenir. Yalnızca MemoryWatch yeniden başlar. **Settings → Auto-update at sign-in** ile kapatabilirsiniz. Windows başlangıcını kapatıp yeniden açmak otomatik güncellemeyi yeniden etkinleştirir.
 
-Taşınabilir kullanımda ve elle açılışta otomatik kontrol yapılmaz. **Check and update** elle kontrol eder. v0.12 ve öncesinden bir kez elle geçin. Eski sürüm v0.20.0’a geçerken kendi güncelleyicisini kullanır. Bundan sonra aynı EXE kısa süreli bir Rust işlemi olarak Windows WinHTTP ve CNG ile GitHub bildirimini, imzayı, SHA-256 özetini ve EXE sürümünü doğrular. Güncel sürümde yalnızca küçük bildirim indirilir. Otomatik kontrol sessizdir. Çevrimdışıysanız bir sonraki oturumda tekrar denenir. Uygulama güncellemek için PowerShell çalıştırmaz.
+Taşınabilir kullanımda ve elle açılışta otomatik kontrol yapılmaz. **Check and update** elle kontrol eder. v0.12 ve öncesinden bir kez elle geçin. Eski sürüm v0.21.0’a geçerken kendi güncelleyicisini kullanır. Bundan sonra aynı EXE kısa süreli bir Rust işlemi olarak Windows WinHTTP ve CNG ile GitHub bildirimini, imzayı, SHA-256 özetini ve EXE sürümünü doğrular. Güncel sürümde yalnızca küçük bildirim indirilir. Otomatik kontrol sessizdir. Çevrimdışıysanız bir sonraki oturumda tekrar denenir. Uygulama güncellemek için PowerShell çalıştırmaz.
 
 Doğrulama başarısızsa güncelleme yapılmaz. Yeni sürüm başlatılamazsa veya açılışta kapanırsa yardımcı işlem eski sürüme dönmeyi dener. Açılış doğrulanamazsa yedek EXE'nin yanında kalır. Elle geri yüklemeden önce Live'ı kapatın. Sürekli çalışan güncelleme servisi veya zamanlanmış görev yoktur.
 
 ## Servis etkinliği
-**Status → Advanced services (admin)** isteğe bağlıdır. Windows onayından sonra ayrı bir işlem yaklaşık 15 saniye boyunca salt okunur ölçüm yapar. Raporu kapattığınızda işlem de kapanır. Servisleri değiştirmez, ağ üzerinden güncelleme yapmaz ve izleyiciye yönetici yetkisi aktarmaz. Korumalı işlemlerde erişim sınırlı kalabilir. 1–2 MiB hedefi sürekli izleyicinin özel çalışma kümesi içindir. Geçici güncelleme ve rapor süreçleri ayrıca bellek kullanır.
+**Status → Analyze missing hosts (admin, 20s)** yalnızca normal ölçüm bazı servis işlemlerini okuyamadığında görünür. İsterseniz Windows onayıyla yaklaşık 20 saniyelik ayrı bir inceleme başlatın. Önceki normal ölçümle karşılaştırın. İşlem sayısı zamanla değişebilir. İki 10 saniyelik aralıkta da en yüksek asgari CPU yükünü gösteren işlem öne çıkar. Her iki aralıkta bir mantıksal çekirdeğin en az %20’sini kullanıyorsa yavaşlama tekrarlandığında inceleyin. Paylaşılan işlemlerde kaynak tüketimi tek bir servise yüklenemez. Korumalı işlemler okunamayabilir. Rapor kapanınca yetki sona erer. Servisler, izleyici ve güncelleyici değişmez. Geçici rapor ve güncelleme işlemleri 1–2 MiB sürekli özel RAM hedefinin dışındadır.
+
+### Sonuçlardan öğrenme
+
+**Status** altında *outcomes* değerlendirilen sonuç sayısıdır. Onaylanan her uygulamada bellek önceliği ve EcoQoS için ayrı risk puanları tutulur. Doğrulanmış bir müdahaleden sonra aynı pencereye en geç 30 dakika içinde dönerseniz ilk 8 saniyede mevcut yanıt denetimleri kullanılır. Takılma 6, iki yanıtla doğrulanan hızlı dönüş (60 saniye içinde) 2 puan ekler. En az üç dakika sonra iki yanıt alınır ve müdahale sonunda toparlanma ölçülmüşse puan bir azalır. Her puan beklemeyi 30 saniye uzatır (en fazla 15 puan). Dönüş olmaması başarı sayılmaz. Gözlemler neden veya hızlanma kanıtı değildir. Puanlar mevcut 864 baytlık yerel kaydın 10 baytını kullanır.
 
 
 **Status → Service activity** ekranı öğrenme açıkken yaklaşık 35 saniye sonra hazır olur. İlk ölçüm 20. saniyede başlar. Motor yaklaşık 15 dakikada bir 15 saniye arayla iki ölçüm alır. İşlem kimliğini ve başlangıç zamanını eşleştirir. Ortak işlemler bir kez sayılır. Özel bellek taahhüdü ve CPU süresi ölçülebilen işlemleri kapsar. Bunlar geri kazanılabilir RAM ve sistem CPU yüzdesi değildir.
@@ -84,4 +88,4 @@ Windows hangi sayfaların RAM'den çıkarılacağına karar verir. Yeniden okuma
 
 İlk gözlemde, geçişler sürerken yaklaşık beş dakikada bir, günlük incelemede ve normal çıkışta değişiklikler kaydedilir. Son kayıttan itibaren geçen her tam hafta için geçiş ağırlıkları yükleme sırasında yarıya iner. 30 günlük veya daha eski kayıtlar yüklenmez. Tahminler uygulama bu oturumda tekrar görüldüğünde kullanılabilir. Öğrenmeyi kapatmak geçmişi siler, izlemeyi ve otomatik optimizasyonu siz tekrar açana kadar durdurur. **Monitor memory hints** yalnızca izleyicinin kendi bellek önceliğini yönetir.
 
-[Ölçümler](https://github.com/EzerchE/MemoryWatch-Lite/blob/v0.20.0/BENCHMARK.md) · [Geliştirici araçları](https://github.com/EzerchE/MemoryWatch-Lite/blob/v0.20.0/DIAGNOSTICS.tr.md) · [Ticari olmayan kullanım lisansı](https://github.com/EzerchE/MemoryWatch-Lite/blob/v0.20.0/LICENSE) · [Kahve ısmarla](https://buymeacoffee.com/ezerche)
+[Ölçümler](https://github.com/EzerchE/MemoryWatch-Lite/blob/v0.21.0/BENCHMARK.md) · [Geliştirici araçları](https://github.com/EzerchE/MemoryWatch-Lite/blob/v0.21.0/DIAGNOSTICS.tr.md) · [Ticari olmayan kullanım lisansı](https://github.com/EzerchE/MemoryWatch-Lite/blob/v0.21.0/LICENSE) · [Kahve ısmarla](https://buymeacoffee.com/ezerche)

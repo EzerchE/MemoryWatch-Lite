@@ -52,6 +52,7 @@ pub struct Detector {
     thread: Option<u64>,
     confirmed: bool,
     pub checks: u32,
+    pub response: Option<(H, u32, bool)>,
     pub episodes: u32,
     last: u64,
     name: [u8; 24],
@@ -67,6 +68,7 @@ impl Detector {
         self.due
     }
     pub unsafe fn poll(&mut self, now: u64, session: u32) {
+        self.response = None;
         if now < self.due {
             return;
         }
@@ -112,6 +114,7 @@ impl Detector {
         self.checks = self.checks.saturating_add(1);
         if ok != 0 {
             self.interrupt();
+            self.response = Some((w, pid, false));
             return;
         }
         if self.confirmed {
@@ -142,6 +145,7 @@ impl Detector {
         } else {
             sample.available
         };
+        self.response = Some((w, pid, true));
         self.confirmed = true;
         self.episodes = self.episodes.saturating_add(1);
         self.last = end;

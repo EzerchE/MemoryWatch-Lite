@@ -659,7 +659,7 @@ pub unsafe fn prune() {
     }
 }
 #[inline(never)]
-#[cfg_attr(not(qa),allow(unused_mut))]
+#[cfg_attr(not(qa), allow(unused_mut))]
 unsafe fn worker(pid: u32) -> Result<bool> {
     if cfg!(launcher_probe) {
         return Ok(false);
@@ -781,13 +781,22 @@ unsafe fn probe(full: bool) -> Result<()> {
 pub unsafe fn dispatch(services: &mut services::Monitor) -> Option<u32> {
     let command = args();
     if eq(command, "--service-report") {
-        return Some(services.report_once());
+        return Some(services.report_once(None));
     }
     if eq(command, "--verify-release") || eq(command, "--check-only") {
         return Some(probe(eq(command, "--verify-release")).err().unwrap_or(0));
     }
     let mut parts = command.split(|&v| v == 32);
     let verb = parts.next()?;
+    if eq(verb, "--service-report") {
+        let Some(n) = parts.next().and_then(number) else {
+            return Some(40);
+        };
+        if n > 256 || parts.next().is_some() {
+            return Some(40);
+        }
+        return Some(services.report_once(Some(n)));
+    }
     let silent = eq(verb, "--auto");
     if !silent && !eq(verb, "--update") {
         return None;
@@ -809,7 +818,10 @@ pub unsafe fn dispatch(services: &mut services::Monitor) -> Option<u32> {
     }
     Some(result.err().unwrap_or(0))
 }
-pub unsafe fn admin_report(w: H) {
+pub unsafe fn admin_report(w: H, measured: u32, hosts: u32) {
+    if measured >= hosts {
+        return;
+    }
     if cfg!(qa) {
         return;
     }
@@ -820,7 +832,7 @@ pub unsafe fn admin_report(w: H) {
         w,
         wide::<12>("runas").as_ptr() as usize,
         path.as_ptr(),
-        wide::<32>("--service-report").as_ptr() as usize,
+        fmt::<40>(format_args!("--service-report {}", measured)).as_ptr() as usize,
         0,
         1,
     ) <= 32

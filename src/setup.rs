@@ -55,10 +55,11 @@ extern "system" {
         show: i32,
     ) -> H;
 }
+#[inline(never)]
 pub unsafe fn message(w: H, body: &str, ask: bool) -> bool {
     MessageBoxW(
         w,
-        wide::<384>(body).as_ptr(),
+        wide::<768>(body).as_ptr(),
         wide::<64>(env!("MWL_TITLE")).as_ptr(),
         if ask { 0x124 } else { 0x40 },
     ) == 6

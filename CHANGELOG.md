@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.21.0
+
+- Learn separate per-app delays for memory hints and EcoQoS from verified returns, response checks and pressure recovery. Reuse the existing history size and wakeups.
+- Offer the optional admin report only for incomplete service coverage. Compare coverage and rank sustained CPU load across two intervals with no service changes.
+
 ## 0.20.0
 
 - A one-shot Rust worker in the same executable replaces the PowerShell updater. Uses Windows HTTPS and CNG and retains the signed v2 release format.

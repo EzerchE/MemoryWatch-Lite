@@ -6,6 +6,14 @@ Compare matched workloads with and without each change on the same hardware, wit
 
 These are evaluation criteria. Live does not time user actions or collect system-wide disk traces.
 
+## v0.21.0 adaptive priority feedback
+
+A 120-second passive desktop run sampled the isolated monitor every 10 seconds. Private working set averaged 514 KiB and peaked at 1,012 KiB among 13 readings. Private commit peaked at 1,544 KiB. The process used 93.75 ms CPU with zero additional read or write bytes during the interval. Resident pages fluctuated substantially, so the low mean cannot be extrapolated to all sessions. The 110 KiB release EXE includes the update worker.
+
+The run observed nine switches, 62 responsiveness checks, no confirmed stalls and no eligible background targets. Passive observation suppresses external adjustments. It establishes neither a speedup nor a reduction in stalls. The standard sample measured 9 of 124 service hosts. An earlier optional elevated v0.20 report measured 125 of 125 on the same machine at a different time. The v0.21 two-interval worker ran with standard permissions. Elevated v0.21 coverage remains unverified.
+
+Controlled checks exercised separate risk scores, a confirmed stall input, quick return, stale response, delayed recovery with and without pressure relief, and cross-process history restore. A separate idle fixture tested reversible Windows priority and EcoQoS changes. Synthetic CPU traces distinguished a burst from sustained use and rejected counter regression. Isolated update replacement and rollback passed.
+
 ## v0.20.0 native Rust update worker
 
 Three checks per implementation fetched and verified the same public v0.19.0 manifest before publication. Values below are medians. The Rust EXE ran with --check-only. The compatibility client ran under Windows PowerShell 5.1 with -ManifestOnly. Each run used a fresh process. A 20 ms sampler read the process peak total working set, including shared pages. CPU time is cumulative process time. Network, cache and scheduling differences can influence these small sequential samples.

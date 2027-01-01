@@ -105,6 +105,57 @@ struct Return {
     quick: u8,
     samples: u8,
     penalty: u8,
+    risk: [u8; 2],
+    trial: Trial,
+}
+// A trial belongs to one verified window. No observations survive a context break.
+#[derive(Default, Clone, Copy)]
+struct Trial {
+    start: u64,
+    returned: u64,
+    mode: usize,
+    recovered: bool,
+    replied: bool,
+}
+impl Return {
+    fn back(&mut self, now: u64) {
+        let t = &mut self.trial;
+        if t.start != 0 && t.returned == 0 && now > t.start && now - t.start <= 1_800_000 {
+            t.returned = now;
+        }
+    }
+    fn observe(&mut self, now: u64, stall: bool) -> bool {
+        let t = self.trial;
+        if t.returned == 0 || now < t.returned {
+            return false;
+        }
+        if now - t.returned > 8000 {
+            self.trial = Trial::default();
+            return false;
+        }
+        if !stall && (!t.replied || now - t.returned < 2000) {
+            self.trial.replied = true;
+            return false;
+        }
+        self.trial = Trial::default();
+        let delay = t.returned - t.start;
+        let risk = &mut self.risk[t.mode];
+        // Asymmetric online loss: a stall outweighs several clean recoveries.
+        *risk = if stall {
+            (*risk + 6).min(15)
+        } else if delay <= 60000 {
+            (*risk + 2).min(15)
+        } else if delay >= 180000 && t.recovered {
+            risk.saturating_sub(1)
+        } else {
+            return false;
+        };
+        true
+    }
+    fn allows(&self, cpu: bool, tempo: u8, now: u64) -> bool {
+        now.saturating_sub(self.away) >= self.guard(tempo) + 30000 * self.risk[cpu as usize] as u64
+    }
+    // Existing switch timing is learned separately.
 }
 impl Return {
     fn revisit(&mut self, now: u64) {
@@ -148,6 +199,7 @@ impl Policy {
         for a in &mut self.apps {
             a.away = 0;
             a.hinted = 0;
+            a.trial = Trial::default();
         }
     }
     fn transition(&mut self, event: habits::Change, now: u64) {
@@ -156,7 +208,9 @@ impl Policy {
             habits::Change::Same => return,
             habits::Change::Switch => {
                 if self.active != 0 {
-                    self.apps[self.active - 1].away = now;
+                    let a = &mut self.apps[self.active - 1];
+                    a.away = now;
+                    a.trial = Trial::default();
                     self.active = 0;
                 }
                 if self.switched != 0 {
@@ -188,10 +242,41 @@ pub struct Target {
     lease: Lease,
     slot: usize,
     cursor: usize,
+    baseline: performance::Snapshot,
+    pub outcomes: u32,
     observed: u32,
     checks: u32,
 }
 impl Target {
+    pub fn scores(&self) -> [u8; 10] {
+        self.policy.apps.map(|a| a.risk[0] | a.risk[1] << 4)
+    }
+    pub fn restore_scores(&mut self, data: &[u8]) {
+        for (a, &v) in self.policy.apps.iter_mut().zip(data) {
+            a.risk = [v & 15, v >> 4];
+        }
+    }
+    pub unsafe fn feedback(&mut self, w: H, id: u32, stall: bool, now: u64) -> bool {
+        let Some(i) = self.policy.active.checked_sub(1) else {
+            return false;
+        };
+        let s = self.seen[i];
+        let a = &mut self.policy.apps[i];
+        if a.trial.returned == 0 || (s.window, s.id) != (w, id) || self.lease.failed {
+            return false;
+        }
+        let h = OpenProcess(0x1000, 0, id);
+        if h == 0 {
+            return false;
+        }
+        let valid = identity(h, i) == Some(s.born);
+        CloseHandle(h);
+        if valid && a.observe(now, stall) {
+            self.outcomes = self.outcomes.saturating_add(1);
+            return true;
+        }
+        false
+    }
     pub fn export(&self, data: &mut [u8]) {
         for (a, row) in self.policy.apps.iter().zip(data.chunks_exact_mut(3)) {
             row.copy_from_slice(&[a.quick, a.samples, a.penalty]);
@@ -310,6 +395,7 @@ impl Target {
         if !self.accepts(i) || window != GetForegroundWindow() || pid(window) != id {
             return;
         }
+        let old = self.seen[i];
         self.seen[i] = Seen::default();
         let h = OpenProcess(0x1000, 0, id);
         if h == 0 {
@@ -322,7 +408,14 @@ impl Target {
                 born,
                 at: GetTickCount64(),
             };
-            self.policy.apps[i].revisit(self.seen[i].at);
+            let a = &mut self.policy.apps[i];
+            if (old.window, old.id, old.born) == (window, id, born) {
+                a.back(self.seen[i].at)
+            } else {
+                a.trial = Trial::default();
+                a.hinted = 0;
+            }
+            a.revisit(self.seen[i].at);
             self.policy.active = i + 1;
             self.observed = self.observed.saturating_add(1);
         }
@@ -330,6 +423,25 @@ impl Target {
     }
     pub unsafe fn restore(&mut self) {
         self.lease.restore();
+        let t = &mut self.policy.apps[self.slot].trial;
+        if self.lease.handle != 0
+            && t.start != 0
+            && !self.lease.failed
+            && self.lease.until == 0
+            && t.returned == 0
+        {
+            let dt = GetTickCount64().saturating_sub(t.start);
+            if (4000..=15000).contains(&dt) {
+                let end = performance::transition();
+                t.recovered = if t.mode == 1 {
+                    end.load(self.baseline).is_some_and(|p| p < 60)
+                } else {
+                    end.total != 0
+                        && end.total == self.baseline.total
+                        && end.available >= self.baseline.available + 32
+                };
+            }
+        }
         if self.lease.handle != 0
             && (self.restored() || WaitForSingleObject(self.lease.handle, 0) == 0)
         {
@@ -343,6 +455,7 @@ impl Target {
     }
     pub unsafe fn clear(&mut self) {
         self.restore();
+        self.outcomes = 0;
         self.policy = Policy::default();
         self.seen.fill(Seen::default());
     }
@@ -375,6 +488,9 @@ impl Target {
                     continue;
                 }
                 let cpu = pressure && self.policy.cold(i);
+                if !self.policy.apps[i].allows(cpu, self.policy.tempo, now) {
+                    continue;
+                }
                 if !cpu && !Lease::tight(performance::transition()) {
                     continue;
                 }
@@ -437,6 +553,12 @@ impl Target {
         }
         self.lease.step(now);
         if self.lease.count != before {
+            self.baseline = performance::transition();
+            self.policy.apps[self.slot].trial = Trial {
+                start: now,
+                mode: self.lease.cpu_mode as usize,
+                ..Default::default()
+            };
             self.policy.apps[self.slot].hinted = now;
         }
         if self.lease.next == 0 {
@@ -650,6 +772,43 @@ impl Lease {
 // window state without moving the user's focus or consuming system memory.
 #[cfg(all(qa, bg_probe))]
 pub unsafe fn probe(t: &mut Target, model: &mut habits::Model) -> u32 {
+    let mut a = Return::default();
+    a.away = 1;
+    a.trial.start = 100;
+    a.back(200);
+    if !a.observe(300, true)
+        || a.observe(400, true)
+        || a.risk != [6, 0]
+        || a.allows(false, 0, 130000)
+        || !a.allows(true, 0, 130000)
+    {
+        return 121;
+    }
+    for (mode, recovered, delay, expected) in [
+        (1, false, 100, [6, 2]),
+        (0, false, 200000, [6, 2]),
+        (0, true, 200000, [5, 2]),
+    ] {
+        a.trial = Trial {
+            start: 10,
+            mode,
+            recovered,
+            ..Default::default()
+        };
+        a.back(10 + delay);
+        if a.observe(100 + delay, false) {
+            return 122;
+        }
+        a.observe(2200 + delay, false);
+        if a.risk != expected {
+            return 123;
+        }
+    }
+    a.trial.start = 10;
+    a.back(20);
+    if a.observe(10000, true) || a.risk != [5, 2] {
+        return 124;
+    }
     let mut val = [0u16; 16];
     let n = setup::GetEnvironmentVariableW(
         wide::<32>("MWL_IDLE_FIXTURE").as_ptr(),

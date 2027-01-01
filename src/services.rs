@@ -192,11 +192,31 @@ pub struct Monitor {
     scratch: [u64; SCRATCH / 8],
     pub commit: u64,
     pub cpu_ms: u64,
-    result: [u8; 384],
+    // Only the on-demand process touches the middle snapshot.
+    middle: [Sample; 256],
+    split: u64,
+    normal: Option<u32>,
+    result: [u8; 640],
     len: usize,
 }
+// CPU time is in 100 ns units, wall time in ms. A single burst is insufficient.
+fn sustained(cpu: [u64; 3], at: [u64; 3]) -> Option<u64> {
+    let rate = |i: usize| {
+        cpu[i + 1]
+            .checked_sub(cpu[i])?
+            .checked_div(at[i + 1].checked_sub(at[i])?.checked_mul(100)?)
+    };
+    Some(rate(0)?.min(rate(1)?))
+}
 impl Monitor {
-    pub unsafe fn report_once(&mut self) -> u32 {
+    pub unsafe fn report_once(&mut self, normal: Option<u32>) -> u32 {
+        if cfg!(qa)
+            && (sustained([0, 80000000, 80000000], [0, 10000, 20000]) != Some(0)
+                || sustained([0, 50000000, 90000000], [0, 10000, 20000]) != Some(40)
+                || sustained([1, 0, 1], [0, 1, 2]).is_some())
+        {
+            return 52;
+        }
         let pause = CreateEventW(0, 0, 0, core::ptr::null());
         if pause == 0 {
             return 50;
@@ -204,7 +224,15 @@ impl Monitor {
         self.due = 1;
         self.tick(GetTickCount64());
         if self.start != 0 {
-            WaitForSingleObject(pause, 15000);
+            self.normal = normal;
+            WaitForSingleObject(pause, 10000);
+            self.split = GetTickCount64();
+            for (i, b) in self.base[..self.n].iter().enumerate() {
+                if let Some((s, _)) = sample(b.pid) {
+                    self.middle[i] = s;
+                }
+            }
+            WaitForSingleObject(pause, 10000);
             self.tick(GetTickCount64());
             while self.pending != 0 {
                 self.batch();
@@ -224,6 +252,8 @@ impl Monitor {
     pub fn reset(&mut self) {
         self.due = 0;
         self.start = 0;
+        self.hosts = 0;
+        self.measured = 0;
         self.n = 0;
         self.len = 0;
         self.result.fill(0);
@@ -279,7 +309,7 @@ impl Monitor {
             "Collecting two read-only service snapshots. Open again in about 40 seconds."
         };
         unsafe {
-            let mut b = [0; 512];
+            let mut b = [0; 768];
             let mut t = Text {
                 buf: &mut b,
                 len: 0,
@@ -327,6 +357,7 @@ impl Monitor {
             self.n = 0;
             self.due = now + 15_000;
         }
+        let deep = self.split != 0;
         let mut high = None;
         let (mut hosts, mut measured, mut shared, mut commit, mut cpu) = (0, 0, 0, 0u64, 0u64);
         let mut running = 0;
@@ -356,15 +387,29 @@ impl Monitor {
                 }
                 continue;
             }
-            let Some(old) = self.base[..self.n]
+            let Some(k) = self.base[..self.n]
                 .iter()
-                .find(|v| v.pid == r.pid && v.born == s.born)
+                .position(|v| v.pid == r.pid && v.born == s.born)
             else {
                 continue;
             };
+            let old = self.base[k];
             let Some(delta) = s.cpu.checked_sub(old.cpu) else {
                 continue;
             };
+            let mut floor = 0;
+            if deep {
+                let mid = self.middle[k];
+                if mid.pid != s.pid || mid.born != s.born {
+                    continue;
+                }
+                let Some(rate) =
+                    sustained([old.cpu, mid.cpu, s.cpu], [self.start, self.split, now])
+                else {
+                    continue;
+                };
+                floor = rate;
+            }
             measured += 1;
             commit += mem;
             cpu += delta;
@@ -373,7 +418,7 @@ impl Monitor {
             } else {
                 s.io.checked_sub(old.io)
             };
-            let score = (delta, mem);
+            let score = (floor, delta, mem);
             if high.is_none_or(|(best, _, _, _)| score > best) {
                 high = Some((score, i, group, io));
             }
@@ -411,11 +456,32 @@ impl Monitor {
             len: 0,
         };
         let _=write!(t,"{} visible running services in {} processes ({} shared). Measured {} over {} s.\n{} MiB private commit, {} ms CPU.\n",running,hosts,shared,measured,dt/1000,commit,self.cpu_ms);
-        if let Some(((delta, mem), i, group, io)) = high {
+        if deep {
+            if let Some(n) = self.normal {
+                let _ = write!(
+                    t,
+                    "Earlier standard sample measured {} hosts. Counts can change.\n",
+                    n
+                );
+            }
+        }
+        if let Some(((floor, delta, mem), i, group, io)) = high {
+            if deep {
+                let _ = write!(
+                    t,
+                    "Highest sustained CPU (lower of two intervals) {}% of one core.\n{}",
+                    floor,
+                    if floor >= 20 {
+                        "Review this host if slowdowns recur. No changes made."
+                    } else {
+                        "No sustained CPU use above threshold (20%) detected among measured hosts."
+                    }
+                );
+            }
             let r = &rows[i];
             let _ = write!(
                 t,
-                "\nTop CPU host PID {} | {} ms, {} MiB",
+                "\nSelected host PID {} | {} ms, {} MiB",
                 r.pid,
                 delta / 10000,
                 mem
