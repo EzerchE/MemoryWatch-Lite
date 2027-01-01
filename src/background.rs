@@ -2,6 +2,8 @@
 mod discovery;
 #[path = "dynamic.rs"]
 mod dynamic;
+#[path = "endpoints.rs"]
+mod endpoints;
 const SLOTS: usize = COUNT + dynamic::EXTRA;
 use super::*;
 use tray::wide;
@@ -628,6 +630,15 @@ impl Target {
         key[..b.len()].copy_from_slice(b);
         !model.protected(&key, now)
     }
+    fn cpu_allowed(&self, i: usize, now: u64, pressure: bool) -> bool {
+        pressure
+            && self.policy.cold(i)
+            && if i < COUNT {
+                !self.survey.discovered(i)
+            } else {
+                self.survey.cpu_ready(i, now) && self.policy.apps[i].risk[1] < 6
+            }
+    }
     pub unsafe fn tick(&mut self, model: &habits::Model) {
         if !self.enabled() || model.engine.context.protect(GetTickCount64()) {
             self.restore();
@@ -653,12 +664,11 @@ impl Target {
                 if !self.eligible(i, now, model) {
                     continue;
                 }
-                let cpu =
-                    i < COUNT && pressure && !self.survey.discovered(i) && self.policy.cold(i);
+                let cpu = self.cpu_allowed(i, now, pressure);
                 if !self.policy.apps[i].allows(cpu, self.policy.tempo, now) {
                     continue;
                 }
-                if !cpu && !tight {
+                if !cpu && (!tight || !self.survey.memory_ready(i, now)) {
                     continue;
                 }
                 let app = self.seen[i];
@@ -675,7 +685,7 @@ impl Target {
                     || priority(h) != Some(5)
                     || !discovery::ordinary(h)
                     || (!cpu && mib < 16)
-                    || !self.survey.consistent(i, h)
+                    || !self.survey.consistent(i, h, cpu, now)
                 {
                     CloseHandle(h);
                     continue;
@@ -693,6 +703,7 @@ impl Target {
                 }
                 best = score;
                 self.lease.cpu_mode = cpu;
+                self.lease.light_cpu = cpu && i >= COUNT;
                 self.lease.load = performance::transition();
                 self.slot = i;
                 self.lease.handle = h;
@@ -709,7 +720,7 @@ impl Target {
         if !self.eligible(self.slot, now, model)
             || WaitForSingleObject(self.lease.handle, 0) != 258
             || (if self.lease.cpu_mode {
-                !pressure || !self.policy.cold(self.slot)
+                !self.cpu_allowed(self.slot, now, pressure)
             } else {
                 !Lease::tight(performance::transition())
             })
@@ -739,12 +750,24 @@ impl Target {
                         || discovery::private_mib(self.lease.handle).unwrap_or(0)
                             < dynamic::FLOOR))
                 || !discovery::ordinary(self.lease.handle)
-                || !self.survey.consistent(self.slot, self.lease.handle)
+                || !self
+                    .survey
+                    .consistent(self.slot, self.lease.handle, self.lease.cpu_mode, now)
                 || (!self.lease.cpu_mode
                     && discovery::private_mib(self.lease.handle).unwrap_or(0) < 16)
                 || !app.minimized())
         {
             self.restore();
+            return;
+        }
+        // A failed local endpoint check is never evidence of inactivity.
+        if self.slot >= COUNT
+            && self.lease.next != 0
+            && now >= self.lease.next
+            && !endpoints::offline(app.id)
+        {
+            self.restore();
+            self.lease.cooldown = now + 120000;
             return;
         }
         self.lease.step(now);
@@ -852,6 +875,8 @@ struct Lease {
     effect: benefit::ResultKind,
     cpu: CpuLease,
     cpu_mode: bool,
+    light_cpu: bool,
+    checked: u64,
     load: performance::Snapshot,
     handle: H,
     next: u64,
@@ -904,8 +929,13 @@ impl Lease {
             self.restore();
             return;
         };
+        let quiet = if self.light_cpu {
+            discovery::light(self.baseline, current, now.saturating_sub(self.checked))
+        } else {
+            current == self.baseline
+        };
         if self.until != 0 {
-            let intact = current == self.baseline
+            let intact = quiet
                 && if self.cpu_mode {
                     self.cpu.intact(h)
                 } else {
@@ -917,6 +947,8 @@ impl Lease {
                 }
                 self.restore();
             } else {
+                self.checked = now;
+                self.baseline = current;
                 self.next = (now + 2000).min(self.until);
             }
             return;
@@ -925,11 +957,12 @@ impl Lease {
             self.next = 0;
             return;
         }
-        if self.next != 0 && current != self.baseline {
+        if self.next != 0 && !quiet {
             self.next = 0;
             return;
         }
         if self.next == 0 {
+            self.checked = now;
             self.pair.begin(h);
             self.effect = Default::default();
             self.baseline = current;
@@ -949,6 +982,8 @@ impl Lease {
             return;
         }
         if self.cpu_mode {
+            self.checked = now;
+            self.baseline = current;
             if !self.cpu.apply(h) {
                 self.restore();
                 return;
@@ -1104,6 +1139,9 @@ pub unsafe fn probe(t: &mut Target, model: &mut habits::Model) -> u32 {
     {
         return 62;
     }
+    if !endpoints::tests(id) {
+        return 145;
+    }
     if !dynamic::tests(t, h) {
         return 143;
     }
@@ -1241,6 +1279,7 @@ pub unsafe fn probe(t: &mut Target, model: &mut habits::Model) -> u32 {
         return 124;
     }
     t.cpu_mode = true;
+    t.light_cpu = true;
     t.step(20000);
     t.step(35000);
     if !t.cpu.intact(h) || t.cpu.count != 1 || priority(h) != Some(5) {
@@ -1259,7 +1298,26 @@ pub unsafe fn probe(t: &mut Target, model: &mut habits::Model) -> u32 {
     if GetPriorityClass(h) != 0x40 || qos(h) != Some(AUTO) || SetPriorityClass(h, NORMAL) == 0 {
         return 128;
     }
+    if automatic_probe() {
+        t.cooldown = 0;
+        t.step(GetTickCount64());
+        WaitForSingleObject(h, 15100);
+        t.step(GetTickCount64());
+        if !t.cpu.intact(h) {
+            t.restore();
+            return 146;
+        }
+        for _ in 0..5 {
+            WaitForSingleObject(h, 2010);
+            t.step(GetTickCount64());
+        }
+        if t.cpu.held() || GetPriorityClass(h) != NORMAL || qos(h) != Some(AUTO) || t.failed {
+            t.restore();
+            return 147;
+        }
+    }
     t.cpu_mode = false;
+    t.light_cpu = false;
     t.count = 0;
     t.cooldown = 0;
     let event = CreateEventW(0, 1, 0, core::ptr::null());

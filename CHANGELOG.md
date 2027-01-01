@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.29.0
+
+- Extend reversible EcoQoS and below-normal CPU priority to eligible dynamically discovered apps after observed returns, three minutes of light CPU activity and pressure confirmation.
+- Keep memory and CPU eligibility separate. Block risky CPU trials and protect known connectivity, browser and messaging tools.
+- Veto dynamic changes when the target owns a local TCP or UDP endpoint or the check fails. No address logging or continuous network monitoring.
+- Preserve startup confirmation, existing history and exclusions.
+
 ## 0.28.0
 
 - Discover minimized desktop apps outside the 18 built-in profiles. Eight bounded session slots use existing wakeups.

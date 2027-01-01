@@ -794,7 +794,7 @@ unsafe fn run() -> u32 {
         WaitForSingleObject(
             h,
             if background::automatic_probe() {
-                215000
+                240000
             } else if background::delayed_probe() {
                 205000
             } else {

@@ -31,9 +31,18 @@ struct Evidence {
     id: u32,
     born: u64,
     since: u64,
+    light_since: u64,
+    work_at: u64,
     at: u64,
     counters: [u64; 4],
     mib: u32,
+}
+// At most 2% of one logical processor per interval. No I/O changes.
+pub(super) fn light(old: [u64; 4], new: [u64; 4], ms: u64) -> bool {
+    old[1..] == new[1..]
+        && new[0]
+            .checked_sub(old[0])
+            .is_some_and(|ticks| ticks <= ms.saturating_mul(200))
 }
 impl Evidence {
     fn record(&mut self, s: Seen, counters: [u64; 4], mib: u32) {
@@ -52,12 +61,37 @@ impl Evidence {
         self.mib = mib;
     }
     fn add(&mut self, app: Seen, counters: [u64; 4], mib: u32, dynamic: bool) {
+        if dynamic {
+            let dt = app.at.saturating_sub(self.at);
+            if (self.id, self.window, self.born) != (app.id, app.window, app.born)
+                || !(1..=45000).contains(&dt)
+                || self.mib != mib
+                || mib < dynamic::FLOOR
+                || !light(self.counters, counters, dt)
+            {
+                self.light_since = app.at;
+                self.work_at = 0;
+            } else if self.counters[0] != counters[0] {
+                self.work_at = app.at
+            }
+        }
         if dynamic && (self.mib != mib || mib < dynamic::FLOOR) {
             self.since = app.at
         }
         self.record(app, counters, mib)
     }
+    fn cpu_ready(&self, now: u64) -> bool {
+        self.light_since != 0
+            && self.at.saturating_sub(self.light_since) >= 180000
+            && self.mib >= dynamic::FLOOR
+            && self.work_at != 0
+            && now.saturating_sub(self.work_at) <= 90000
+            && (self.at..=self.at + 45000).contains(&now)
+    }
     fn qualifies(&self, now: u64, i: usize) -> bool {
+        self.memory_ready(now, i) || (i >= COUNT && self.cpu_ready(now))
+    }
+    fn memory_ready(&self, now: u64, i: usize) -> bool {
         self.ready(now)
             && (i < COUNT
                 || (self.at.saturating_sub(self.since) >= 180000 && self.mib >= dynamic::FLOOR))
@@ -90,11 +124,23 @@ impl Survey {
     pub fn allows(&self, i: usize, now: u64) -> bool {
         !self.discovered(i) || self.evidence[i].qualifies(now, i)
     }
-    pub fn consistent(&self, i: usize, h: H) -> bool {
+    pub fn cpu_ready(&self, i: usize, now: u64) -> bool {
+        self.discovered(i) && self.evidence[i].cpu_ready(now)
+    }
+    pub fn memory_ready(&self, i: usize, now: u64) -> bool {
+        !self.discovered(i) || self.evidence[i].memory_ready(now, i)
+    }
+    pub fn consistent(&self, i: usize, h: H, cpu: bool, now: u64) -> bool {
         !self.discovered(i)
             || unsafe {
-                activity(h) == Some(self.evidence[i].counters)
-                    && (i < COUNT || private_mib(h) == Some(self.evidence[i].mib))
+                activity(h).is_some_and(|current| {
+                    let e = &self.evidence[i];
+                    if cpu && i >= COUNT {
+                        light(e.counters, current, now.saturating_sub(e.at))
+                    } else {
+                        current == e.counters
+                    }
+                }) && (i < COUNT || private_mib(h) == Some(self.evidence[i].mib))
             }
     }
 }
@@ -255,8 +301,13 @@ impl Target {
             let e = &mut self.survey.evidence[i];
             e.add(app, counters, mib, i >= COUNT);
             if e.qualifies(now, i) {
-                self.seen[i] = Seen { at: e.since, ..app };
-                self.policy.apps[i].away = e.since;
+                let since = if i >= COUNT && e.cpu_ready(now) {
+                    e.light_since
+                } else {
+                    e.since
+                };
+                self.seen[i] = Seen { at: since, ..app };
+                self.policy.apps[i].away = since;
                 self.survey.automatic |= 1 << i;
                 self.survey.qualified += 1;
             }
@@ -326,6 +377,27 @@ pub(super) fn tests() -> bool {
     if other.qualifies(app.at, COUNT) {
         return false;
     }
+    let mut c = Evidence::default();
+    let mut app = s;
+    for n in 0..=6 {
+        app.at = 1 + 30000 * n;
+        c.add(app, [6000000 * n, 1, 2, 3], 32, true);
+        if c.cpu_ready(app.at) != (n == 6) || c.memory_ready(app.at, COUNT) {
+            return false;
+        }
+    }
+    let saved = c;
+    for counters in [[42000001, 1, 2, 3], [36000001, 2, 2, 3], [1, 1, 2, 3]] {
+        c = saved;
+        app.at = 210001;
+        c.add(app, counters, 32, true);
+        if c.cpu_ready(app.at) {
+            return false;
+        }
+    }
+    if saved.cpu_ready(225002) || light([0; 4], [400001, 0, 0, 0], 2000) {
+        return false;
+    }
     let old = e;
     for change in 0..6 {
         let mut a = old;
@@ -391,6 +463,34 @@ pub(super) unsafe fn replay(t: &mut Target, model: &mut habits::Model, id: u32, 
             t.policy.apps[i].away = e.since;
             t.survey.automatic |= 1 << i;
             if !t.eligible(i, now, model) {
+                return false;
+            }
+            if t.cpu_allowed(i, now, true) {
+                return false;
+            }
+            // Replay light CPU work without inducing actual CPU pressure.
+            let mut light = Evidence::default();
+            for k in 0..=6 {
+                light.add(
+                    Seen {
+                        at: now - 180000 + k * 30000,
+                        ..s
+                    },
+                    [k * 1000000, 0, 0, 0],
+                    32,
+                    true,
+                );
+            }
+            t.survey.evidence[i] = light;
+            if t.cpu_allowed(i, now, true) || t.survey.memory_ready(i, now) {
+                return false;
+            }
+            t.policy.apps[i].samples = 2;
+            if !t.cpu_allowed(i, now, true) || t.cpu_allowed(i, now, false) {
+                return false;
+            }
+            t.policy.apps[i].risk[1] = 6;
+            if t.cpu_allowed(i, now, true) {
                 return false;
             }
             t.change(0, 430);

@@ -1,6 +1,6 @@
-# MemoryWatch Lite v0.28.0
+# MemoryWatch Lite v0.29.0
 
-A lightweight Rust assistant for Windows. It discovers minimized desktop apps, temporarily adjusts memory priority under pressure and checks outcomes when you return.
+A lightweight Rust assistant for Windows. It learns how you return to minimized apps and evaluates temporary CPU, EcoQoS and memory priority changes under pressure. New candidates also get a local network check.
 
 [Download for Windows x64](https://github.com/EzerchE/MemoryWatch-Lite/releases/latest/download/MemoryWatchLite.exe) · [Buy me a coffee](https://buymeacoffee.com/ezerche) · [Türkçe](https://github.com/EzerchE/MemoryWatch-Lite/blob/main/README.tr.md)
 
@@ -38,7 +38,7 @@ Exit any older monitor. Download **MemoryWatchLite.exe** to a writable local fol
 
 With **Start at Windows sign-in** enabled, the installed copy defaults to **Auto-update at sign-in**. On first run v0.20 upgrades its recognized older startup entry. From the next sign-in it checks GitHub once about 90 seconds after launch. A newer verified release installs without another prompt. Only MemoryWatch restarts. Turn this off under **Settings → Auto-update at sign-in**. Disabling and re-enabling Windows startup enables automatic updates again.
 
-Portable and manual launches skip automatic checks. Use **Check and update** for a manual check. Upgrade from v0.12 or earlier manually once. The previous release uses its own updater to reach v0.28.0. Subsequent updates use the same EXE as a short-lived Rust worker with Windows WinHTTP and CNG. It verifies the pinned signature, SHA-256 digest and EXE version. An up-to-date check downloads just the manifest. Automatic checks are silent and retry next sign-in if offline. The app launches no PowerShell for updates.
+Portable and manual launches skip automatic checks. Use **Check and update** for a manual check. Upgrade from v0.12 or earlier manually once. The previous release uses its own updater to reach v0.29.0. Subsequent updates use the same EXE as a short-lived Rust worker with Windows WinHTTP and CNG. It verifies the pinned signature, SHA-256 digest and EXE version. An up-to-date check downloads just the manifest. Automatic checks are silent and retry next sign-in if offline. The app launches no PowerShell for updates.
 
 If verification fails the running copy stays in place. If the replacement fails to launch or exits during startup, the helper attempts to restore the previous copy. If startup remains uncertain, it leaves the backup beside the EXE. Exit Live before recovering a backup manually. No update service, scheduled task or periodic network check is installed.
 
@@ -101,7 +101,7 @@ The menu shows the learned average and qualifying episodes. Quiet desktops with 
 
 With learning and automatic optimization on, the monitor reuses active-session wakeups to inspect up to 16 distinct minimized processes no more than once every 30 seconds. **Status** reports the latest scan. **Minimized** counts inspected processes, **supported** counts initial matches and **idle** counts newly discovered instances with sustained inactivity. These counts do not indicate changes made.
 
-- An already minimized instance must keep the same window, PID and creation time with unchanged CPU time and I/O operation counts over at least two minutes. A gap over 45 seconds resets the evidence. Discovery alone only permits consideration for a memory hint. All memory hints require at least 16 MiB of private working set.
+- For built-in profiles, an already minimized instance must keep the same window, PID and creation time with unchanged CPU time and I/O operation counts over at least two minutes. A gap over 45 seconds resets the evidence. Discovery alone only permits consideration for a memory hint. All memory hints require at least 16 MiB of private working set.
 - The monitor remembers one recently focused instance per supported executable for up to 30 minutes. Ranking favors time beyond the learned wait, private footprint and prior foreground use. Elevated targets, service hosts and processes with children are skipped. Another 15-second idle check precedes a change.
 - Built-in profiles cover Notepad, Paint, Calculator, Photos, Character Map, SumatraPDF, IrfanView, ImageGlass, XnView MP, JPEGView, XPS Viewer, XnView Classic, FastStone Image Viewer, Honeyview and WinDjView. The 18 entries include variants. These names cannot fall back to dynamic discovery to bypass a path check or exclusion.
 
@@ -109,8 +109,15 @@ With learning and automatic optimization on, the monitor reuses active-session w
 
 - Up to eight more executable names can be tracked at a time. Candidates are minimized desktop apps under Program Files or Program Files (x86) on drive C, running at normal priority in the same logon session. Custom locations, long or non-ASCII relative paths, elevated or critical processes and Windows job members are skipped. At final confirmation the parent PID must match the desktop shell, the process must have no children and the service check must pass.
 - Known browsers, developer tools, media apps, communication and transfer tools, and names or folders suggesting sensitive tasks are filtered out. These heuristics cannot identify every workload. Exclude critical applications.
-- The same window, PID and creation time must remain stable for at least three minutes. CPU time and I/O operation counts must remain unchanged. Private resident memory must stay in the same whole-MiB bucket at or above 32 MiB. A sampling gap over 45 seconds resets evidence. A final 15-second idle check follows.
-- Newly discovered candidates can only receive temporary memory priority hints under low headroom. They cannot receive CPU priority or EcoQoS changes. The monitor never suspends or terminates these apps and adds no helper service or timer.
+- Memory hints require three minutes of unchanged CPU time and I/O counts for the same window and process. Both modes require stable private working set in whole MiB at or above 32 MiB. Gaps over 45 seconds reset the evidence.
+- CPU eligibility allows light work over the same three minutes, at most 2% of one logical processor in each interval, with unchanged I/O counters. Some CPU work must have been observed in the last 90 seconds. A fully idle process needs no CPU adjustment. A CPU risk score of six or more blocks further CPU trials for that candidate.
+- Before applying either change to a new candidate and at scheduled checks during the change, the Rust monitor checks local IPv4 and IPv6 [TCP](https://learn.microsoft.com/en-us/windows/win32/api/iphlpapi/nf-iphlpapi-getextendedtcptable) and [UDP](https://learn.microsoft.com/en-us/windows/win32/api/iphlpapi/nf-iphlpapi-getextendedudptable) ownership tables. A matching endpoint, including a listener, or an unsuccessful check skips the change or requests restoration. The scratch buffer is capped at 128 KiB. No addresses are saved. No additional timer or service is installed.
+
+### Apps you use indirectly
+
+An unopened window alone does not establish that an app is unnecessary. For example, browsing files over a VPN can use a service without bringing its client to the foreground. Known VPN, messaging and browser apps are filtered out of dynamic discovery. Windows services are never stopped. Preferring one browser does not change another browser’s startup setting. A supported game client may prompt a startup review. Changing its entry requires confirmation.
+
+Endpoint checks are per process and per sample. They cannot attribute traffic handled by another service and can miss short connections between checks. Use **Settings → Excluded apps** for critical workloads.
 
 No training step is needed. The local model starts with a two-minute grace period after you leave an app. After two observed returns it adapts the delay using recent return times. Rapid switches extend protection across apps. **Status** shows **Rapid switching** when the recent pace is high.
 
@@ -120,9 +127,9 @@ Returning within one minute of a confirmed hint adds extra protection for that a
 
 With **Automatic optimization** enabled, a recent CPU sample must reach 85% and exceed the learned baseline by at least ten percentage points after eight valid intervals. The app needs at least two observed returns, a low quick-return score and no extra protection penalty. Rapid switching, active work and the predicted next app block CPU changes.
 
-The same minimized-window and 15-second CPU and I/O inactivity checks apply. System load must still average at least 75% during confirmation. Only normal-priority processes with Windows-managed throttling qualify for [EcoQoS](https://learn.microsoft.com/en-us/windows/win32/api/processthreadsapi/nf-processthreadsapi-setprocessinformation) and below-normal CPU priority for up to about ten seconds. CPU and memory hints are mutually exclusive per target. Activity, foreground return or a load sample below 60% triggers early restoration. External priority changes are respected. **Status** counts EcoQoS applications. A forced monitor exit can prevent restoration.
+The app must remain minimized through a final 15-second check. Built-in profiles must be idle. Dynamic CPU candidates must remain within the light-work limit with unchanged I/O counts. System load must still average at least 75% during confirmation. Only normal-priority processes with Windows-managed throttling qualify for [EcoQoS](https://learn.microsoft.com/en-us/windows/win32/api/processthreadsapi/nf-processthreadsapi-setprocessinformation) and below-normal CPU priority for up to about ten seconds. CPU and memory hints are mutually exclusive per target. Excess activity, foreground return or a load sample below 60% triggers early restoration. External priority changes are respected. **Status** counts EcoQoS applications. A forced monitor exit can prevent restoration.
 
-At low headroom (5% of RAM, bounded to 128–1024 MiB), a discovery pass, foreground change or Windows memory signal can start an idle check. All visible windows must be minimized. Live protects the active app and predicted next app. It checks process creation time and requires unchanged CPU and I/O counters for 15 seconds. Only one instance can receive a below-normal memory hint at once, for up to ten seconds under normal scheduling, with a two-minute cooldown. Returning to the app, activity, recovery or opening the menu requests restoration. **Status** shows idle checks and applied hints.
+At low headroom (5% of RAM, bounded to 128–1024 MiB), a discovery pass, foreground change or Windows memory signal can start an idle check. All visible windows must be minimized. Live protects the active app and predicted next app. It checks process creation time and for memory hints requires unchanged CPU and I/O counters for 15 seconds. Only one instance can receive a below-normal memory hint at once, for up to ten seconds under normal scheduling, with a two-minute cooldown. Returning to the app, activity, recovery or opening the menu requests restoration. **Status** shows idle checks and applied hints.
 
 The automatic switch, built-in exclusions and group exclusion are saved in BackgroundV1 under HKCU\Software\MemoryWatchLite for this Windows account. Individual session exclusions and the dynamic candidate table are cleared when learning is paused or the monitor exits. Aggregate 14-day return counts contain no app names.
 
@@ -134,6 +141,6 @@ Windows decides which pages to reclaim. Reading them back can cause delays. A fo
 
 Changes are saved at first observation, about every five minutes during switches, at daily review and on normal exit. On load, weights halve per full week since the last save. Records at least 30 days old are ignored. Predictions require the destination to be observed again this session. Turning learning off erases the summary and pauses monitoring and automatic optimization until you turn it on again. **Monitor memory hints** controls the monitor's own memory priority.
 
-The 1–2 MiB design target covers private resident memory. [Measurements](https://github.com/EzerchE/MemoryWatch-Lite/blob/v0.28.0/BENCHMARK.md) describe test conditions and limits. [Developer diagnostics](https://github.com/EzerchE/MemoryWatch-Lite/blob/v0.28.0/DIAGNOSTICS.md) remain in the source repository.
+The 1–2 MiB design target covers private resident memory. [Measurements](https://github.com/EzerchE/MemoryWatch-Lite/blob/v0.29.0/BENCHMARK.md) describe test conditions and limits. [Developer diagnostics](https://github.com/EzerchE/MemoryWatch-Lite/blob/v0.29.0/DIAGNOSTICS.md) remain in the source repository.
 
-[Noncommercial license](https://github.com/EzerchE/MemoryWatch-Lite/blob/v0.28.0/LICENSE) · [Support development](https://buymeacoffee.com/ezerche)
+[Noncommercial license](https://github.com/EzerchE/MemoryWatch-Lite/blob/v0.29.0/LICENSE) · [Support development](https://buymeacoffee.com/ezerche)

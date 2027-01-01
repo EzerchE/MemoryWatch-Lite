@@ -6,6 +6,18 @@ Compare matched workloads with and without each change on the same hardware, wit
 
 These are evaluation criteria. Live does not time user actions or collect system-wide disk traces.
 
+## v0.29.0 CPU priority and background connectivity
+
+**Real desktop.** On battery, 25 samples over 240 seconds showed a mean private working set of 733 KiB, a sampled peak of 1,400 KiB and a peak sampled private commit of 1,924 KiB. The monitor used 296.875 ms of CPU time with no increase in process read or write bytes. It recorded four switches, 71 response checks, no confirmed stalls, eight scans, no eligible background candidates and one restored self-memory hint. All 17 power samples indicated reduced monitoring. The passive build uses actual Windows observations and suppresses changes to external apps. This measures monitor overhead. No system-wide speedup, power saving or application-specific gain was established.
+
+**Concurrent overhead.** Installed v0.28.0 averaged 487 KiB private resident memory (608 KiB peak, 203.125 ms CPU). Isolated v0.29.0 averaged 682 KiB (888 KiB peak, 187.5 ms CPU). Both readers sampled every ten seconds over the same two minutes. Session age, tray integration, build and saved state differ. This is not a controlled test of optimization effectiveness.
+
+**Extended fixture.** `tests/automatic.ps1` held a loopback TCP listener on its own test runner. The Rust check rejected that PID and accepted a separate idle fixture with no endpoints. Synthetic owner tables exercised both address families, both protocols and truncated input. Real CPU and I/O counters were sampled for 180 seconds. A generic name, a minimized window, 32 MiB, light CPU deltas, return history and pressure were supplied for policy decisions. Tests rejected missing return history, high risk, excess CPU work and changed I/O. No third-party app was enrolled.
+
+**Windows priority test.** The isolated process used a real 15-second confirmation and a ten-second EcoQoS and below-normal priority change. A separate external observer saw Normal, BelowNormal and Normal again ten seconds after the drop. The fixture verified EcoQoS, restoration and handling of an outside priority change. The extended run took 230.55 seconds. The separate memory comparison was flat. The short desktop fixture skipped an unmatched comparison. The test does not establish the behavior of a live VPN, messaging app or network drive. A process can depend on another process without owning a socket.
+
+**Release.** The Rust EXE is 142 KiB. The temporary read-only update worker took 918 ms including 171.88 ms CPU, with 13,028 KiB peak total working set and 2,828 KiB peak sampled private commit. The 1–2 MiB budget applies to resident private working set. The temporary endpoint buffer is capped at 128 KiB, outside the steady-state measurement. Startup, migration, service report, signature rejection, installation and rollback tests passed.
+
 ## v0.28.0 automatic desktop app discovery
 
 **Real desktop.** Over 225 seconds on battery, an external Rust reader took 24 samples. Private working set averaged 1,040 KiB and peaked at 1,432 KiB among samples. Peak sampled private commit was 1,900 KiB. CPU time was 328.125 ms and read/write byte counters did not increase. Nine switches, 109 response checks, no confirmed stalls and six scans were observed. The monitor restored its own single memory hint. No external app qualified and no background hint was applied. The isolated monitor collects real Windows observations but cannot change other desktop apps. These data measure monitoring overhead. They cannot establish RAM savings or a speedup from a new app.
