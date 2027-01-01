@@ -1,0 +1,40 @@
+$ErrorActionPreference = 'Stop'
+$bin = Join-Path $PSScriptRoot 'dist'
+$tmp = New-Item -ItemType Directory -Path (Join-Path ([IO.Path]::GetTempPath()) ("mw-test-" + [guid]::NewGuid().ToString('N')))
+function Invoke-Check($name, $expected) {
+    $p = Start-Process -FilePath "$tmp\$name.exe" -WindowStyle Hidden -PassThru
+    if (!$p.WaitForExit(8000)) { throw "$name timed out" }
+    if ($p.ExitCode -ne $expected) { throw "$name returned $($p.ExitCode)" }
+}
+try {
+    foreach ($n in 'SelfTest','MemoryWatchLite','Adaptive','StopWatch') {
+        Copy-Item -LiteralPath "$bin\$n.exe" -Destination $tmp
+    }
+    Invoke-Check SelfTest 0
+    if (@(Import-Csv "$tmp\selfcheck.csv").Count -ne 4) { throw 'Unexpected default groups' }
+    "example-app","Example-App","Chrome" | Set-Content "$tmp\extra-apps.txt" -Encoding ascii
+    Invoke-Check SelfTest 0
+    $rows = @(Import-Csv "$tmp\selfcheck.csv")
+    if ($rows.Count -ne 9 -or $rows[-1].app -ne 'example-app') { throw 'Group validation failed' }
+    '=bad' | Set-Content "$tmp\extra-apps.txt" -Encoding ascii
+    Invoke-Check SelfTest 17
+    Remove-Item -LiteralPath "$tmp\extra-apps.txt"
+    $monitor = Start-Process "$tmp\MemoryWatchLite.exe" -PassThru -WindowStyle Hidden
+    try {
+        Start-Sleep -Seconds 2
+        if ($monitor.HasExited) { throw 'Close the public monitor before testing.' }
+        Invoke-Check Adaptive 3
+        $rows = @(Import-Csv "$tmp\apps.csv")
+        if ($rows.Count -ne 4 -or $rows.Where({$_.lowered -ne '0'}).Count) { throw 'Read-only check failed' }
+    } finally {
+        if (!$monitor.HasExited) { Invoke-Check StopWatch 0 }
+    }
+    if (!$monitor.WaitForExit(5000)) { throw 'Stop failed' }
+    'PASS: thresholds, classification, priority round trip, configuration, read-only mode, single instance, shutdown.'
+} finally {
+    foreach ($name in 'SelfTest.exe','MemoryWatchLite.exe','Adaptive.exe','StopWatch.exe','apps.csv','selfcheck.csv','extra-apps.txt') {
+        $f = Join-Path $tmp $name
+        if (Test-Path -LiteralPath $f) { Remove-Item -LiteralPath $f }
+    }
+    [IO.Directory]::Delete($tmp.FullName,$false)
+}

@@ -1,0 +1,10 @@
+/dist/
+*.csv
+*.exe
+*.pdb
+*.obj
+*.zip
+extra-apps.txt
+*.log
+.vscode/
+.idea/

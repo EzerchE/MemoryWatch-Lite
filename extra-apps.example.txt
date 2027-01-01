@@ -1,0 +1,3 @@
+# One executable stem per line. Remove the # to enable a group.
+# notepad
+# explorer

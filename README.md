@@ -1,0 +1,48 @@
+# MemoryWatch Lite
+
+A small Windows x64 monitor for answering a practical question. **Which apps are using physical RAM when the machine runs low?**
+
+[Download the portable ZIP](https://github.com/EzerchE/MemoryWatch-Lite/releases/latest) · [Buy me a coffee](https://buymeacoffee.com/ezerche) · [Türkçe](README.tr.md)
+
+## Start in read-only mode
+
+1. Extract the ZIP to a new, writable folder for your account. Use Windows 11 22H2 or later with current updates and the x64 Visual C++ runtime. The binaries are unsigned. Compare the ZIP's SHA-256 with the release checksum.
+2. Run **MemoryWatchLite.exe** without administrator rights. It runs without a window. Open **apps.csv** in a text editor or run **View.ps1** in PowerShell for a summary. The first sample appears immediately, then every 30 seconds. If a spreadsheet locks the CSV, close it. After three consecutive sample or write failures the monitor exits.
+3. Run **StopWatch.exe** to exit. Use it before switching modes or moving files. Delete the extracted folder to uninstall. No installer, service, scheduled task or automatic startup entry is created.
+
+The default executable only observes. It groups Chrome, Edge, Firefox and Edge WebView2 processes by name in the current Windows session. A WebView2 host can serve different apps. Its RAM is counted separately.
+
+To track up to 12 additional programs, copy **extra-apps.example.txt** to **extra-apps.txt** next to the executable. Enter one executable name per line without the .exe suffix, then restart the monitor. Use UTF-8, up to 2048 bytes, 63 characters per name. Start with an ASCII letter or digit. Letters, digits, spaces, periods, underscores and hyphens are supported. Blank lines and lines starting with # are ignored. Invalid input returns exit code 17. Extra groups are always read-only.
+
+## Reading the measurements
+
+| Column | Meaning |
+| --- | --- |
+| availableMiB, pressure | Available system RAM. Pressure begins below 1024 MiB and ends at 1536 MiB or above. |
+| privateWSKiB | Private physical memory resident for the group, excluding shared pages. |
+| commitKiB | Private committed memory. Do not add this to the working set. |
+| delta5minMiB, deltaValid | Change over ten sample intervals. Ignore the delta until deltaValid is 1. Long sleeps or process restarts can distort comparisons. |
+| helpers, helperWSKiB | Eligible helper count and resident private memory in Adaptive mode. |
+| lowered, loweredWSKiB | Helpers with a lower priority set by this program and their current memory footprint. These figures do not measure bytes saved. |
+
+A group is marked **large_under_pressure** when it occupies at least 10% of usable RAM during pressure. **growing** flags an increase of 128 MiB or more in roughly five minutes. **growing_under_pressure** combines growth and pressure. **partial** means a process could not be measured. **absent** means the group was not found. A growth flag alone cannot diagnose a leak.
+
+## Optional adaptive mode
+
+Run **Adaptive.exe** instead of the default monitor. It can lower the memory priority of idle crash-reporting and storage helpers in standard machine-wide Chrome, Edge and WebView2 installations on the C drive. It checks process identity, role and CPU and I/O counters. Supported helpers must be idle across at least 60 seconds and have normal memory priority. It never empties working sets, closes tabs or terminates processes.
+
+The change from 5 to 4 is a hint to the Windows memory manager. Results depend on workload. On activity, pressure recovery or a normal stop, the program attempts to restore priorities it changed. A forced termination can leave hints in place until the helper exits. Detection uses a Windows native command-line query for supported executables. If unavailable, role detection fails closed. One public monitor runs per Windows session.
+
+## Privacy and development
+
+No network requests or telemetry. The CSV contains local timestamps, application group names and numerical statistics. It starts over at approximately 1 MiB. Keep logs private. Do not attach raw logs to public issues. Command lines are never written to the log. No driver is installed.
+
+Build from a fresh checkout in PowerShell with stable Rust for x86_64-pc-windows-msvc. Run **.\build.ps1** then **.\test.ps1** with the public monitor stopped. The build uses the Rust-supplied linker. The smoke tests run in an isolated temporary directory. SelfTest.exe tests the priority round trip on itself.
+
+[Windows memory counters](https://learn.microsoft.com/en-us/windows/win32/api/psapi/ns-psapi-process_memory_counters_ex2) · [Memory priority](https://learn.microsoft.com/en-us/windows/win32/api/processthreadsapi/ns-processthreadsapi-memory_priority_information)
+
+## License and support
+
+Source available for noncommercial use under the [MemoryWatch Lite Noncommercial License](LICENSE). You may study, modify and share it under those terms. Commercial use and monetized derivatives require prior written permission. This is a custom license.
+
+[Support the official project on Buy Me a Coffee](https://buymeacoffee.com/ezerche). Donations are optional.
