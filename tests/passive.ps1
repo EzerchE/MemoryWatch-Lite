@@ -8,12 +8,19 @@ $p=Start-Process -FilePath "$bin\Tray.exe" -WindowStyle Hidden -PassThru -Redire
 try {
     Start-Sleep -Seconds 2
     if($p.HasExited){throw 'Test monitor did not start. Check for another isolated test.'}
-    & "$root\live-load.ps1" -MonitorId $p.Id -Seconds $Seconds -Interval 10
+    $metrics="$report.metrics"
+    try {
+        $reader=Start-Process "$bin\Tray.exe" -ArgumentList "--measure $($p.Id) $Seconds" -WindowStyle Hidden -RedirectStandardOutput $metrics -Wait -PassThru
+        if($reader.ExitCode){throw "Native measurement failed $($reader.ExitCode)"}
+        Get-Content -LiteralPath $metrics
+    } finally {
+        if(Test-Path -LiteralPath $metrics){Remove-Item -LiteralPath $metrics}
+    }
 } finally {
     if(!$p.HasExited){Start-Process -FilePath "$bin\StopWatch.exe" -WindowStyle Hidden -Wait}
 }
 if(!$p.WaitForExit(6000) -or $p.ExitCode){throw 'Observation failed'}
 $line=Get-Content -LiteralPath $report -Raw
-if($line -notmatch '^switches=\d+ predictions=\d+ hits=\d+ previous_app_hits=\d+ model_bytes=\d+ intervals=\d+ applied=\d+ restored=\d+ fault=0 cpu_baseline=\d+ cpu_alerts=\d+ seen=\d+ checks=\d+ applied_bg=0 tempo=\d+ probes=\d+ stalls=\d+ services=\d+ hosts=\d+ measured=\d+ shared=\d+ linked=\d+ with_links=\d+ commit_mib=\d+ cpu_ms=\d+\s*$'){throw 'Missing or invalid aggregate'}
+if($line -notmatch '^switches=\d+ predictions=\d+ hits=\d+ previous_app_hits=\d+ model_bytes=\d+ intervals=\d+ applied=\d+ restored=\d+ fault=0 cpu_baseline=\d+ cpu_alerts=\d+ seen=\d+ checks=\d+ applied_bg=0 tempo=\d+ probes=\d+ stalls=\d+ services=\d+ hosts=\d+ measured=\d+ shared=\d+ linked=\d+ with_links=\d+ commit_mib=\d+ cpu_ms=\d+ context_samples=\d+ ram_forecasts=\d+ guarded=\d+\s*$'){throw 'Missing or invalid aggregate'}
 $line
 Remove-Item -LiteralPath $report

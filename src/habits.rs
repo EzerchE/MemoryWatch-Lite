@@ -159,6 +159,7 @@ impl Model {
         } else {
             &mut self.patterns[self.current - 1]
         };
+        self.engine.context.focus(label(&key), wall);
         self.engine.sample(s, wall, slot);
         // Score BEFORE eviction and before updating any count.
         if let Some((guess, _, _)) = self.predict() {
@@ -222,20 +223,20 @@ impl Model {
         extern "system" {
             fn GetStdHandle(which: u32) -> H;
         }
-        let mut bytes = [0; 384];
+        let mut bytes = [0; 640];
         let mut text = Text {
             buf: &mut bytes,
             len: 0,
         };
         let _ = writeln!(
             text,
-            "switches={} predictions={} hits={} previous_app_hits={} model_bytes={} intervals={} applied={} restored={} fault={} cpu_baseline={} cpu_alerts={} seen={} checks={} applied_bg={} tempo={} probes={} stalls={} services={} hosts={} measured={} shared={} linked={} with_links={} commit_mib={} cpu_ms={}",
+            "switches={} predictions={} hits={} previous_app_hits={} model_bytes={} intervals={} applied={} restored={} fault={} cpu_baseline={} cpu_alerts={} seen={} checks={} applied_bg={} tempo={} probes={} stalls={} services={} hosts={} measured={} shared={} linked={} with_links={} commit_mib={} cpu_ms={} context_samples={} ram_forecasts={} guarded={}",
             self.changes,
             self.forecasts,
             self.hits,
             self.baseline,
             size_of::<Model>(),
-            self.engine.intervals,h.applied,h.restored,h.fault as u8,self.engine.alerts.baseline().unwrap_or(101),self.engine.alerts.count,bg.0,bg.1,bg.2,tempo,stalls.checks,stalls.episodes,svc.running,svc.hosts,svc.measured,svc.shared,svc.linked,svc.protected,svc.commit,svc.cpu_ms
+            self.engine.intervals,h.applied,h.restored,h.fault as u8,self.engine.alerts.baseline().unwrap_or(101),self.engine.alerts.count,bg.0,bg.1,bg.2,tempo,stalls.checks,stalls.episodes,svc.running,svc.hosts,svc.measured,svc.shared,svc.linked,svc.protected,svc.commit,svc.cpu_ms,self.engine.context.samples,self.engine.context.forecasts,self.engine.context.guarded
         );
         write(GetStdHandle(-11i32 as u32), &text.buf[..text.len]);
     }

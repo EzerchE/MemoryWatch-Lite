@@ -52,6 +52,7 @@ pub struct Detector {
     thread: Option<u64>,
     confirmed: bool,
     pub checks: u32,
+    pub idle: bool,
     pub response: Option<(H, u32, bool)>,
     pub episodes: u32,
     last: u64,
@@ -76,9 +77,11 @@ impl Detector {
         if GetLastInputInfo(input.as_mut_ptr()) == 0 || (now as u32).wrapping_sub(input[1]) > 20000
         {
             self.interrupt();
+            self.idle = true;
             self.due = now + 5000;
             return;
         }
+        self.idle = false;
         let w = focus::GetForegroundWindow();
         self.check(w, session);
     }

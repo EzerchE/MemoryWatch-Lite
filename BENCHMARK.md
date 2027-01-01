@@ -6,6 +6,17 @@ Compare matched workloads with and without each change on the same hardware, wit
 
 These are evaluation criteria. Live does not time user actions or collect system-wide disk traces.
 
+## v0.22.0 workload protection and short-term forecasts
+
+A QA-only Rust process sampled Windows private working set, commit, cumulative CPU time and process I/O counters every ten seconds. Both monitors observed the same desktop for overlapping periods. The installed monitor was already warm. The isolated run started fresh, suppressed public tray registration and external adjustments, and used separate test state. This is a footprint check. Different lifetimes and operating modes prevent attributing differences to the new code.
+
+| Monitor | Time | Readings | Mean private KiB | Peak sampled private KiB | Peak sampled commit KiB | CPU ms | Additional read / write bytes |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| v0.22.0 passive | 120 s | 13 | 1,050 | 1,080 | 1,544 | 62.5 | 0 / 0 |
+| v0.21.0 installed | 80 s | 9 | 641 | 784 | 2,384 | 31.25 | 0 / 0 |
+
+The 2,984-byte model evaluated 24 valid workload intervals. Eight switches and 56 responsiveness checks produced no confirmed stalls, forecast positives, guarded samples or eligible background candidates. These observations do not measure forecast accuracy or speedup. Controlled Rust replays covered consecutive drops, recovery, stale data, rapid switching, a communication app, high system CPU in a development context and the low-memory confirmation delay. Isolated desktop priority restoration, history, service reporting and updater rollback passed. The release EXE is 113 KiB and excludes the test sampler.
+
 ## v0.21.0 adaptive priority feedback
 
 A 120-second passive desktop run sampled the isolated monitor every 10 seconds. Private working set averaged 514 KiB and peaked at 1,012 KiB among 13 readings. Private commit peaked at 1,544 KiB. The process used 93.75 ms CPU with zero additional read or write bytes during the interval. Resident pages fluctuated substantially, so the low mean cannot be extrapolated to all sessions. The 110 KiB release EXE includes the update worker.

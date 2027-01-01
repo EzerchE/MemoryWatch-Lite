@@ -98,6 +98,7 @@ impl Snapshot {
 }
 #[derive(Default)]
 pub struct Engine {
+    pub context: super::workload::Context,
     pub alerts: super::alerts::Cpu,
     prev: Snapshot,
     at: u64,
@@ -108,6 +109,7 @@ pub struct Engine {
 }
 impl Engine {
     pub fn reset_interval(&mut self) {
+        self.context.gap();
         self.alerts.gap();
         self.at = 0;
         self.cpu_at = 0;
@@ -155,7 +157,12 @@ impl Engine {
         predicted.or_else(|| self.pattern.estimate()).unwrap_or(0)
     }
     pub fn delay(&self, s: Snapshot, now: u64, base: u64, predicted: Option<u32>) -> u64 {
-        s.delay(base, self.dip(predicted), self.busy(now))
+        let normal = s.delay(base, self.dip(predicted), self.busy(now));
+        if self.context.imminent(s, now) {
+            normal.min(6000)
+        } else {
+            normal
+        }
     }
     #[cfg(tray)]
     pub fn describe(&self, s: Snapshot, now: u64, predicted: Option<u32>, line: &mut Text) {
@@ -168,23 +175,19 @@ impl Engine {
             2 => "AC",
             _ => "Power unknown",
         };
-        let mode = if s.available <= s.reserve(self.dip(predicted)) {
+        let mode = if self.context.imminent(s, now) {
+            "RAM risk ~15s"
+        } else if s.available <= s.reserve(self.dip(predicted)) {
             "Low headroom"
         } else if self.busy(now) {
             "Recent CPU load high"
         } else {
             "Normal headroom"
         };
-        let context = if predicted.is_some() {
-            "next app"
-        } else if self.pattern.estimate().is_some() {
-            "session"
-        } else {
-            "learning"
-        };
+        let context = self.context.title(now);
         let _ = write!(
             line,
-            "{} | {} MiB RAM | {} | {} threshold {} MiB",
+            "{} | {} MiB | {} | {} | reserve {} MiB",
             source,
             s.total,
             mode,
@@ -195,6 +198,32 @@ impl Engine {
 }
 #[cfg(selftest)]
 pub fn tests() -> bool {
+    if !super::workload::tests() {
+        return false;
+    }
+    let mut sim = Engine::default();
+    sim.context.focus("code", 1);
+    let mut x = Snapshot {
+        total: 8000,
+        available: 700,
+        kernel: 1,
+        ..Default::default()
+    };
+    for i in 1..=3 {
+        sim.context.sample(x, i * 5000);
+        if sim.context.protect(i * 5000) != (i == 3) {
+            return false;
+        }
+        x.kernel += 100;
+        x.available -= 80;
+    }
+    if sim.delay(x, 15001, 12000, None) != 6000 || sim.delay(x, 25000, 12000, None) != 12000 {
+        return false;
+    }
+    sim.reset_interval();
+    if sim.context.protect(15001) || sim.context.imminent(x, 15001) {
+        return false;
+    }
     let mut e = Engine::default();
     let mut p = Pattern::default();
     let mut s = Snapshot {

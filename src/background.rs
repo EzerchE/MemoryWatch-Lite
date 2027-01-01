@@ -469,7 +469,7 @@ impl Target {
         !model.protected(&key, now)
     }
     pub unsafe fn tick(&mut self, model: &habits::Model) {
-        if !self.enabled() {
+        if !self.enabled() || model.engine.context.protect(GetTickCount64()) {
             self.restore();
             return;
         }

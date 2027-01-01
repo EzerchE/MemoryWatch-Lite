@@ -406,7 +406,7 @@ impl Tray {
             19=>update::admin_report(w,observer.services.measured,observer.services.hosts),
             500..=505|510..=515=>observer.history.trim(w,item),
             7|400..=409=>observer.target.change(w,item),
-            8=>{if setup::message(w,"Adaptive Windows performance assistant. Learns from app returns, responsiveness and pressure recovery to adjust priority timing. Native Rust updates at sign-in. Optional sustained service load analysis. See Settings to opt out. Noncommercial use.\n\nSupport development at buymeacoffee.com/ezerche?",true){setup::support(w);}},
+            8=>{if setup::message(w,"Adaptive Windows performance assistant. Recognizes foreground workloads, forecasts RAM pressure and learns from app returns. Native Rust updates at sign-in. Optional sustained service load analysis. See Settings to opt out. Noncommercial use.\n\nSupport development at buymeacoffee.com/ezerche?",true){setup::support(w);}},
             _=>{}
         }
         let exit = item == 1 || self.handoff;
@@ -454,6 +454,20 @@ impl Tray {
             }
             if observer.active() && now >= observer.stalls.deadline() {
                 observer.stalls.poll(now, observer.session);
+                let ctx = &mut observer.model.engine.context;
+                if observer.stalls.idle {
+                    ctx.inactive();
+                } else if ctx.due(now) {
+                    let s = performance::transition();
+                    ctx.sample(s, now);
+                    if ctx.protect(now) {
+                        observer.target.restore();
+                    }
+                    let risk = ctx.imminent(s, now);
+                    observer
+                        .hint
+                        .update(now, risk || observer.model.should_yield(now, s));
+                }
                 if let Some((w, p, stall)) = observer.stalls.response.take() {
                     observer.history.dirty |=
                         observer.target.feedback(w, p, stall, GetTickCount64());

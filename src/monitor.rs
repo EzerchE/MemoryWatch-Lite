@@ -125,6 +125,8 @@ mod habits;
 mod history;
 #[cfg(any(tray, selftest))]
 mod performance;
+#[cfg(all(qa, tray))]
+mod sampler;
 #[cfg(tray)]
 mod services;
 #[cfg(tray)]
@@ -135,6 +137,8 @@ mod stall;
 mod tray;
 #[cfg(tray)]
 mod update;
+#[cfg(any(tray, selftest))]
+mod workload;
 #[cfg(any(tray, selftest))]
 mod yielding;
 

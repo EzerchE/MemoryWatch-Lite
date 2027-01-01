@@ -1,8 +1,16 @@
-# MemoryWatch Lite v0.21.0
+# MemoryWatch Lite v0.22.0
 
-A lightweight Rust assistant for Windows. It learns when to defer temporary priority changes from window responsiveness, app returns and resource pressure. Local learning and signed updates in one EXE.
+A lightweight Rust assistant for Windows. It anticipates memory pressure, defers priority changes during sensitive workloads and learns from app returns. One EXE with local learning and signed updates.
 
 [Download for Windows x64](https://github.com/EzerchE/MemoryWatch-Lite/releases/latest/download/MemoryWatchLite.exe) · [Buy me a coffee](https://buymeacoffee.com/ezerche) · [Türkçe](https://github.com/EzerchE/MemoryWatch-Lite/blob/main/README.tr.md)
+
+## Workload and RAM forecast
+
+**Status** shows the foreground app category, rapid switching or a lack of recent input. Classification uses executable names without inspecting window titles, documents, keys or tab contents. It cannot confirm a call, game, video or compilation.
+
+- Known media and communication apps in the foreground and rapid switching block temporary background adjustments and restore existing ones. Development and transfer apps get the same protection after two intervals with at least 85% system CPU. This never expands the eligible app list.
+- While input is recent, existing response checks supply readings at least four seconds apart. Two consecutive drops of at least 8 MiB each produce a 15-second projection using the slower rate. After four intervals a per-category rolling average can temper the projection. **RAM risk ~15s** means a projected loss of at least 32 MiB could cross the base reserve. Category changes, inactivity or gaps over nine seconds invalidate the trend.
+- Forecasts can temporarily lower the monitor’s own memory priority and shorten confirmation after a Windows low-memory signal. Other apps still require actual pressure and all existing safeguards. The model adds no timer, persistent record or elevated permission.
 
 ## One file, two ways to run
 
@@ -18,7 +26,7 @@ Exit any older monitor. Download **MemoryWatchLite.exe** to a writable local fol
 
 With **Start at Windows sign-in** enabled, the installed copy defaults to **Auto-update at sign-in**. On first run v0.20 upgrades its recognized older startup entry. From the next sign-in it checks GitHub once about 90 seconds after launch. A newer verified release installs without another prompt. Only MemoryWatch restarts. Turn this off under **Settings → Auto-update at sign-in**. Disabling and re-enabling Windows startup enables automatic updates again.
 
-Portable and manual launches skip automatic checks. Use **Check and update** for a manual check. Upgrade from v0.12 or earlier manually once. The previous release uses its own updater to reach v0.21.0. Subsequent updates use the same EXE as a short-lived Rust worker with Windows WinHTTP and CNG. It verifies the pinned signature, SHA-256 digest and EXE version. An up-to-date check downloads just the manifest. Automatic checks are silent and retry next sign-in if offline. The app launches no PowerShell for updates.
+Portable and manual launches skip automatic checks. Use **Check and update** for a manual check. Upgrade from v0.12 or earlier manually once. The previous release uses its own updater to reach v0.22.0. Subsequent updates use the same EXE as a short-lived Rust worker with Windows WinHTTP and CNG. It verifies the pinned signature, SHA-256 digest and EXE version. An up-to-date check downloads just the manifest. Automatic checks are silent and retry next sign-in if offline. The app launches no PowerShell for updates.
 
 If verification fails the running copy stays in place. If the replacement fails to launch or exits during startup, the helper attempts to restore the previous copy. If startup remains uncertain, it leaves the backup beside the EXE. Exit Live before recovering a backup manually. No update service, scheduled task or periodic network check is installed.
 
@@ -88,6 +96,6 @@ Windows decides which pages to reclaim. Reading them back can cause delays. A fo
 
 Changes are saved at first observation, about every five minutes during switches, at daily review and on normal exit. On load, weights halve per full week since the last save. Records at least 30 days old are ignored. Predictions require the destination to be observed again this session. Turning learning off erases the summary and pauses monitoring and automatic optimization until you turn it on again. **Monitor memory hints** controls the monitor's own memory priority.
 
-The 1–2 MiB design target covers private resident memory. [Measurements](https://github.com/EzerchE/MemoryWatch-Lite/blob/v0.21.0/BENCHMARK.md) describe test conditions and limits. [Developer diagnostics](https://github.com/EzerchE/MemoryWatch-Lite/blob/v0.21.0/DIAGNOSTICS.md) remain in the source repository.
+The 1–2 MiB design target covers private resident memory. [Measurements](https://github.com/EzerchE/MemoryWatch-Lite/blob/v0.22.0/BENCHMARK.md) describe test conditions and limits. [Developer diagnostics](https://github.com/EzerchE/MemoryWatch-Lite/blob/v0.22.0/DIAGNOSTICS.md) remain in the source repository.
 
-[Noncommercial license](https://github.com/EzerchE/MemoryWatch-Lite/blob/v0.21.0/LICENSE) · [Support development](https://buymeacoffee.com/ezerche)
+[Noncommercial license](https://github.com/EzerchE/MemoryWatch-Lite/blob/v0.22.0/LICENSE) · [Support development](https://buymeacoffee.com/ezerche)

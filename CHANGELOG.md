@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.22.0
+
+- Recognize foreground categories and rapid switching. Defer and restore temporary background adjustments in sensitive contexts.
+- Estimate short-term memory pressure from consecutive drops and a session-local per-category baseline. Reuse existing wakeups and show the forecast in Status.
+- Move the passive test's external memory, CPU and I/O sampler to a QA-only Rust worker.
+
 ## 0.21.0
 
 - Learn separate per-app delays for memory hints and EcoQoS from verified returns, response checks and pressure recovery. Reuse the existing history size and wakeups.

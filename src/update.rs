@@ -788,6 +788,14 @@ pub unsafe fn dispatch(services: &mut services::Monitor) -> Option<u32> {
     }
     let mut parts = command.split(|&v| v == 32);
     let verb = parts.next()?;
+    #[cfg(qa)]
+    if eq(verb, "--measure") {
+        let (Some(pid), Some(sec)) = (parts.next().and_then(number), parts.next().and_then(number))
+        else {
+            return Some(80);
+        };
+        return Some(sampler::measure(pid, sec));
+    }
     if eq(verb, "--service-report") {
         let Some(n) = parts.next().and_then(number) else {
             return Some(40);

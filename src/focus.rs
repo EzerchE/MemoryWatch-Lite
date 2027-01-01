@@ -104,7 +104,11 @@ impl Observer {
                     if meaningful {
                         self.learn(&key, now, s.total);
                     }
-                    self.hint.update(now, self.model.should_yield(now, s));
+                    self.hint.update(
+                        now,
+                        self.model.engine.context.imminent(s, now)
+                            || self.model.should_yield(now, s),
+                    );
                     return;
                 }
             }
