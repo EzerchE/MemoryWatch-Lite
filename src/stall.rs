@@ -86,8 +86,8 @@ impl Detector {
         let w = focus::GetForegroundWindow();
         self.check(w, session);
         // Never postpone a pending stall confirmation.
-        if (energy.saving() || energy.mode == 1) && self.start == 0 && self.due >= now + 2000 {
-            self.due = self.due.max(now + 3000);
+        if self.start == 0 && self.due >= now + 2000 {
+            self.due = self.due.max(now + energy.interval());
         }
     }
     unsafe fn check(&mut self, w: H, session: u32) {
@@ -167,31 +167,43 @@ impl Detector {
     }
     pub fn describe(&self, t: &mut Text, now: u64) {
         if self.episodes == 0 {
-            let _ = write!(t, "No repeated window timeouts");
+            let _ = local_write!(
+                t,
+                "No repeated window timeouts",
+                "Tekrarlanan pencere zaman aşımı yok"
+            );
             return;
         }
         let name = core::str::from_utf8(&self.name)
             .unwrap_or("")
             .trim_end_matches('\0');
-        let _ = write!(
+        let _ = local_write!(
             t,
             "Stalls {} | {} {}s ago | {}",
+            "Takılmalar {} | {} {} sn önce | {}",
             self.episodes,
-            if name.is_empty() { "Window" } else { name },
+            if name.is_empty() {
+                loc!("Window", "Pencere")
+            } else {
+                name
+            },
             now.saturating_sub(self.last) / 1000,
             [
-                "Unclear",
-                "Busy UI thread",
-                "High CPU",
-                "Busy UI + CPU",
-                "Low RAM",
-                "Busy UI + low RAM",
-                "High CPU + low RAM",
-                "Busy UI + CPU + low RAM"
+                loc!("Unclear", "Belirsiz"),
+                loc!("Busy UI thread", "Arayüz meşgul"),
+                loc!("High CPU", "Yüksek işlemci yükü"),
+                loc!("Busy UI + CPU", "Arayüz ve işlemci meşgul"),
+                loc!("Low RAM", "Bellek az"),
+                loc!("Busy UI + low RAM", "Arayüz meşgul, bellek az"),
+                loc!("High CPU + low RAM", "İşlemci yoğun, bellek az"),
+                loc!(
+                    "Busy UI + CPU + low RAM",
+                    "Arayüz ve işlemci yoğun, bellek az"
+                )
             ][self.factors as usize]
         );
         if self.ram != u32::MAX {
-            let _ = write!(t, " | {} MiB free", self.ram);
+            let _ = local_write!(t, " | {} MiB free", " | {} MiB kullanılabilir", self.ram);
         }
     }
 }

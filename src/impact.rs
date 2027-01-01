@@ -241,10 +241,10 @@ impl Graph {
     }
     pub fn describe(&self, t: &mut Text, now: u64) {
         let n = self.tracks.iter().filter(|a| a.until > now).count();
-        let _ = write!(
+        let _ = local_write!(
             t,
-            "Indirect use | {} protected | {} network signals\nVPN activity {} | Remote activity {} | Guard {}",
-            n, self.vetoes,self.traffic.vpn_busy,self.traffic.remote_busy,if now<self.traffic.until{"on"}else{"off"}
+            "Indirect use | {} protected | {} network signals\nVPN activity {} | Remote activity {} | Guard {}","Dolaylı kullanım | {} koruma | {} ağ sinyali\nVPN etkinliği {} | Uzak erişim {} | Koruma {}",
+            n, self.vetoes,self.traffic.vpn_busy,self.traffic.remote_busy,if now<self.traffic.until{loc!("on","açık")}else{loc!("off","kapalı")}
         );
     }
 }

@@ -1,0 +1,23 @@
+MemoryWatch Lite Ticari Olmayan Kullanım Lisansı 1.0
+Bilgilendirme amaçlı Türkçe çeviri. Özgün İngilizce metin proje deposundaki LICENSE dosyasındadır.
+
+Telif hakkı (c) MemoryWatch Lite katkıda bulunanları. Aşağıda açıkça verilenler dışındaki tüm haklar saklıdır.
+
+1. İzin
+Yazılımı ve değiştirilmiş sürümlerini yalnızca ticari olmayan amaçlarla ücretsiz kullanabilir, inceleyebilir, kopyalayabilir, değiştirebilir ve paylaşabilirsiniz. Bu izin, lisans verenin hak sahibi olduğu ölçüde kaynak kodunu, ikili dosyaları ve belgeleri kapsar. Üçüncü taraf materyalleri kendi koşullarına tabidir.
+
+2. Ticari kullanım yasağı
+İlgili hak sahiplerinin önceden verdiği ayrı yazılı izin olmadan yazılımı veya türevlerini doğrudan ya da dolaylı şekilde ücret, ticari avantaj veya maddi kazanç elde etmek için kullanamazsınız. Satış, ücretli erişim, ücretli ürünle paketleme, ticari barındırma, ücretli destek, reklam, yönlendirme geliri ve yeniden dağıtılan kopya ya da türev için bağış veya sponsorluk istemek ya da kabul etmek yasaktır. Bu kısıtlamalar, lisans verenin hakları kapsamında farklı markayla sunulan sürümler ve büyük ölçüde benzer kopyalar için de geçerlidir.
+
+Resmî projenin destek bağlantısını koruyabilir veya destekçileri özgün projeye yönlendirebilirsiniz. Özgün hak sahibi resmî proje için gönüllü destek alabilir. Kullanım için ödeme gerekmez.
+
+3. Yeniden dağıtım
+Her kopyada bu lisansı, telif bildirimini ve MemoryWatch Lite atfını koruyun. Değişiklikleri açıkça belirtin. Özgün projenin sürümünüzü desteklediği izlenimini vermeyin. Bu lisansın verdiğinden daha geniş haklar tanıyamazsınız. Bu lisans, yürürlükteki hukukun bağımsız olarak verdiği hakları sınırlamaz.
+
+4. Sona erme
+Koşulları ihlal ederseniz izin kendiliğinden sona erer. Bu durumda bu lisans kapsamında yazılımı kullanmayı ve dağıtmayı bırakın.
+
+5. Sorumluluk reddi
+Hukukun izin verdiği ölçüde yazılım, satılabilirlik, belirli bir amaca uygunluk ve hak ihlali bulunmaması dahil hiçbir garanti olmaksızın olduğu gibi sunulur. Hukukun izin verdiği ölçüde yazarlar ve hak sahipleri kullanımdan doğan zararlardan sorumlu değildir.
+
+Resmî proje https://github.com/EzerchE/MemoryWatch-Lite

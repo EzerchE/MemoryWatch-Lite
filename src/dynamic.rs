@@ -232,7 +232,11 @@ impl Target {
             sub,
             if self.prefs & GROUP != 0 { 8 } else { 0 },
             418,
-            wide::<64>("All other discovered apps").as_ptr(),
+            wide::<64>(loc!(
+                "All other discovered apps",
+                "Keşfedilen diğer tüm uygulamalar"
+            ))
+            .as_ptr(),
         );
         for (j, x) in self.extra.iter().enumerate() {
             if x.id != 0 {
@@ -241,7 +245,7 @@ impl Target {
                     buf: &mut buf,
                     len: 0,
                 };
-                let _ = write!(t, "{} (session)", label(&x.name));
+                let _ = local_write!(t, "{} (session)", "{} (oturum)", label(&x.name));
                 let name = core::str::from_utf8(&t.buf[..t.len]).unwrap_or("");
                 tray::AppendMenuW(
                     sub,

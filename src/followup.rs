@@ -87,7 +87,7 @@ impl Ledger {
     }
     pub fn describe(&self, gap: u32, t: &mut Text) {
         let [kept, lost, flat, bad, clean, same, harm, skip] = self.totals(gap);
-        let _=write!(t,"14d returns | RAM kept {} / rebound {} | CPU clean {} | flat {} / adverse {} / skipped {}",kept,lost,clean,flat+same,bad+harm,skip);
+        let _=local_write!(t,"14d returns | RAM kept {} / rebound {} | CPU clean {} | flat {} / adverse {} / skipped {}","14 günlük dönüşler | RAM korundu {} / geri arttı {} | CPU sorunsuz {} | aynı {} / olumsuz {} / atlandı {}",kept,lost,clean,flat+same,bad+harm,skip);
     }
 }
 #[cfg(bg_probe)]

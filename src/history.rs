@@ -282,14 +282,19 @@ impl History {
     }
     pub unsafe fn status(&self, t: &mut Text) -> bool {
         if self.failed {
-            let _ = write!(t, "History unavailable | Session only");
+            let _ = local_write!(
+                t,
+                "History unavailable | Session only",
+                "Geçmişe erişilemiyor | Yalnızca bu oturum"
+            );
             return false;
         }
         if let Some(i) = self.best().filter(|_| self.today == day()) {
             if self.still_running(i) {
-                let _ = write!(
+                let _ = local_write!(
                     t,
                     "Review {} at sign-in | {} days, {} MiB resident, {}.{}% core",
+                    "Başlangıçta {} uygulamasını incele | {} gün, {} MiB, tek çekirdek %{}.{}",
                     CLIENTS[i].0,
                     self.heavy[i].count_ones(),
                     self.cost[i].mib,
@@ -299,13 +304,14 @@ impl History {
                 return true;
             }
         }
-        let _ = write!(
+        let _ = local_write!(
             t,
             "{} | No startup suggestion",
+            "{} | Başlangıç önerisi yok",
             if self.restored {
-                "History loaded"
+                loc!("History loaded", "Geçmiş yüklendi")
             } else {
-                "Learning locally"
+                loc!("Learning locally", "Bu cihazda öğreniliyor")
             }
         );
         false
@@ -416,15 +422,22 @@ impl focus::Observer {
     }
     pub unsafe fn resume(&mut self, w: H) {
         if !write_record(&[]) {
-            setup::message(w, "Unable to reset saved learning.", false);
+            setup::message(
+                w,
+                loc!(
+                    "Unable to reset saved learning.",
+                    "Kayıtlı öğrenme verileri sıfırlanamadı."
+                ),
+                false,
+            );
             return;
         }
         self.start(w);
     }
 }
 pub unsafe fn review(w: H) {
-    if setup::message(w,"Review the suggested app in Windows Startup Apps. Check whether it is enabled and whether you need its background work. The estimate uses sustained private resident memory and CPU samples. Indirect use can be missed. Open Settings?",true){
-        if setup::ShellExecuteW(w,0,wide::<48>("ms-settings:startupapps").as_ptr(),0,0,1)<=32{setup::message(w,"Open Settings > Apps > Startup.",false);}
+    if setup::message(w,loc!("Review the suggested app in Windows Startup Apps. Check whether it is enabled and whether you need its background work. The estimate uses sustained private resident memory and CPU samples. Indirect use can be missed. Open Settings?","Önerilen uygulamanın Windows başlangıç ayarlarını ve arka plan işlerine ihtiyacınız olup olmadığını kontrol edin. Tahmin, sürekli bellek ve işlemci tüketimine dayanır. Dolaylı kullanım gözden kaçabilir. Ayarlar açılsın mı?"),true){
+        if setup::ShellExecuteW(w,0,wide::<48>("ms-settings:startupapps").as_ptr(),0,0,1)<=32{setup::message(w,loc!("Open Settings > Apps > Startup.","Ayarlar > Uygulamalar > Başlangıç bölümünü açın."),false);}
     }
 }
 
@@ -697,7 +710,16 @@ impl History {
         let mut b = [0; 512];
         let best = self.candidate();
         if best.is_none() {
-            tray::AppendMenuW(sub, 1, 0, wide::<48>("No eligible startup app").as_ptr());
+            tray::AppendMenuW(
+                sub,
+                1,
+                0,
+                wide::<48>(loc!(
+                    "No eligible startup app",
+                    "Uygun başlangıç uygulaması yok"
+                ))
+                .as_ptr(),
+            );
         }
         for i in 0..CLIENTS.len() {
             let undo = fetch(i, true, &mut b).is_some_and(|n| n != 0);
@@ -712,21 +734,28 @@ impl History {
             let _ = write!(
                 t,
                 "{} {}...",
-                if undo { "Restore" } else { "Disable" },
+                if undo {
+                    loc!("Restore", "Geri yükle")
+                } else {
+                    loc!("Disable", "Devre dışı bırak")
+                },
                 CLIENTS[i].0
             );
             tray::AppendMenuW(
                 sub,
                 0,
                 500 + i + if undo { 10 } else { 0 },
-                wide::<96>(core::str::from_utf8(&t.buf[..t.len]).unwrap_or("Review")).as_ptr(),
+                wide::<96>(
+                    core::str::from_utf8(&t.buf[..t.len]).unwrap_or(loc!("Review", "İncele")),
+                )
+                .as_ptr(),
             );
         }
         tray::AppendMenuW(
             parent,
             16,
             sub as usize,
-            wide::<48>("Trim startup").as_ptr(),
+            wide::<48>(loc!("Trim startup", "Başlangıcı sadeleştir")).as_ptr(),
         );
     }
     #[inline(never)]
@@ -743,38 +772,43 @@ impl History {
         let Some(n) = fetch(i, undo, &mut cmd).filter(|&n| n > 0) else {
             return;
         };
-        let mut buf = [0; 320];
+        let mut buf = [0; 448];
         let mut t = Text {
             buf: &mut buf,
             len: 0,
         };
         if undo {
-            let _=write!(t,"Restore the saved {} sign-in command for this account? Check the path and arguments below. Windows startup settings still apply.",CLIENTS[i].0);
+            let _=local_write!(t,"Restore the saved {} sign-in command for this account? Check the path and arguments below. Windows startup settings still apply.","Bu hesap için kayıtlı {} başlangıç komutu geri yüklensin mi? Aşağıdaki yolu ve bağımsız değişkenleri kontrol edin. Windows başlangıç ayarları geçerli kalır.",CLIENTS[i].0);
         } else {
-            let _=write!(t,"Remove {} from this account's sign-in entries? No direct or inferred use recorded in the review window. Sustained cost on {} days. Background features may stop at next sign-in. The running app stays open. The command below is saved locally for Restore.",CLIENTS[i].0,self.heavy[i].count_ones());
+            let _=local_write!(t,"Remove {} from this account's sign-in entries? No direct or inferred use recorded in the review window. Sustained cost on {} days. Background features may stop at next sign-in. The running app stays open. The command below is saved locally for Restore.","{} bu hesabın başlangıcından kaldırılsın mı? İncelenen dönemde doğrudan veya dolaylı kullanım görülmedi. {} gün sürekli yük gözlendi. Sonraki oturumda arka plan işlevleri durabilir. Açık uygulama çalışmaya devam eder. Aşağıdaki komut geri yükleme için yerel olarak saklanır.",CLIENTS[i].0,self.heavy[i].count_ones());
         }
         if !confirm(
             w,
-            core::str::from_utf8(&t.buf[..t.len]).unwrap_or("Change startup?"),
+            core::str::from_utf8(&t.buf[..t.len])
+                .unwrap_or(loc!("Change startup?", "Başlangıç değiştirilsin mi?")),
             &cmd[..n],
         ) {
             return;
         }
         if !transfer(i, undo, &cmd[..n]) {
-            setup::message(w,"Could not finish the change. Check Windows Startup Apps. A changed entry will not be overwritten.",false);
+            setup::message(w,loc!("Could not finish the change. Check Windows Startup Apps. A changed entry will not be overwritten.","Değişiklik tamamlanamadı. Windows başlangıç uygulamalarını kontrol edin. Değişmiş bir kaydın üzerine yazılmaz."),false);
         }
     }
 }
 #[inline(never)]
 unsafe fn confirm(w: H, msg: &str, cmd: &[u16]) -> bool {
-    let mut body = wide::<850>(msg);
+    let mut body = wide::<970>(msg);
     let n = msg.encode_utf16().count();
     body[n..n + 2].copy_from_slice(&[10, 10]);
     body[n + 2..n + 2 + cmd.len()].copy_from_slice(cmd);
     setup::MessageBoxW(
         w,
         body.as_ptr(),
-        wide::<64>("MemoryWatch Lite - Trim startup").as_ptr(),
+        wide::<64>(loc!(
+            "MemoryWatch Lite - Trim startup",
+            "MemoryWatch Lite - Başlangıcı sadeleştir"
+        ))
+        .as_ptr(),
         0x124,
     ) == 6
 }

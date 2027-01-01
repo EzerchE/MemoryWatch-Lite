@@ -14,11 +14,6 @@ extern "system" {
     fn GetWindow(w: H, cmd: u32) -> H;
     fn IsIconic(w: H) -> i32;
 }
-#[link(name = "kernel32", kind = "raw-dylib")]
-extern "system" {
-    fn GetUserDefaultLangID() -> u16;
-    fn GetUserDefaultGeoName(p: *mut u16, n: i32) -> i32;
-}
 #[link(name = "gdi32", kind = "raw-dylib")]
 extern "system" {
     fn CreateFontW(
@@ -47,7 +42,7 @@ extern "system" {
 const W: i32 = 610;
 const HEIGHT: i32 = 474;
 static mut WINDOW: H = 0;
-static mut TR: Option<bool> = None;
+
 static mut VIEW: Option<View> = None;
 #[derive(Clone, Copy, PartialEq, Eq)]
 struct Row {
@@ -86,16 +81,6 @@ struct View {
     rows: [Row; 6],
     summary: &'static str,
 }
-unsafe fn turkish() -> bool {
-    if let Some(t) = TR {
-        return t;
-    }
-    let mut geo = [0u16; 8];
-    let t = GetUserDefaultLangID() & 1023 == 31
-        || (GetUserDefaultGeoName(geo.as_mut_ptr(), 8) > 0 && geo[..2] == [84, 82]);
-    TR = Some(t);
-    t
-}
 fn pick(tr: bool, en: &'static str, local: &'static str) -> &'static str {
     if tr {
         local
@@ -106,7 +91,7 @@ fn pick(tr: bool, en: &'static str, local: &'static str) -> &'static str {
 #[inline(never)]
 unsafe fn snapshot(o: &focus::Observer, pressure: bool) -> View {
     let now = GetTickCount64();
-    let tr = turkish();
+    let tr = ui::tr();
     let l = |a, b| pick(tr, a, b);
     #[cfg(not(all(qa, setup_probe)))]
     let active = o.active();
@@ -231,7 +216,7 @@ unsafe fn snapshot(o: &focus::Observer, pressure: bool) -> View {
         Row::new(
             if !known {
                 1
-            } else if cause == 1 || cause == 2 {
+            } else if cause != 0 {
                 2
             } else {
                 0
@@ -241,6 +226,11 @@ unsafe fn snapshot(o: &focus::Observer, pressure: bool) -> View {
                 l(
                     "Waiting for a reliable power reading.",
                     "Güç kaynağı bilgisi bekleniyor.",
+                )
+            } else if e.mode == 1 && !e.saving() && eco {
+                l(
+                    "Quiet period. Efficiency mode and fewer checks.",
+                    "Sakin kullanımda verimlilik moduna geçip kontrolleri azalttım.",
                 )
             } else if eco {
                 l(
@@ -265,14 +255,28 @@ unsafe fn snapshot(o: &focus::Observer, pressure: bool) -> View {
             },
             format_args!(
                 "{}",
-                if cause == 2 {
+                if cause == 3 {
+                    l("Heat guard", "Isı koruması")
+                } else if cause == 2 {
                     l("Low battery", "Düşük pil")
                 } else if cause == 1 {
                     l("High draw", "Yüksek tüketim")
+                } else if known && e.mode == 2 && !e.saving() {
+                    if dc {
+                        l("Battery · Responsive", "Pilde · Hızlı yanıt")
+                    } else {
+                        l("AC · Responsive", "Prizde · Hızlı yanıt")
+                    }
+                } else if known && e.mode == 1 && !e.saving() {
+                    if dc {
+                        l("Battery · Quiet", "Pilde · Sakin")
+                    } else {
+                        l("AC · Quiet", "Prizde · Sakin")
+                    }
                 } else if dc {
-                    l("Battery", "Pilde")
+                    l("Battery · Balanced", "Pilde · Dengeli")
                 } else if ac {
-                    l("Plugged in", "Prizde")
+                    l("AC · Balanced", "Prizde · Dengeli")
                 } else {
                     "—"
                 }
@@ -582,7 +586,7 @@ unsafe extern "system" fn proc(w: H, m: u32, a: usize, b: isize) -> isize {
             if m == 0x100 && a == 27 {
                 DestroyWindow(w);
             } else if (m == 0x100 && a == 76) || (m == 0x202 && x >= 490 && y < 72) {
-                TR = Some(!turkish());
+                ui::toggle();
                 PostMessageW(GetWindow(w, 4), 0x8006, 0, 0);
             } else if (m == 0x100 && a == 68) || (m == 0x202 && x >= 410 && y >= 438) {
                 PostMessageW(GetWindow(w, 4), 0x8007, 0, 0);
@@ -657,7 +661,11 @@ pub unsafe fn details(o: &focus::Observer) {
         return;
     }
     if !o.active() {
-        setup::message(WINDOW, "Learning paused", false);
+        setup::message(
+            WINDOW,
+            loc!("Learning paused", "Öğrenme duraklatıldı"),
+            false,
+        );
         return;
     }
     let now = GetTickCount64();
@@ -688,30 +696,58 @@ pub unsafe fn details(o: &focus::Observer) {
     let [better, flat, worse, skip] = o.target.results;
     let (_, checks, applied) = o.target.counts();
     let (_, windows, matched, ready) = o.target.discovery();
-    let _=writeln!(t,"Memory hints | {} applied, {} restored\nBefore / during | {} better, {} flat, {} worse, {} skipped\nMinimized {} / supported {} / idle {} | Checks {} / hints {} (EcoQoS {}) / results {}",o.hint.applied,o.hint.restored,better,flat,worse,skip,windows,matched,ready,checks,applied,o.target.eco_count(),o.target.outcomes);
+    let _=local_write!(t,"Memory hints | {} applied, {} restored\nBefore / during | {} better, {} flat, {} worse, {} skipped\nMinimized {} / supported {} / idle {} | Checks {} / hints {} (EcoQoS {}) / results {}\n","Bellek önceliği | {} uygulandı, {} geri alındı\nÖncesi / sonrası | {} iyi, {} aynı, {} kötü, {} atlandı\nKüçültülen {} / desteklenen {} / boşta {} | Denetim {} / işlem {} (EcoQoS {}) / sonuç {}\n",o.hint.applied,o.hint.restored,better,flat,worse,skip,windows,matched,ready,checks,applied,o.target.eco_count(),o.target.outcomes);
     o.model
         .engine
         .describe(performance::read(), now, o.model.expected(now), &mut t);
     line!();
     if let Some(base) = o.model.engine.alerts.baseline() {
-        let _ = writeln!(
+        let _ = local_write!(
             t,
-            "Usual CPU {}% | {} episodes",
-            base, o.model.engine.alerts.count
+            "Usual CPU {}% | {} episodes\n",
+            "Olağan işlemci yükü %{} | {} uyarı\n",
+            base,
+            o.model.engine.alerts.count
         );
     }
-    let (_, _, _, _, _, _, ac, dc) = o.energy.status(now);
-    let _ = writeln!(
+    let yes = |v| {
+        if v {
+            loc!("yes", "evet")
+        } else {
+            loc!("no", "hayır")
+        }
+    };
+    let mode = if o.energy.saving() {
+        loc!("Conservation", "Tasarruf")
+    } else {
+        match o.energy.mode {
+            1 => loc!("Quiet", "Sakin"),
+            2 => loc!("Responsive", "Hızlı yanıt"),
+            _ => loc!("Balanced", "Dengeli"),
+        }
+    };
+    let _ = local_write!(
         t,
-        "Profile samples (max 12) | AC {} | Battery {} | Idle check {}s",
+        "Balance {} | Active checks {} s\n",
+        "Denge {} | Etkin denetim {} sn\n",
+        mode,
+        o.energy.interval() / 1000
+    );
+    let (_, _, _, _, _, _, ac, dc) = o.energy.status(now);
+    let _ = local_write!(
+        t,
+        "Profile samples (max 12) | AC {} | Battery {} | Idle check {}s\n",
+        "Profil örnekleri (en çok 12) | Priz {} | Pil {} | Boşta denetim {} sn\n",
         ac,
         dc,
         o.energy.idle_ms() / 1000
     );
-    let _ = writeln!(
+    let _ = local_write!(
         t,
-        "Restored profiles | AC {} | Battery {}",
-        o.energy.loaded[0], o.energy.loaded[1]
+        "Restored profiles | AC {} | Battery {}\n",
+        "Geri yüklenen profiller | Priz {} | Pil {}\n",
+        yes(o.energy.loaded[0]),
+        yes(o.energy.loaded[1])
     );
     report(WINDOW, core::str::from_utf8(&t.buf[..t.len]).unwrap_or(""));
 }
@@ -720,7 +756,11 @@ unsafe fn report(w: H, text: &str) {
     setup::MessageBoxW(
         w,
         wide::<1602>(text).as_ptr(),
-        wide::<64>("MemoryWatch Lite | Diagnostics").as_ptr(),
+        wide::<64>(loc!(
+            "MemoryWatch Lite | Diagnostics",
+            "MemoryWatch Lite | Ayrıntılar"
+        ))
+        .as_ptr(),
         0x40,
     );
 }
@@ -739,7 +779,7 @@ pub unsafe fn test(o: &focus::Observer) -> bool {
         return false;
     }
     WINDOW = w;
-    TR = Some(true);
+    ui::set(true);
     VIEW = Some(snapshot(o, true));
     #[link(name = "user32", kind = "raw-dylib")]
     extern "system" {
@@ -757,7 +797,7 @@ pub unsafe fn test(o: &focus::Observer) -> bool {
         if WINDOW == 0 {
             return false;
         }
-        TR = Some(i % 2 == 0);
+        ui::set(i % 2 == 0);
         VIEW = Some(snapshot(o, true));
         ok &= render(WINDOW, false);
         close();

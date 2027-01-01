@@ -6,6 +6,23 @@ Compare matched workloads with and without each change on the same hardware, wit
 
 These are evaluation criteria. Live does not time user actions or collect system-wide disk traces.
 
+## v0.35.0 adaptive scheduling and bilingual controls
+
+One 140-second Windows desktop run on AC with an isolated Rust monitor. The native status panel opened without activation around 23 seconds and closed around 98 seconds. The test checks visibility, painting, no minimization and closure. Independent readers sampled the same process.
+
+| Phase | Window | Mean private resident KiB | Peak sampled KiB | Peak private commit KiB | CPU ms |
+|---|---|---:|---:|---:|---:|
+| Before | 4-19 s | 1410 | 1416 | 2020 | 15.6 |
+| Visible | 34-89 s | 1499 | 1612 | 2236 | 203.1 |
+| After | 112-132 s | 1170 | 1204 | 2072 | 0 recorded |
+| Whole run | 0-140 s | 1370 | 1612 | 2236 | 296.9 |
+
+The 1-2 MiB target covers private resident pages. Commit exceeded 2 MiB. CPU time averaged 0.21% of one logical core. Concurrent development and Windows paging can affect the samples. Nine energy readings, eight AC training intervals, three switches and 71 stall probes produced no detected stalls, no adaptive transitions and no background priority changes. The test isolates user settings and protects other apps. No battery discharge, runtime improvement or speedup was measured.
+
+Controlled tests covered separate AC and battery learning, quiet and burst thresholds, early restoration, service cadence and EcoQoS rollback. Setup and tray tests switched native labels in both directions. Two cosmetic changes after timing localized a session suffix and changed heat protection severity in the power row. The rebuilt setup/menu probe and Turkish panel preview passed.
+
+The final x64 EXE is 200,192 bytes. A separate GitHub manifest check failed once with code 22 and succeeded on retry (450 ms elapsed, 62.5 ms CPU, 13,084 KiB peak total working set, 2,888 KiB sampled commit). This short-lived updater runs separately from the monitor.
+
 ## v0.34.0 persistent power profiles and visible panel
 
 **One live desktop session.** The isolated Rust monitor sampled real Windows activity on AC. It opened its native panel without activating it at the first check after 23 seconds and closed it after 98 seconds. The test requires a rendered panel, repeated visibility checks, no minimization and successful closure. Separate readers measured the same process before, during and after display.

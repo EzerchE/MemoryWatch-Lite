@@ -42,7 +42,7 @@ extern "system" {
 }
 #[link(name = "user32", kind = "raw-dylib")]
 extern "system" {
-    pub fn MessageBoxW(w: H, body: *const u16, title: *const u16, flags: u32) -> i32;
+    fn MessageBoxExW(w: H, body: *const u16, title: *const u16, flags: u32, lang: u16) -> i32;
 }
 #[link(name = "shell32", kind = "raw-dylib")]
 extern "system" {
@@ -56,6 +56,14 @@ extern "system" {
     ) -> H;
 }
 #[inline(never)]
+pub unsafe fn MessageBoxW(w: H, body: *const u16, title: *const u16, flags: u32) -> i32 {
+    let result = MessageBoxExW(w, body, title, flags, loc!(1033, 1055));
+    if result == 0 {
+        MessageBoxExW(w, body, title, flags, 0)
+    } else {
+        result
+    }
+}
 pub unsafe fn message(w: H, body: &str, ask: bool) -> bool {
     MessageBoxW(
         w,
@@ -236,6 +244,7 @@ extern "system" {
     fn CheckRadioButton(w: H, first: i32, last: i32, selected: i32) -> i32;
     fn IsDlgButtonChecked(w: H, id: i32) -> u32;
     fn GetDlgItem(w: H, id: i32) -> H;
+    fn SetDlgItemTextW(w: H, id: i32, text: *const u16) -> i32;
     fn EnableWindow(w: H, enable: i32) -> i32;
 }
 #[link(name = "kernel32", kind = "raw-dylib")]
@@ -244,13 +253,58 @@ extern "system" {
     fn GetCommandLineW() -> *const u16;
     fn lstrlenW(s: *const u16) -> i32;
 }
+unsafe fn translate_dialog(w: H) {
+    for (id, label) in [
+        (
+            100,
+            loc!(
+                "How would you like to run MemoryWatch Lite?",
+                "MemoryWatch Lite nasıl çalışsın?"
+            ),
+        ),
+        (10, loc!("Portable", "Taşınabilir")),
+        (
+            101,
+            loc!(
+                "Run here without installing or changing startup.",
+                "Kurulum yapmadan, başlangıcı değiştirmeden çalıştır."
+            ),
+        ),
+        (11, loc!("Install for this user", "Bu kullanıcı için kur")),
+        (
+            12,
+            loc!(
+                "Start at sign-in with automatic updates",
+                "Oturum açılınca başlat ve otomatik güncelle"
+            ),
+        ),
+        (13, loc!("Türkçe", "English")),
+        (1, loc!("Continue", "Devam")),
+        (2, loc!("Cancel", "İptal")),
+    ] {
+        SetDlgItemTextW(w, id, wide::<96>(label).as_ptr());
+    }
+}
 unsafe extern "system" fn dialog(w: H, msg: u32, a: usize, b: H) -> H {
     if msg == 0x110 {
+        translate_dialog(w);
         CheckRadioButton(w, 10, 11, 10);
         EnableWindow(GetDlgItem(w, 12), 0);
         #[cfg(qa)]
         if b == 101 {
-            let ok = (1..=2).chain(10..=12).all(|i| GetDlgItem(w, i) != 0)
+            #[link(name = "user32", kind = "raw-dylib")]
+            extern "system" {
+                fn GetDlgItemTextW(w: H, id: i32, buf: *mut u16, n: i32) -> u32;
+            }
+            let mut ok = true;
+            for tr in [true, false] {
+                dialog(w, 0x111, 13, 0);
+                let mut text = [0; 32];
+                GetDlgItemTextW(w, 10, text.as_mut_ptr(), 32);
+                ok &= text == wide::<32>(if tr { "Taşınabilir" } else { "Portable" });
+            }
+            let ok = ok
+                && (1..=2).chain(10..=13).all(|i| GetDlgItem(w, i) != 0)
                 && IsDlgButtonChecked(w, 10) == 1;
             EndDialog(w, if ok { 42 } else { 0 });
         }
@@ -265,6 +319,10 @@ unsafe extern "system" fn dialog(w: H, msg: u32, a: usize, b: H) -> H {
         return 0;
     }
     match a & 65535 {
+        13 => {
+            ui::toggle();
+            translate_dialog(w);
+        }
         i @ (10 | 11) => {
             CheckRadioButton(w, 10, 11, i as i32);
             EnableWindow(GetDlgItem(w, 12), (i == 11) as i32);
@@ -313,9 +371,9 @@ fn legacy(dst: &Path, command: &[u16]) -> bool {
     })
 }
 unsafe fn enable(w: H, dst: &Path) {
-    if startup(dst,None).is_none() && message(w,"Replace the sign-in entry only if it points to a recognized older MemoryWatch Lite copy? This leaves the old files intact.",true) && manage(dst,Some(true),true)==Some(true){return;}
+    if startup(dst,None).is_none() && message(w,loc!("Replace the sign-in entry only if it points to a recognized older MemoryWatch Lite copy? This leaves the old files intact.","Başlangıç kaydı yalnızca tanınan eski bir MemoryWatch Lite sürümünü gösteriyorsa değiştirilsin mi? Eski dosyalar korunur."),true) && manage(dst,Some(true),true)==Some(true){return;}
     if startup(dst, Some(true)) != Some(true) {
-        message(w,"Startup is already managed by another entry or Windows blocked the change. Check Startup apps. No other entry was overwritten.",false);
+        message(w,loc!("Startup is already managed by another entry or Windows blocked the change. Check Startup apps. No other entry was overwritten.","Başlangıcı başka bir kayıt yönetiyor veya Windows değişikliği engelledi. Başlangıç uygulamalarını kontrol edin. Diğer kayıtlar korunuyor."),false);
     }
 }
 #[inline(never)]
@@ -344,10 +402,17 @@ pub unsafe fn first_run() -> i32 {
                         return 2;
                     }
                 }
-                message(0,"Installation unavailable or a copy already exists. Open the installed copy or choose Portable. No file was overwritten.",false);
+                message(0,loc!("Installation unavailable or a copy already exists. Open the installed copy or choose Portable. No file was overwritten.","Kurulum yapılamadı veya bir kopya zaten var. Kurulu sürümü açın ya da Taşınabilir seçeneğini kullanın. Mevcut dosyalar korundu."),false);
             }
             _ => {
-                return message(0, "Setup dialog unavailable. Run portable instead?", true) as i32;
+                return message(
+                    0,
+                    loc!(
+                        "Setup dialog unavailable. Run portable instead?",
+                        "Kurulum penceresi açılamadı. Taşınabilir olarak çalıştırılsın mı?"
+                    ),
+                    true,
+                ) as i32;
             }
         }
     }
@@ -361,7 +426,10 @@ pub unsafe fn start_installed() -> u32 {
     }
     message(
         0,
-        "Could not launch the installed copy. Please open it from LocalAppData.",
+        loc!(
+            "Could not launch the installed copy. Please open it from LocalAppData.",
+            "Kurulu kopya başlatılamadı. LocalAppData klasöründen açın."
+        ),
         false,
     );
     48
@@ -373,7 +441,11 @@ pub unsafe fn options(menu: H) {
             menu,
             1,
             0,
-            wide::<64>("Start at sign-in unavailable").as_ptr(),
+            wide::<64>(loc!(
+                "Start at sign-in unavailable",
+                "Başlangıç ayarı kullanılamıyor"
+            ))
+            .as_ptr(),
         );
         return;
     };
@@ -383,26 +455,48 @@ pub unsafe fn options(menu: H) {
                 menu,
                 if on { 8 } else { 0 },
                 6,
-                wide::<48>("Start at Windows sign-in").as_ptr(),
+                wide::<48>(loc!(
+                    "Start at Windows sign-in",
+                    "Oturum açıldığında başlat"
+                ))
+                .as_ptr(),
             );
             if on {
                 tray::AppendMenuW(
                     menu,
                     if mode(&dst, None) == Some(2) { 8 } else { 0 },
                     17,
-                    wide::<48>("Auto-update at sign-in").as_ptr(),
+                    wide::<48>(loc!(
+                        "Auto-update at sign-in",
+                        "Oturum açıldığında otomatik güncelle"
+                    ))
+                    .as_ptr(),
                 );
             }
         } else {
-            tray::AppendMenuW(menu, 0, 13, wide::<48>("Startup conflict...").as_ptr());
+            tray::AppendMenuW(
+                menu,
+                0,
+                13,
+                wide::<48>(loc!("Startup conflict...", "Başlangıç kaydı çakışması...")).as_ptr(),
+            );
         }
     } else {
-        tray::AppendMenuW(menu, 0, 5, wide::<48>("Install for this user...").as_ptr());
+        tray::AppendMenuW(
+            menu,
+            0,
+            5,
+            wide::<48>(loc!("Install for this user...", "Bu kullanıcı için kur...")).as_ptr(),
+        );
         tray::AppendMenuW(
             menu,
             0,
             14,
-            wide::<64>("Install and start at sign-in...").as_ptr(),
+            wide::<64>(loc!(
+                "Install and start at sign-in...",
+                "Kur ve oturum açıldığında başlat..."
+            ))
+            .as_ptr(),
         );
     }
 }
@@ -415,9 +509,15 @@ pub unsafe fn action(w: H, item: i32) -> bool {
         if !message(
             w,
             if item == 5 {
-                "Install for this user and switch to the installed copy?"
+                loc!(
+                    "Install for this user and switch to the installed copy?",
+                    "Bu kullanıcı için kurup kurulu kopyaya geçilsin mi?"
+                )
             } else {
-                "Install, start at Windows sign-in and switch to the installed copy?"
+                loc!(
+                    "Install, start at Windows sign-in and switch to the installed copy?",
+                    "Kurulsun, oturum açıldığında başlatılsın ve kurulu kopyaya geçilsin mi?"
+                )
             },
             true,
         ) {
@@ -426,7 +526,10 @@ pub unsafe fn action(w: H, item: i32) -> bool {
         if !install(&src, &folder, &dst) {
             message(
                 w,
-                "Cannot install. Existing files are never overwritten.",
+                loc!(
+                    "Cannot install. Existing files are never overwritten.",
+                    "Kurulum yapılamadı. Mevcut dosyaların üzerine yazılmaz."
+                ),
                 false,
             );
             return false;
@@ -437,12 +540,26 @@ pub unsafe fn action(w: H, item: i32) -> bool {
         return true;
     } else if item == 17 && src == dst {
         if !matches!(mode(&dst, Some("toggle")), Some(2 | 3)) {
-            message(w, "Could not change update preference.", false);
+            message(
+                w,
+                loc!(
+                    "Could not change update preference.",
+                    "Güncelleme tercihi değiştirilemedi."
+                ),
+                false,
+            );
         }
     } else if item == 6 && src == dst {
         if let Some(on) = startup(&dst, None) {
             if startup(&dst, Some(!on)) != Some(!on) {
-                message(w, "Could not change startup.", false);
+                message(
+                    w,
+                    loc!(
+                        "Could not change startup.",
+                        "Başlangıç ayarı değiştirilemedi."
+                    ),
+                    false,
+                );
             }
         }
     } else if item == 13 {
@@ -522,28 +639,54 @@ pub unsafe fn check() -> bool {
 pub unsafe fn license(w: H) {
     static mut TEXT: [u16; 4096] = [0; 4096];
     let ptr = core::ptr::addr_of_mut!(TEXT).cast::<u16>();
-    for (i, c) in include_str!("../LICENSE")
-        .encode_utf16()
-        .take(4095)
-        .enumerate()
+    for (i, c) in loc!(
+        include_str!("../LICENSE"),
+        include_str!("../LICENSE.tr.txt")
+    )
+    .encode_utf16()
+    .take(4095)
+    .enumerate()
     {
         *ptr.add(i) = c;
     }
-    MessageBoxW(w, ptr, wide::<48>("Noncommercial license").as_ptr(), 0x40);
+    *ptr.add(
+        loc!(
+            include_str!("../LICENSE"),
+            include_str!("../LICENSE.tr.txt")
+        )
+        .encode_utf16()
+        .count()
+        .min(4095),
+    ) = 0;
+    MessageBoxW(
+        w,
+        ptr,
+        wide::<48>(loc!(
+            "Noncommercial license",
+            "Ticari olmayan kullanım lisansı"
+        ))
+        .as_ptr(),
+        0x40,
+    );
 }
 
 // Store only a versioned bit mask. Never persist window handles, PIDs or names.
 pub unsafe fn prefs(change: Option<u32>) -> Option<u32> {
+    setting(change, "BackgroundV1", "MemoryWatchLite.Test.Background.v1")
+}
+pub unsafe fn language(change: Option<u32>) -> Option<u32> {
+    if cfg!(qa) {
+        return Some(change.unwrap_or(1));
+    }
+    setting(change, "LanguageV1", "MemoryWatchLite.Test.Language")
+}
+unsafe fn setting(change: Option<u32>, key: &str, fixture: &str) -> Option<u32> {
     let path = wide::<64>(if cfg!(qa) {
         r"Software"
     } else {
         r"Software\MemoryWatchLite"
     });
-    let value = wide::<64>(if cfg!(qa) {
-        "MemoryWatchLite.Test.Background.v1"
-    } else {
-        "BackgroundV1"
-    });
+    let value = wide::<64>(if cfg!(qa) { fixture } else { key });
     if let Some(mask) = change {
         if RegSetKeyValueW(
             HKCU,

@@ -232,8 +232,23 @@ pub struct Monitor {
     middle: [Sample; 256],
     split: u64,
     normal: Option<u32>,
-    result: [u8; 640],
-    len: usize,
+    report: Report,
+}
+#[derive(Default)]
+struct Report {
+    ready: bool,
+    failed: bool,
+    dt: u64,
+    pid: u32,
+    floor: u64,
+    delta: u64,
+    mem: u64,
+    group: usize,
+    io: Option<u64>,
+    name: [u8; 32],
+    tail: [u8; 16],
+    req: Option<u32>,
+    dep: Option<u32>,
 }
 // CPU time is in 100 ns units, wall time in ms. A single burst is insufficient.
 fn sustained(cpu: [u64; 3], at: [u64; 3]) -> Option<u64> {
@@ -291,8 +306,7 @@ impl Monitor {
         self.hosts = 0;
         self.measured = 0;
         self.n = 0;
-        self.len = 0;
-        self.result.fill(0);
+        self.report = Report::default();
         self.queue.fill([0; 80]);
         self.scratch.fill(0);
         self.pending = 0;
@@ -339,31 +353,123 @@ impl Monitor {
         self.scratch.fill(0);
     }
     pub fn show(&self, w: H) {
-        let text = if self.len > 0 {
-            core::str::from_utf8(&self.result[..self.len]).unwrap_or("Unavailable")
-        } else {
-            "Collecting two read-only service snapshots. Open again in about 40 seconds."
+        let mut b = [0; 836];
+        let mut t = Text {
+            buf: &mut b,
+            len: 0,
         };
-        unsafe {
-            let mut b = [0; 768];
-            let mut t = Text {
-                buf: &mut b,
-                len: 0,
-            };
-            let _ = write!(t, "{}", text);
-            if self.running != 0 && self.len > 0 {
-                let _ = write!(
+        let r = &self.report;
+        if r.failed {
+            let _ = local_write!(
+                t,
+                "Service information unavailable. No changes made.",
+                "Hizmet bilgisi alınamadı. Değişiklik yapılmadı."
+            );
+        } else if !r.ready {
+            let _ = local_write!(
+                t,
+                "Collecting two read-only service snapshots. Open again in about 40 seconds.",
+                "İki salt okunur hizmet ölçümü alınıyor. Yaklaşık 40 saniye sonra yeniden açın."
+            );
+        } else {
+            let (running, hosts, shared, measured, commit, dt) = (
+                self.running,
+                self.hosts,
+                self.shared,
+                self.measured,
+                self.commit,
+                r.dt,
+            );
+            let (floor, delta, mem, group, io) = (r.floor, r.delta, r.mem, r.group, r.io);
+            let deep = self.split != 0;
+            let _=local_write!(t,"{} visible running services in {} processes ({} shared). Measured {} over {} s.\n{} MiB private commit, {} ms CPU.\n","{} etkin hizmet, {} işlem ({} paylaşımlı). {} işlem ölçüldü, süre {} sn.\n{} MiB ayrılmış özel bellek, {} ms işlemci.\n",running,hosts,shared,measured,dt/1000,commit,self.cpu_ms);
+            if deep {
+                if let Some(n) = self.normal {
+                    let _ = local_write!(
+                        t,
+                        "Earlier standard sample measured {} hosts. Counts can change.\n",
+                        "Önceki standart ölçüm {} işlem içeriyordu. Sayılar değişebilir.\n",
+                        n
+                    );
+                }
+            }
+            if r.pid != 0 {
+                if deep {
+                    let _ = local_write!(
+                    t,
+                    "Highest sustained CPU (lower of two intervals) {}% of one core.\n{}","En yüksek sürekli işlemci yükü (iki aralığın düşüğü) tek çekirdeğin %{} kadarı.\n{}",
+                    floor,
+                    if floor >= 20 {
+                        loc!("Review this host if slowdowns recur. No changes made.","Yavaşlama tekrarlanırsa bu işlemi inceleyin. Değişiklik yapılmadı.")
+                    } else {
+                        loc!("No sustained CPU use above threshold (20%) detected among measured hosts.","Ölçülen işlemlerde %20 üzerinde sürekli işlemci yükü saptanmadı.")
+                    }
+                );
+                }
+
+                let _ = local_write!(
+                    t,
+                    "\nSelected host PID {} | {} ms, {} MiB",
+                    "\nSeçilen işlem kimliği {} | {} ms, {} MiB",
+                    r.pid,
+                    delta / 10000,
+                    mem
+                );
+                if let Some(bytes) = io {
+                    let _ = local_write!(
+                        t,
+                        ", {} KiB read/write",
+                        ", {} KiB okuma/yazma",
+                        bytes / 1024
+                    );
+                }
+                if group > 1 {
+                    let _ = local_write!(
+                        t,
+                        "\nShared by {} services. Host totals only.",
+                        "\n{} hizmetin ortak işlemi. Yalnızca toplam değerler.",
+                        group
+                    );
+                }
+                let _ = local_write!(t, "\nService ", "\nHizmet ");
+                for c in r.name.iter().chain(&r.tail).take_while(|&&c| c != 0) {
+                    let _ = write!(t, "{}", *c as char);
+                }
+                let (req, dep) = (r.req, r.dep);
+                let _ = local_write!(t, "\nPrerequisites ", "\nGereksinimler ");
+                if let Some(v) = req {
+                    let _ = write!(t, "{}", v);
+                } else {
+                    let _ = local_write!(t, "unknown", "bilinmiyor");
+                }
+                let _ = local_write!(t, " | Active dependents ", " | Etkin bağımlılar ");
+                if let Some(v) = dep {
+                    let _ = write!(t, "{}", v);
+                } else {
+                    let _ = local_write!(t, "unknown", "bilinmiyor");
+                }
+            }
+            if self.running != 0 {
+                let _ = local_write!(
                     t,
                     "\n\nDependency checks {}/{} | {} with links{}",
+                    "\n\nBağımlılık denetimleri {}/{} | {} bağlantılı{}",
                     self.linked,
                     self.running,
                     self.protected,
-                    if self.pending > 0 { " (sampling)" } else { "" }
+                    if self.pending > 0 {
+                        loc!(" (sampling)", " (ölçülüyor)")
+                    } else {
+                        ""
+                    }
                 );
             }
+        }
+        unsafe {
             setup::message(
                 w,
-                core::str::from_utf8(&t.buf[..t.len]).unwrap_or(text),
+                core::str::from_utf8(&t.buf[..t.len])
+                    .unwrap_or(loc!("Unavailable", "Kullanılamıyor")),
                 false,
             );
         }
@@ -376,14 +482,11 @@ impl Monitor {
         self.due = now + 900_000;
         let Some(list) = List::get() else {
             self.start = 0;
-            self.len = 0;
             self.running = 0;
-            let mut t = Text {
-                buf: &mut self.result,
-                len: 0,
+            self.report = Report {
+                failed: true,
+                ..Default::default()
             };
-            let _ = write!(t, "Service information unavailable. No changes made.");
-            self.len = t.len;
             return;
         };
         let rows = list.rows();
@@ -487,78 +590,37 @@ impl Monitor {
                 }
             }
         }
-        let mut t = Text {
-            buf: &mut self.result,
-            len: 0,
+        let mut report = Report {
+            ready: true,
+            dt,
+            ..Default::default()
         };
-        let _=write!(t,"{} visible running services in {} processes ({} shared). Measured {} over {} s.\n{} MiB private commit, {} ms CPU.\n",running,hosts,shared,measured,dt/1000,commit,self.cpu_ms);
-        if deep {
-            if let Some(n) = self.normal {
-                let _ = write!(
-                    t,
-                    "Earlier standard sample measured {} hosts. Counts can change.\n",
-                    n
-                );
-            }
-        }
         if let Some(((floor, delta, mem), i, group, io)) = high {
-            if deep {
-                let _ = write!(
-                    t,
-                    "Highest sustained CPU (lower of two intervals) {}% of one core.\n{}",
-                    floor,
-                    if floor >= 20 {
-                        "Review this host if slowdowns recur. No changes made."
-                    } else {
-                        "No sustained CPU use above threshold (20%) detected among measured hosts."
-                    }
-                );
-            }
             let r = &rows[i];
-            let _ = write!(
-                t,
-                "\nSelected host PID {} | {} ms, {} MiB",
-                r.pid,
-                delta / 10000,
-                mem
-            );
-            if let Some(bytes) = io {
-                let _ = write!(t, ", {} KiB read/write", bytes / 1024);
-            }
-            if group > 1 {
-                let _ = write!(t, "\nShared by {} services. Host totals only.", group);
-            }
-            let _ = write!(t, "\nService ");
-            for j in 0..48 {
+            report.pid = r.pid;
+            report.floor = floor;
+            report.delta = delta;
+            report.mem = mem;
+            report.group = group;
+            report.io = io;
+            for (j, dst) in report
+                .name
+                .iter_mut()
+                .chain(report.tail.iter_mut())
+                .enumerate()
+            {
                 let c = *r.name.add(j);
                 if c == 0 {
                     break;
                 }
-                let _ = write!(
-                    t,
-                    "{}",
-                    if (32..127).contains(&c) {
-                        c as u8 as char
-                    } else {
-                        '?'
-                    }
-                );
+                *dst = if (32..127).contains(&c) {
+                    c as u8
+                } else {
+                    b'?'
+                };
             }
-            let (req, dep) = List::links(list.sc, r.name, list.buf.add(CAP));
-
-            let _ = write!(t, "\nPrerequisites ");
-            if let Some(v) = req {
-                let _ = write!(t, "{}", v);
-            } else {
-                let _ = write!(t, "unknown");
-            }
-            let _ = write!(t, " | Active dependents ");
-            if let Some(v) = dep {
-                let _ = write!(t, "{}", v);
-            } else {
-                let _ = write!(t, "unknown");
-            }
+            (report.req, report.dep) = List::links(list.sc, r.name, list.buf.add(CAP));
         }
-        self.len = t.len;
+        self.report = report;
     }
 }

@@ -816,10 +816,17 @@ pub unsafe fn dispatch(services: &mut services::Monitor) -> Option<u32> {
     if !silent && !cfg!(qa) {
         match result {
             Ok(false) => {
-                setup::message(0, "No newer signed release is available.", false);
+                setup::message(
+                    0,
+                    loc!(
+                        "No newer signed release is available.",
+                        "Daha yeni imzalı bir sürüm bulunamadı."
+                    ),
+                    false,
+                );
             }
             Err(_) => {
-                setup::message(0,"Update failed or startup was not confirmed. Check the connection, file permissions and any backup beside the EXE.",false);
+                setup::message(0,loc!("Update failed or startup was not confirmed. Check the connection, file permissions and any backup beside the EXE.","Güncelleme başarısız oldu veya açılış doğrulanamadı. Bağlantıyı, dosya izinlerini ve EXE yanındaki yedeği kontrol edin."),false);
             }
             _ => {}
         }
@@ -848,7 +855,10 @@ pub unsafe fn admin_report(w: H, measured: u32, hosts: u32) {
     {
         setup::message(
             w,
-            "Could not open the read-only administrator report.",
+            loc!(
+                "Could not open the read-only administrator report.",
+                "Salt okunur yönetici raporu açılamadı."
+            ),
             false,
         );
     }

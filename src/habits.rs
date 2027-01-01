@@ -191,23 +191,31 @@ impl Model {
     pub fn summary(&self, line: &mut Text, wall: u64) {
         if wall.saturating_sub(self.last_wall) <= GAP {
             if let Some((index, n, total)) = self.predict() {
-                let _ = write!(
+                let _ = local_write!(
                     line,
                     "Next likely app: {}  ({}% of weighted switches)",
+                    "Sıradaki olası uygulama {} (ağırlıklı geçişlerin %{} kadarı)",
                     label(&self.names[index]),
                     100 * n / total
                 );
                 return;
             }
         }
-        let _ = write!(line, "Learning app switches | No clear prediction");
+        let _ = local_write!(
+            line,
+            "Learning app switches | No clear prediction",
+            "Uygulama geçişleri öğreniliyor | Henüz net tahmin yok"
+        );
     }
     #[cfg(tray)]
     pub fn stats(&self, line: &mut Text) {
-        let _ = write!(
+        let _ = local_write!(
             line,
             "{} switches | {} correct out of {} predictions",
-            self.changes, self.hits, self.forecasts
+            "{} geçiş | {} doğru / {} tahmin",
+            self.changes,
+            self.hits,
+            self.forecasts
         );
     }
     #[cfg(all(tray, qa))]

@@ -467,18 +467,36 @@ impl Target {
                 0
             },
             7,
-            wide::<64>("Automatic optimization").as_ptr(),
+            wide::<64>(loc!("Automatic optimization", "Otomatik optimizasyon")).as_ptr(),
         );
         for (i, (_, title)) in APPS.iter().enumerate() {
             tray::AppendMenuW(
                 sub,
                 if self.prefs & (1 << i) != 0 { 8 } else { 0 },
                 FIRST as usize + i,
-                wide::<64>(title).as_ptr(),
+                wide::<64>(if ui::tr() {
+                    match *title {
+                        "Notepad" => "Not Defteri",
+                        "Calculator" => "Hesap Makinesi",
+                        "Classic Calculator" => "Klasik Hesap Makinesi",
+                        "Photos" => "Fotoğraflar",
+                        "Character Map" => "Karakter Eşlem",
+                        "XPS Viewer" => "XPS Görüntüleyicisi",
+                        other => other,
+                    }
+                } else {
+                    title
+                })
+                .as_ptr(),
             );
         }
         self.extra_menu(sub);
-        tray::AppendMenuW(m, 16, sub as usize, wide::<48>("Excluded apps").as_ptr());
+        tray::AppendMenuW(
+            m,
+            16,
+            sub as usize,
+            wide::<48>(loc!("Excluded apps", "Hariç tutulan uygulamalar")).as_ptr(),
+        );
     }
     #[cfg(all(qa, setup_probe))]
     pub unsafe fn test_settings() -> bool {
@@ -545,7 +563,7 @@ impl Target {
             self.prefs |= OFF;
             setup::message(
                 w,
-                "Could not save exclusions. Background optimization is off for this session.",
+                loc!("Could not save exclusions. Background optimization is off for this session.","Hariç tutulan uygulamalar kaydedilemedi. Bu oturumda arka plan optimizasyonu kapalı."),
                 false,
             );
         }

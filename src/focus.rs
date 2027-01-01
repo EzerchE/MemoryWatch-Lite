@@ -111,7 +111,11 @@ impl Observer {
                     self.target.tick(&self.model);
                     self.target.consider(w, pid, key);
                     if meaningful {
+                        let quiet = self.energy.mode == 1;
                         self.energy.switched();
+                        if quiet && !self.energy.eco() {
+                            self.energy.apply(false)
+                        }
                         self.learn(&key, now);
                     }
                     self.hint.update(

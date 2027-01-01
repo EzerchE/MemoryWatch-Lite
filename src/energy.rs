@@ -143,6 +143,7 @@ pub struct Energy {
     pub loaded: [bool; 2],
     prev: super::performance::Snapshot,
     switches: u32,
+    quiet: u8,
     pub mode: u8,
     pub load: Option<u32>,
     pub adapted: u32,
@@ -326,10 +327,15 @@ impl Energy {
         self.cause != 0
     }
     pub fn switched(&mut self) {
-        self.switches = self.switches.saturating_add(1)
+        self.switches = self.switches.saturating_add(1);
+        self.quiet = 0;
+        if self.mode == 1 {
+            self.mode = 0
+        }
     }
     fn train(&mut self, r: Reading, now: u64, idle: bool, cpu: Option<u32>) {
         let switches = core::mem::take(&mut self.switches);
+        let previous = core::mem::take(&mut self.quiet);
         self.mode = 0;
         self.load = None;
         let dt = now.saturating_sub(self.last);
@@ -345,13 +351,22 @@ impl Energy {
         };
         self.load = Some(load);
         let p = &mut self.profiles[r.dc as usize];
-        let pace = (switches.min(60) * 15000) / (dt as u32);
+        let pace = (switches.min(60) * 15000 + dt as u32 / 2) / (dt as u32);
         let ready = p.active.n >= 4;
-        let busy = ready
-            && !idle
-            && ((pace >= 3 && pace >= p.pace.mean + 2)
-                || (load >= 65 && load >= p.active.mean + 15));
-        let calm = ready && pace == 0 && load <= p.active.mean.min(30) && (idle || r.dc);
+        // AC favors rapid response. On battery allow ordinary sustained work
+        // to stay in economy mode, but protect bursts on either source.
+        let burst = (p.pace.mean + if r.dc { 2 } else { 1 }).clamp(3, 10);
+        let high = (p.active.mean + if r.dc { 18 } else { 12 }).clamp(55, 90);
+        let busy = ready && !idle && (pace >= burst || load >= high);
+        let low = if r.dc {
+            (p.active.mean + 5).min(35)
+        } else {
+            (p.active.mean * 3 / 4).clamp(5, 25)
+        };
+        if ready && switches == 0 && load <= low {
+            self.quiet = previous.saturating_add(1).min(2);
+        }
+        let calm = self.quiet == 2 || (self.quiet == 1 && idle);
         self.mode = if busy {
             2
         } else if calm {
@@ -385,6 +400,31 @@ impl Energy {
             self.profiles[0].active.n,
             self.profiles[1].active.n,
         )
+    }
+    pub fn interval(&self) -> u64 {
+        if self.saving() {
+            3000
+        } else if self.mode == 1 {
+            if self.reading.dc {
+                4000
+            } else {
+                3000
+            }
+        } else {
+            2000
+        }
+    }
+    pub fn eco(&self) -> bool {
+        self.saving() || self.reading.dc || self.mode == 1
+    }
+    pub fn service_ms(&self) -> u64 {
+        if self.saving() || self.mode == 1 && self.reading.dc {
+            1800000
+        } else if self.mode == 1 {
+            1200000
+        } else {
+            900000
+        }
     }
     pub fn idle_ms(&self) -> u64 {
         if self.saving() {
@@ -430,9 +470,9 @@ impl Energy {
         self.train(r, now, idle, s.load(self.prev).map(|v| v as u32));
         self.prev = s;
         self.record(r, now, idle);
-        self.apply(enabled && (self.reading.dc || self.saving()));
+        self.apply(enabled && self.eco());
         self.eco_samples += self.owned as u32;
-        self.reduced += self.saving() as u32;
+        self.reduced += (self.saving() || self.mode == 1) as u32;
     }
     #[cfg(tray)]
     pub unsafe fn apply(&mut self, want: bool) {
@@ -463,29 +503,45 @@ impl Energy {
     #[cfg(tray)]
     pub fn describe(&self, t: &mut Text, now: u64) {
         if self.last == 0 || now.saturating_sub(self.last) > 45000 {
-            let _ = write!(t, "Energy data pending");
+            let _ = local_write!(t, "Energy data pending", "Enerji verileri bekleniyor");
             return;
         }
         let r = self.reading;
         if r.mw > 0 {
-            let _ = write!(t, "{}.{:01} W draw | ", r.mw / 1000, r.mw / 100 % 10);
+            let _ = local_write!(
+                t,
+                "{}.{:01} W draw | ",
+                "{}.{} W tüketim | ",
+                r.mw / 1000,
+                r.mw / 100 % 10
+            );
         }
         if r.zone > 0 {
-            let _ = write!(t, "Zone {}.{} C | ", r.zone / 10, r.zone % 10);
+            let _ = local_write!(
+                t,
+                "Zone {}.{} C | ",
+                "Isı bölgesi {}.{} °C | ",
+                r.zone / 10,
+                r.zone % 10
+            );
         } else {
-            let _ = write!(t, "Zone n/a | ");
+            let _ = local_write!(t, "Zone n/a | ", "Isı verisi yok | ");
         }
         let _ = write!(
             t,
             "{}{}",
             match self.cause {
-                3 => "Heat guard",
-                2 => "Low battery",
-                1 => "High draw",
-                _ if r.dc => "Battery",
-                _ => "Normal",
+                3 => loc!("Heat guard", "Isı koruması"),
+                2 => loc!("Low battery", "Düşük pil"),
+                1 => loc!("High draw", "Yüksek tüketim"),
+                _ if r.dc => loc!("Battery", "Pilde"),
+                _ => loc!("Normal", "Normal"),
             },
-            if self.owned { " | Monitor EcoQoS" } else { "" }
+            if self.owned {
+                loc!(" | Monitor EcoQoS", " | İzleyici EcoQoS")
+            } else {
+                ""
+            }
         );
     }
 }
@@ -499,7 +555,7 @@ pub fn tests() -> bool {
             dc,
             ..Default::default()
         };
-        for n in 0..=5 {
+        for n in 0..=6 {
             now += 15000;
             profile.train(r, now, false, Some(if dc { 10 } else { 24 }));
             profile.record(r, now, false);
@@ -507,7 +563,10 @@ pub fn tests() -> bool {
                 return false;
             }
         }
-        if profile.mode != dc as u8 {
+        if profile.mode != dc as u8
+            || profile.eco() != dc
+            || profile.interval() != if dc { 4000 } else { 2000 }
+        {
             return false;
         }
         for _ in 0..5 {
@@ -516,13 +575,16 @@ pub fn tests() -> bool {
         now += 15000;
         profile.train(r, now, false, Some(85));
         profile.record(r, now, false);
-        if profile.mode != 2 {
+        if profile.mode != 2 || profile.interval() != 2000 || profile.service_ms() != 900000 {
             return false;
         }
         now += 15000;
         profile.train(r, now, true, Some(1));
         profile.record(r, now, true);
-        if profile.idle_ms() != if dc { 15000 } else { 8000 } {
+        if !profile.eco()
+            || profile.service_ms() != if dc { 1800000 } else { 1200000 }
+            || profile.idle_ms() != if dc { 15000 } else { 8000 }
+        {
             return false;
         }
     }
@@ -531,6 +593,22 @@ pub fn tests() -> bool {
     }
     profile.train(profile.reading, now + 61000, false, Some(98));
     if profile.mode != 0 || profile.load.is_some() {
+        return false;
+    }
+    let ac = Reading {
+        ac: true,
+        ..Default::default()
+    };
+    let mut p = Energy::default();
+    for i in 1..=7 {
+        p.train(ac, i * 15000, false, Some(if i <= 5 { 30 } else { 6 }));
+        p.record(ac, i * 15000, false);
+        if p.eco() != (i == 7) {
+            return false;
+        }
+    }
+    p.switched();
+    if p.eco() || p.interval() != 2000 {
         return false;
     }
     let absent = Reading::from_raw(0x00ff8000, 0, -12000, 0);

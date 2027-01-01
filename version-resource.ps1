@@ -52,7 +52,7 @@ $values=[ordered]@{
     ProductVersion="$Version"
     OriginalFilename='MemoryWatchLite.exe'
     CompanyName='MemoryWatch Lite contributors'
-    Comments='Adaptive Windows performance with saved AC and battery profiles and live status | https://buymeacoffee.com/ezerche'
+    Comments='Adaptive Windows performance with automatic AC and battery balancing and bilingual controls | https://buymeacoffee.com/ezerche'
     LegalCopyright='Copyright MemoryWatch Lite contributors. Noncommercial use.'
 }
 foreach($pair in $values.GetEnumerator()){
@@ -87,7 +87,7 @@ Write-Dword 0
 $start=$stream.Position
 Write-Dword 0x80C808C0L
 Write-Dword 0
-foreach($v in 7,0,0,246,120,0,0){Write-Word $v}
+foreach($v in 8,0,0,246,120,0,0){Write-Word $v}
 Write-Wide "MemoryWatch Lite  $Version"
 Write-Word 9
 Write-Wide 'Segoe UI'
@@ -104,6 +104,7 @@ Write-Control 10 128 65545 12 27 220 12 'Portable'
 Write-Control 101 130 0 24 40 213 12 'Run here without installing or changing startup.'
 Write-Control 11 128 65545 12 55 220 12 'Install for this user'
 Write-Control 12 128 65539 24 70 208 12 'Start at sign-in with automatic updates'
+Write-Control 13 128 65536 12 94 85 17 "Language"
 Write-Control 1 128 65537 116 94 56 17 'Continue'
 Write-Control 2 128 65536 178 94 56 17 'Cancel'
 $length=$stream.Position-$start

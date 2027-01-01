@@ -106,6 +106,9 @@ static CMP: unsafe extern "C" fn(*const u8, *const u8, usize) -> i32 = memcmp;
 fn panic(_: &core::panic::PanicInfo) -> ! {
     unsafe { ExitProcess(90) }
 }
+#[cfg(any(tray, selftest))]
+#[macro_use]
+mod ui;
 include!("groups.rs");
 const MAX_APPS: usize = 16;
 include!("analysis.rs");
@@ -895,7 +898,7 @@ unsafe fn run() -> u32 {
     }
     if GetLastError() == 183 {
         #[cfg(all(tray,not(qa)))]
-        setup::message(0,"MemoryWatch Lite is already running. Use its tray menu to exit before switching versions.",false);
+        setup::message(0,loc!("MemoryWatch Lite is already running. Use its tray menu to exit before switching versions.","MemoryWatch Lite zaten çalışıyor. Sürüm değiştirmeden önce simge menüsünden çıkın."),false);
         CloseHandle(quit);
         return 3;
     }

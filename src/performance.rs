@@ -169,27 +169,34 @@ impl Engine {
     #[cfg(tray)]
     pub fn describe(&self, s: Snapshot, now: u64, predicted: Option<u32>, line: &mut Text) {
         if s.total == 0 {
-            let _ = write!(line, "Memory status unavailable");
+            let _ = local_write!(line, "Memory status unavailable", "Bellek verisi yok");
             return;
         }
         let source = match s.power {
-            1 => "Battery",
-            2 => "AC",
-            _ => "Power unknown",
+            1 => loc!("Battery", "Pilde"),
+            2 => loc!("AC", "Prizde"),
+            _ => loc!("Power unknown", "Güç kaynağı belirsiz"),
         };
         let mode = if self.context.imminent(s, now) {
-            "RAM risk ~15s"
+            loc!("RAM risk ~15s", "Yaklaşık 15 sn içinde bellek riski")
         } else if s.available <= s.reserve(self.dip(predicted)) {
-            "At or below forecast reserve"
+            loc!(
+                "At or below forecast reserve",
+                "Öngörülen bellek sınırında veya altında"
+            )
         } else if self.busy(now) {
-            "Recent CPU load high"
+            loc!("Recent CPU load high", "Son işlemci yükü yüksek")
         } else {
-            "Above forecast reserve"
+            loc!(
+                "Above forecast reserve",
+                "Öngörülen bellek sınırının üzerinde"
+            )
         };
         let context = self.context.title(now);
-        let _ = write!(
+        let _ = local_write!(
             line,
             "{} | {} MiB | {} | {} | {} | reserve {} MiB",
+            "{} | {} MiB | {} | {} | {} | ayrılan {} MiB",
             source,
             s.total,
             mode,

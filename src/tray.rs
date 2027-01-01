@@ -190,12 +190,17 @@ impl Tray {
             buf: &mut buf,
             len: 0,
         };
-        let _ = write!(
+        let _ = local_write!(
             text,
             "{} | {} MiB available | {}",
+            "{} | {} MiB kullanılabilir | {}",
             env!("MWL_TITLE"),
             free,
-            if pressure { "Pressure" } else { "Normal" }
+            if pressure {
+                loc!("Pressure", "Bellek baskısı")
+            } else {
+                loc!("Normal", "Normal")
+            }
         );
         self.data.tip =
             wide(core::str::from_utf8(&text.buf[..text.len]).unwrap_or("MemoryWatch Lite"));
@@ -227,19 +232,24 @@ impl Tray {
         let add = |m: H, flags: u32, id: usize, s: &str| {
             AppendMenuW(m, flags, id, wide::<160>(s).as_ptr());
         };
-        add(root, 0, 20, "Status...");
-        add(root, 16, settings as usize, "Settings");
-        add(root, 0, 9, "Check and update");
-        add(root, 0, 4, "Buy me a coffee");
+        add(root, 0, 20, loc!("Status...", "Durum..."));
+        add(root, 16, settings as usize, loc!("Settings", "Ayarlar"));
+        add(
+            root,
+            0,
+            9,
+            loc!("Check and update", "Güncellemeleri denetle ve yükle"),
+        );
+        add(root, 0, 4, loc!("Buy me a coffee", "Kahve ısmarla"));
         add(root, 0x800, 0, "");
-        add(root, 0, 1, "Exit");
+        add(root, 0, 1, loc!("Exit", "Çıkış"));
         setup::options(settings);
         add(settings, 0x800, 0, "");
         add(
             settings,
             if observer.active() { 8 } else { 0 },
             2,
-            "Learn app switches",
+            loc!("Learn app switches", "Uygulama geçişlerini öğren"),
         );
         let flag = |on: bool| {
             if !observer.active() {
@@ -250,7 +260,12 @@ impl Tray {
                 0
             }
         };
-        add(settings, flag(!self.mute_cpu), 10, "CPU alerts");
+        add(
+            settings,
+            flag(!self.mute_cpu),
+            10,
+            loc!("CPU alerts", "İşlemci uyarıları"),
+        );
         add(
             settings,
             if observer.hint.fault {
@@ -259,7 +274,10 @@ impl Tray {
                 flag(!observer.hint.disabled)
             },
             3,
-            "Monitor memory hints",
+            loc!(
+                "Monitor memory hints",
+                "İzleyicinin bellek önceliğini ayarla"
+            ),
         );
         let sub = CreatePopupMenu();
         if sub != 0 {
@@ -281,16 +299,31 @@ impl Tray {
                     settings,
                     0,
                     16,
-                    core::str::from_utf8(&t.buf[..t.len]).unwrap_or("Review startup"),
+                    core::str::from_utf8(&t.buf[..t.len])
+                        .unwrap_or(loc!("Review startup", "Başlangıcı incele")),
                 )
             }
-            add(settings, 0, 18, "Service activity...");
+            add(
+                settings,
+                0,
+                18,
+                loc!("Service activity...", "Hizmet etkinliği..."),
+            );
             if observer.services.measured < observer.services.hosts {
-                add(settings, 0, 19, "Analyze missing hosts (admin, 20s)...");
+                add(
+                    settings,
+                    0,
+                    19,
+                    loc!(
+                        "Analyze missing hosts (admin, 20s)...",
+                        "Ölçülemeyen işlemleri incele (yönetici, 20 sn)..."
+                    ),
+                );
             }
         }
-        add(settings, 0, 8, "About");
-        add(settings, 0, 15, "License");
+        add(settings, 0, 21, loc!("Language • Türkçe", "Dil • English"));
+        add(settings, 0, 8, loc!("About", "Hakkında"));
+        add(settings, 0, 15, loc!("License", "Lisans"));
         root
     }
     #[inline(never)]
@@ -308,13 +341,13 @@ impl Tray {
             if observer.active() {
                 if setup::message(
                     w,
-                    "Pause learning, clear local history and stop background optimization?",
+                    loc!("Pause learning, clear local history and stop background optimization?","Öğrenme duraklatılsın, yerel geçmiş silinsin ve arka plan optimizasyonu durdurulsun mu?"),
                     true,
                 ) {
                     if !observer.pause() {
                         setup::message(
                             w,
-                            "Learning paused for now. Could not erase saved history or save pause.",
+                            loc!("Learning paused for now. Could not erase saved history or save pause.","Öğrenme şimdilik durdu. Geçmiş silinemedi veya duraklatma kaydedilemedi."),
                             false,
                         );
                     }
@@ -328,8 +361,9 @@ impl Tray {
             observer.hint.restore(GetTickCount64());
         }
         match item{
+            21=>{ui::toggle();self.update(free(),pressure);panel::refresh(observer,pressure);},
             20=>panel::show(w,observer,pressure),
-            9=>{self.update_at=0;if !update::launch(false){setup::message(w,"Native updater could not start. Download the EXE from the official release page.",false);}},
+            9=>{self.update_at=0;if !update::launch(false){setup::message(w,loc!("Native updater could not start. Download the EXE from the official release page.","Güncelleyici başlatılamadı. EXE dosyasını resmî sürüm sayfasından indirin."),false);}},
             4=>setup::support(w),
             5|6|13|14|17=>{if observer.target.restored(){self.handoff=setup::action(w,item);}},
             10=>self.mute_cpu=!self.mute_cpu,
@@ -339,7 +373,7 @@ impl Tray {
             19=>update::admin_report(w,observer.services.measured,observer.services.hosts),
             500..=505|510..=515=>observer.history.trim(w,item),
             7|400..=418|430..=437=>{observer.target.change(w,item);if !observer.target.enabled(){observer.energy.apply(false);}},
-            8=>{if setup::message(w,"Adaptive Windows assistant. Remembers separate plugged-in and battery usage profiles locally. Left-click for live status and actions. Protects VPN and remote workloads. Checks indirect use and sustained cost before suggesting startup changes. Adapts CPU and memory priority under pressure. Adapts to battery and heat. Native Rust updates at sign-in. Optional sustained service load analysis. See Settings to opt out. Noncommercial use.\n\nSupport development at buymeacoffee.com/ezerche?",true){setup::support(w);}},
+            8=>{if setup::message(w,loc!("Adaptive Windows assistant. Remembers separate plugged-in and battery usage profiles locally. Left-click for live status and actions. Protects VPN and remote workloads. Checks indirect use and sustained cost before suggesting startup changes. Adapts CPU and memory priority under pressure. Adapts to battery and heat. Native Rust updates at sign-in. Optional sustained service load analysis. See Settings to opt out. Noncommercial use.\n\nSupport development at buymeacoffee.com/ezerche?","Windows için uyarlanabilir performans yardımcısı. Kayıtlı priz ve pil profillerine göre enerji ve tepki süresini dengeler. Durum ve önlemler için simgeye sol tıklayın. VPN ve uzak erişimi korur. Başlangıç önerilerinde dolaylı kullanımı ve sürekli yükü değerlendirir. Ayarlar üzerinden kapatılabilir. Ticari kullanıma izin verilmez.\n\nGeliştirmeyi buymeacoffee.com/ezerche adresinden desteklemek ister misiniz?"),true){setup::support(w);}},
             _=>{}
         }
         let exit = item == 1 || self.handoff;
@@ -385,8 +419,8 @@ impl Tray {
             if observer.active() && now >= observer.services.due {
                 observer.services.tick(now);
                 // Only space out complete routine reports, never the paired measurement.
-                if observer.services.due == now + 900_000 && observer.energy.saving() {
-                    observer.services.due = now + 1800_000;
+                if observer.services.due == now + 900_000 {
+                    observer.services.due = now + observer.energy.service_ms();
                 }
                 continue;
             }
@@ -476,7 +510,10 @@ impl Tray {
             while PeekMessageW(&mut m, 0, 0, 0, 1) != 0 {
                 match m.id {
                     0x12 => return 0,
-                    0x8006 => panel::show(self.data.window, observer, pressure),
+                    0x8006 => {
+                        self.update(free(), pressure);
+                        panel::show(self.data.window, observer, pressure)
+                    }
                     0x8007 => {
                         observer.target.restore();
                         observer.hint.restore(GetTickCount64());
@@ -507,8 +544,11 @@ impl Tray {
                                 && !observer.model.engine.context.quiet(GetTickCount64())
                             {
                                 self.data.flags = 0x10;
-                                self.data.title = wide("Unusually high CPU load");
-                                self.data.info=wide("CPU use stayed above your usual range across app switches. If work feels slow, check Task Manager before starting more tasks.");
+                                self.data.title = wide(loc!(
+                                    "Unusually high CPU load",
+                                    "Olağandışı işlemci yükü"
+                                ));
+                                self.data.info=wide(loc!("CPU use stayed above your usual range across app switches. If work feels slow, check Task Manager before starting more tasks.","Uygulama geçişleri boyunca işlemci yükü normalin üzerinde kaldı. Yavaşlama varsa yeni işler başlatmadan önce Görev Yöneticisi’ni kontrol edin."));
                                 self.data.style = 1;
                                 Shell_NotifyIconW(1, &self.data);
                             }
@@ -551,12 +591,32 @@ impl Tray {
 pub unsafe fn test_menu() -> bool {
     #[link(name = "user32", kind = "raw-dylib")]
     extern "system" {
+        fn GetMenuStringW(m: H, id: u32, buf: *mut u16, len: i32, flags: u32) -> i32;
         fn GetMenuItemCount(menu: H) -> i32;
         fn GetSubMenu(menu: H, pos: i32) -> H;
         fn GetMenuItemID(menu: H, pos: i32) -> u32;
     }
     let t: Tray = zeroed();
     let observer = &*core::ptr::addr_of!(DATA).cast::<Watch>();
+    for tr in [false, true, false] {
+        ui::set(tr);
+        let menu = t.build_menu(&observer.observer);
+        let mut label = [0; 64];
+        GetMenuStringW(menu, 20, label.as_mut_ptr(), 64, 0);
+        let mut sub = [0; 64];
+        GetMenuStringW(GetSubMenu(menu, 1), 7, sub.as_mut_ptr(), 64, 0);
+        DestroyMenu(menu);
+        if label != wide::<64>(if tr { "Durum..." } else { "Status..." })
+            || sub
+                != wide::<64>(if tr {
+                    "Otomatik optimizasyon"
+                } else {
+                    "Automatic optimization"
+                })
+        {
+            return false;
+        }
+    }
     let root = t.build_menu(&observer.observer);
     let settings = GetSubMenu(root, 1);
     let ok = GetMenuItemCount(root) == 6

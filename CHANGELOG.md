@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.35.0
+
+- Use per-source CPU and switching history for quiet periods and bursts. Adapt monitor EcoQoS, stall checks and service surveys without changing Windows power plans.
+- Share one persistent Turkish or English preference across setup, menus, panel, details, notices, license, reports and update messages. Render service results in the current language.
+- Test native menu and setup language changes in both directions, plus AC and battery policy transitions.
+
 ## 0.34.0
 
 - Save separate AC and battery usage averages in the existing checksummed user history. Preserve compatible earlier records and expire each power profile independently.

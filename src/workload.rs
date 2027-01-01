@@ -126,13 +126,13 @@ impl Context {
     }
     pub fn disk_title(&self, now: u64) -> &'static str {
         if !self.current(now) || self.disk_samples == 0 {
-            "Disk n/a"
+            loc!("Disk n/a", "Disk verisi yok")
         } else if self.disk_prediction > 0 {
-            "Disk load likely"
+            loc!("Disk load likely", "Disk yükü bekleniyor")
         } else if self.disk_samples < 2 {
-            "Disk learning"
+            loc!("Disk learning", "Disk kullanımı öğreniliyor")
         } else {
-            "Disk normal"
+            loc!("Disk normal", "Disk normal")
         }
     }
     fn reset_trend(&mut self) {
@@ -259,30 +259,33 @@ impl Context {
     pub fn title(&self, now: u64) -> &'static str {
         if self.current(now) {
             match self.scene {
-                1 => return "Likely game (D3D)",
-                2 => return "Possible meeting",
-                3 => return "Presentation",
-                4 => return "Full screen",
-                5 => return "Build tools active",
+                1 => return loc!("Likely game (D3D)", "Olası oyun (D3D)"),
+                2 => return loc!("Possible meeting", "Olası toplantı"),
+                3 => return loc!("Presentation", "Sunum"),
+                4 => return loc!("Full screen", "Tam ekran"),
+                5 => return loc!("Build tools active", "Derleme araçları etkin"),
                 _ => {}
             }
         }
         if self.idle {
-            return "No recent input";
+            return loc!("No recent input", "Yakın zamanda giriş yok");
         }
         if self.fast(now) {
-            return "Rapid switching";
+            return loc!("Rapid switching", "Hızlı geçişler");
         }
         let hot = self.fresh(now) && self.hot >= 2;
         match self.class {
-            DEV if hot => "Dev tools + high CPU",
-            DEV => "Dev tools",
-            WEB => "Browser",
-            MEDIA => "Media app",
-            COMMS => "Communications",
-            TRANSFER => "Transfer app",
-            _ if hot => "High CPU",
-            _ => "General",
+            DEV if hot => loc!(
+                "Dev tools + high CPU",
+                "Geliştirme araçları ve yüksek işlemci yükü"
+            ),
+            DEV => loc!("Dev tools", "Geliştirme araçları"),
+            WEB => loc!("Browser", "Tarayıcı"),
+            MEDIA => loc!("Media app", "Medya uygulaması"),
+            COMMS => loc!("Communications", "İletişim"),
+            TRANSFER => loc!("Transfer app", "Aktarım uygulaması"),
+            _ if hot => loc!("High CPU", "Yüksek işlemci yükü"),
+            _ => loc!("General", "Genel"),
         }
     }
 }
