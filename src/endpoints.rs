@@ -1,5 +1,5 @@
 //! A local socket is a veto, not an attempt to infer what the connection does.
-//! No network requests. Read only owner PIDs and release scratch pages immediately.
+//! No network requests. Compare temporary endpoint tuples and release scratch pages immediately.
 use super::*;
 #[link(name = "iphlpapi", kind = "raw-dylib")]
 extern "system" {
@@ -95,9 +95,158 @@ pub(super) unsafe fn tests(id: u32) -> bool {
             }
             p = p.saturating_mul(10).saturating_add((c - 48) as u32);
         }
-        if p == 0 || offline(p) {
+        let n = setup::GetEnvironmentVariableW(
+            wide::<32>("MWL_PEER_FIXTURE").as_ptr(),
+            v.as_mut_ptr(),
+            12,
+        );
+        if n == 0 || n > 10 {
+            return false;
+        }
+        let mut peer = 0u32;
+        for &c in &v[..n as usize] {
+            peer = peer.saturating_mul(10).saturating_add((c - 48) as u32);
+        }
+        if p == 0
+            || offline(p)
+            || Links::snapshot().and_then(|l| l.via(p, peer, |_| false)) != Some(0)
+        {
             return false;
         }
     }
     true
+}
+
+// Only established, reciprocal loopback rows. Keep no addresses or ports.
+#[derive(Default)]
+pub(crate) struct Links {
+    edges: [(u32, u32); 32],
+    n: usize,
+}
+impl Links {
+    pub(crate) fn neighbors(&self, id: u32) -> impl Iterator<Item = u32> + '_ {
+        self.edges[..self.n].iter().filter_map(move |&(a, b)| {
+            if a == id {
+                Some(b)
+            } else if b == id {
+                Some(a)
+            } else {
+                None
+            }
+        })
+    }
+    fn collect(&mut self, table: &[u32], v6: bool) -> bool {
+        let Some((&n, data)) = table.split_first() else {
+            return false;
+        };
+        let (stride, offset, half, state) = if v6 { (14, 0, 6, 12) } else { (6, 1, 2, 0) };
+        if n as usize > data.len() / stride {
+            return false;
+        }
+        let rows = data.chunks_exact(stride).take(n as usize);
+        let mut budget = 64;
+        for r in rows.clone() {
+            let a = r[stride - 1];
+            if a == 0 || r[state] != 5 {
+                continue;
+            }
+            let local = &r[offset..offset + half];
+            let remote = &r[offset + half..offset + 2 * half];
+            let loopback = |s: &[u32]| {
+                if v6 {
+                    s[..5] == [0, 0, 0, 0x01000000, 0]
+                } else {
+                    s[0] & 255 == 127
+                }
+            };
+            if !loopback(local) || !loopback(remote) || local >= remote {
+                continue;
+            }
+            if budget == 0 {
+                return false;
+            }
+            budget -= 1;
+            let mut reverse = rows.clone().filter(|s| {
+                s[state] == 5
+                    && &s[offset..offset + half] == remote
+                    && &s[offset + half..offset + 2 * half] == local
+            });
+            let Some(s) = reverse.next() else { continue };
+            let b = s[stride - 1];
+            if b == 0 || a == b || reverse.next().is_some() || self.neighbors(a).any(|id| id == b) {
+                continue;
+            }
+            if self.n == self.edges.len() {
+                return false;
+            }
+            self.edges[self.n] = (a, b);
+            self.n += 1;
+        }
+        true
+    }
+    pub(crate) unsafe fn snapshot() -> Option<Self> {
+        let buf = pool_alloc(0, LIMIT, 0x3000, 4);
+        if buf.is_null() {
+            return None;
+        }
+        let mut links = Self::default();
+        let ok = [2, 23].into_iter().all(|family| {
+            let mut len = LIMIT as u32;
+            GetExtendedTcpTable(buf, &mut len, 0, family, 5, 0) == 0
+                && len as usize <= LIMIT
+                && links.collect(
+                    core::slice::from_raw_parts(buf.cast(), len as usize / 4),
+                    family == 23,
+                )
+        });
+        VirtualFree(buf as usize, 0, 0x8000);
+        ok.then_some(links)
+    }
+    pub(crate) fn via(
+        &self,
+        front: u32,
+        app: u32,
+        mut dedicated: impl FnMut(u32) -> bool,
+    ) -> Option<u32> {
+        if front == app {
+            return None;
+        }
+        if self.neighbors(front).any(|id| id == app) {
+            return Some(0);
+        }
+        self.neighbors(front)
+            .find(|&host| self.neighbors(app).any(|id| id == host) && dedicated(host))
+    }
+}
+#[cfg(history_probe)]
+pub(crate) fn link_tests() -> bool {
+    let ip = 0x0100007f;
+    let rows = [
+        4, 5, ip, 1, ip, 2, 11, 5, ip, 2, ip, 1, 22, 5, ip, 3, ip, 4, 22, 5, ip, 4, ip, 3, 33,
+    ];
+    let mut l = Links::default();
+    if !l.collect(&rows, false)
+        || l.via(11, 22, |_| false) != Some(0)
+        || l.via(11, 33, |h| h == 22) != Some(22)
+        || l.via(11, 33, |_| false).is_some()
+        || l.collect(&rows[..24], false)
+    {
+        return false;
+    }
+    let mut v = [0; 29];
+    v[0] = 2;
+    for (i, p, q) in [(1, 1, 2), (15, 2, 1)] {
+        v[i + 3] = 0x01000000;
+        v[i + 9] = 0x01000000;
+        v[i + 5] = p;
+        v[i + 11] = q;
+        v[i + 12] = 5;
+        v[i + 13] = p;
+    }
+    if !l.collect(&v, true) || l.via(1, 2, |_| false) != Some(0) {
+        return false;
+    }
+    v[13] = 2;
+    let mut empty = Links::default();
+    empty.collect(&v, true) && empty.n == 0
 }

@@ -3,7 +3,7 @@ mod discovery;
 #[path = "dynamic.rs"]
 mod dynamic;
 #[path = "endpoints.rs"]
-mod endpoints;
+pub(crate) mod endpoints;
 pub(super) const SLOTS: usize = COUNT + dynamic::EXTRA;
 use super::*;
 use tray::wide;

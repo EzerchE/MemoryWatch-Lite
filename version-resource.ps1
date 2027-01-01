@@ -52,7 +52,7 @@ $values=[ordered]@{
     ProductVersion="$Version"
     OriginalFilename='MemoryWatchLite.exe'
     CompanyName='MemoryWatch Lite contributors'
-    Comments='Adaptive Windows performance with indirect use and sustained cost checks | https://buymeacoffee.com/ezerche'
+    Comments='Adaptive Windows performance with local TCP and service dependency checks | https://buymeacoffee.com/ezerche'
     LegalCopyright='Copyright MemoryWatch Lite contributors. Noncommercial use.'
 }
 foreach($pair in $values.GetEnumerator()){

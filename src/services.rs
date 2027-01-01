@@ -55,7 +55,7 @@ extern "system" {
 }
 const CAP: usize = 256 * 1024;
 const SCRATCH: usize = 8192;
-struct List {
+pub(crate) struct List {
     sc: H,
     buf: *mut u8,
     n: usize,
@@ -71,7 +71,15 @@ impl Drop for List {
     }
 }
 impl List {
-    unsafe fn get() -> Option<Self> {
+    pub(crate) fn dedicated(&self, id: u32) -> bool {
+        let mut matches = self.rows().iter().filter(|row| row.pid == id);
+        id != 0
+            && matches
+                .next()
+                .is_some_and(|r| r.state == 4 && r.kind & 0x30 == 0x10)
+            && matches.next().is_none()
+    }
+    pub(crate) unsafe fn get() -> Option<Self> {
         let sc = OpenSCManagerW(0, 0, 5); // CONNECT | ENUMERATE_SERVICE
         if sc == 0 {
             return None;
@@ -135,6 +143,34 @@ impl List {
         }
         (requires, dependents)
     }
+}
+#[cfg(history_probe)]
+pub unsafe fn test_hosts() -> bool {
+    // Stack fixture owns neither an SCM handle nor virtual pages.
+    let mut rows: [Row; 2] = zeroed();
+    rows[0].pid = 22;
+    rows[0].state = 4;
+    rows[0].kind = 0x10;
+    let fixture = core::mem::ManuallyDrop::new(List {
+        sc: 0,
+        buf: rows.as_mut_ptr().cast(),
+        n: 2,
+    });
+    if !fixture.dedicated(22) || fixture.dedicated(0) || fixture.dedicated(33) {
+        return false;
+    }
+    rows[1].pid = 22;
+    if fixture.dedicated(22) {
+        return false;
+    }
+    rows[1].pid = 33;
+    rows[0].kind = 0x20;
+    if fixture.dedicated(22) {
+        return false;
+    }
+    rows[0].kind = 0x10;
+    rows[0].state = 3;
+    !fixture.dedicated(22)
 }
 pub unsafe fn non_service(pid: u32) -> bool {
     pid != 0 && List::get().is_some_and(|s| !s.rows().iter().any(|r| r.pid == pid))

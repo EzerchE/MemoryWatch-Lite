@@ -1,6 +1,6 @@
-# MemoryWatch Lite v0.30.0
+# MemoryWatch Lite v0.31.0
 
-A lightweight Rust assistant for Windows. It weighs sustained resource costs and signs of indirect use before recommending startup changes. Under pressure it can temporarily adjust CPU and memory priority for eligible apps.
+A lightweight Rust assistant for Windows. It weighs sustained resource costs and indirect use through local TCP connections and Windows services before recommending startup changes. Under pressure it can temporarily adjust CPU and memory priority for eligible apps.
 
 [Download for Windows x64](https://github.com/EzerchE/MemoryWatch-Lite/releases/latest/download/MemoryWatchLite.exe) · [Buy me a coffee](https://buymeacoffee.com/ezerche) · [Türkçe](https://github.com/EzerchE/MemoryWatch-Lite/blob/main/README.tr.md)
 
@@ -38,7 +38,7 @@ Exit any older monitor. Download **MemoryWatchLite.exe** to a writable local fol
 
 With **Start at Windows sign-in** enabled, the installed copy defaults to **Auto-update at sign-in**. On first run v0.20 upgrades its recognized older startup entry. From the next sign-in it checks GitHub once about 90 seconds after launch. A newer verified release installs without another prompt. Only MemoryWatch restarts. Turn this off under **Settings → Auto-update at sign-in**. Disabling and re-enabling Windows startup enables automatic updates again.
 
-Portable and manual launches skip automatic checks. Use **Check and update** for a manual check. Upgrade from v0.12 or earlier manually once. The previous release uses its own updater to reach v0.30.0. Subsequent updates use the same EXE as a short-lived Rust worker with Windows WinHTTP and CNG. It verifies the pinned signature, SHA-256 digest and EXE version. An up-to-date check downloads just the manifest. Automatic checks are silent and retry next sign-in if offline. The app launches no PowerShell for updates.
+Portable and manual launches skip automatic checks. Use **Check and update** for a manual check. Upgrade from v0.12 or earlier manually once. The previous release uses its own updater to reach v0.31.0. Subsequent updates use the same EXE as a short-lived Rust worker with Windows WinHTTP and CNG. It verifies the pinned signature, SHA-256 digest and EXE version. An up-to-date check downloads just the manifest. Automatic checks are silent and retry next sign-in if offline. The app launches no PowerShell for updates.
 
 If verification fails the running copy stays in place. If the replacement fails to launch or exits during startup, the helper attempts to restore the previous copy. If startup remains uncertain, it leaves the backup beside the EXE. Exit Live before recovering a backup manually. No update service, scheduled task or periodic network check is installed.
 
@@ -86,7 +86,11 @@ Recognized per-user Run entries cover Steam, Spotify, Epic Games Launcher, GOG G
 
 ### Indirect use
 
-**Status → Indirect use** counts protected relationships and samples. The monitor checks whether a tracked startup client or background app is the foreground process’s parent. It also looks for a quiet provider becoming active across two separate switches to the same app, 15 seconds to 30 minutes apart. A burst requires at least 60 ms of CPU time or 128 KiB of combined reads and writes.
+**Status → Indirect use** counts currently protected relationships and cumulative network signals. The monitor checks whether a tracked startup client or background app is the foreground process’s parent. It also looks for a quiet provider becoming active across two separate switches to the same app, 15 seconds to 30 minutes apart. A burst requires at least 60 ms of CPU time or 128 KiB of combined reads and writes.
+
+The foreground app can connect to a tracked client directly or both can connect to the same Windows service. On existing active wakeups at least 20 seconds apart, the monitor matches both ends of established IPv4 and IPv6 loopback connections. A service must be running in its own process. The same relationship must appear twice, 20–45 seconds apart, with increased read/write bytes for every participant. Focus changes reset the comparison.
+
+Process counters include file access. Unrelated I/O could therefore trigger protection on an idle connection. No packet contents are read and no addresses or ports are saved. The monitor keeps up to 32 process pairs per snapshot. Incomplete tables, shared service hosts, UDP, remote connections and file access through VPN tunnels cannot be attributed this way. Known VPN clients remain separately protected.
 
 These signals can correlate by chance. They can only suppress an action. A linked background process is protected against priority changes for 30 minutes. A supported startup client receives a daily indirect-use flag. Short activity, dependencies through a separate service and activity between samples can be missed.
 
@@ -152,6 +156,6 @@ Windows decides which pages to reclaim. Reading them back can cause delays. A fo
 
 Changes are saved at first observation, about every five minutes during switches and on normal exit. On load, weights halve per full week since the last save. Records at least 30 days old are ignored. Predictions require the destination to be observed again this session. Turning learning off erases the summary and pauses monitoring and automatic optimization until you turn it on again. **Monitor memory hints** controls the monitor's own memory priority. Upgrading resets old single-sample cost days while preserving direct usage and compatible habit data. Relationship pairs and process IDs stay in memory.
 
-The 1–2 MiB design target covers private resident memory. [Measurements](https://github.com/EzerchE/MemoryWatch-Lite/blob/v0.30.0/BENCHMARK.md) describe test conditions and limits. [Developer diagnostics](https://github.com/EzerchE/MemoryWatch-Lite/blob/v0.30.0/DIAGNOSTICS.md) remain in the source repository.
+The 1–2 MiB design target covers private resident memory. [Measurements](https://github.com/EzerchE/MemoryWatch-Lite/blob/v0.31.0/BENCHMARK.md) describe test conditions and limits. [Developer diagnostics](https://github.com/EzerchE/MemoryWatch-Lite/blob/v0.31.0/DIAGNOSTICS.md) remain in the source repository.
 
-[Noncommercial license](https://github.com/EzerchE/MemoryWatch-Lite/blob/v0.30.0/LICENSE) · [Support development](https://buymeacoffee.com/ezerche)
+[Noncommercial license](https://github.com/EzerchE/MemoryWatch-Lite/blob/v0.31.0/LICENSE) · [Support development](https://buymeacoffee.com/ezerche)

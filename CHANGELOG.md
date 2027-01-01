@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.31.0
+
+- Match local TCP peers and indirect paths through a dedicated Windows service in native Rust. Require repeated observations and process I/O progress before protecting a tracked app.
+- Show cumulative network signals in Status. Reuse the existing daily indirect-use flag without persisting endpoints or adding timers.
+- Exercise IPv4, IPv6, service eligibility, activity resets and a live two-process loopback fixture.
+
 ## 0.30.0
 
 - Rank startup suggestions by sustained private working set or CPU cost. Require fresh evidence and seven high-cost days. Suppress brief spikes and inexpensive tray clients.

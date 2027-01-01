@@ -6,6 +6,16 @@ Compare matched workloads with and without each change on the same hardware, wit
 
 These are evaluation criteria. Live does not time user actions or collect system-wide disk traces.
 
+## v0.31.0 local TCP and dedicated service paths
+
+**Real desktop on battery.** In 180 seconds the isolated monitor averaged 1,269 KiB private working set over 19 samples, with sampled peaks of 1,464 KiB resident and 1,948 KiB private commit. It consumed 265.625 ms of CPU time (0.15% of one logical CPU) and recorded zero additional read/write bytes. All 13 power samples showed reduced monitoring. There were eight foreground switches, 61 responsiveness probes, no detected stalls, 135 services across 125 hosts and nine hosts measured for costs. Eight network checks found no matching paths. No tracked provider was sampled and no external priority change was applied. This run does not validate a natural service-mediated dependency or demonstrate a system speedup.
+
+**Concurrent 120-second comparison.** Installed v0.30.0 averaged 709 KiB private resident (856 KiB sampled peak, 125 ms CPU). Fresh isolated v0.31.0 averaged 1,328 KiB (1,464 KiB sampled peak, 203.125 ms CPU). Both had 13 samples. Different process ages, learning state and isolation prevent attributing the increase solely to network checks.
+
+**Controlled checks.** Two real Windows processes connected over IPv4 loopback. The Rust probe matched both owners and confirmed the independent socket veto. A separate idle fixture completed 180-second admission, CPU and memory trials and priority restoration in 230.6 seconds with a flat result. Synthetic tables covered IPv6, missing rows, a listening endpoint, direct and two-hop paths and rejection of shared, duplicate and stopping service hosts. Activity replay covered stagnant counters and reused PIDs. No test service was installed.
+
+**Distribution.** The x64 executable is 155,648 bytes. One live manifest check took 921 ms and 46.88 ms CPU, with 13,024 KiB peak total working set and 2,828 KiB maximum sampled private commit. The transient updater is outside the resident private RAM target.
+
 ## v0.30.0 indirect use and sustained startup costs
 
 **Real desktop.** In 240 seconds on battery, 25 samples showed a mean private working set of 774 KiB, a sampled peak of 1,396 KiB and a peak sampled private commit of 1,916 KiB. CPU time was 281.25 ms with zero additional read/write bytes. The monitor recorded 15 foreground switches, 81 responsiveness checks, no confirmed stalls and seven discovery scans. There were 21 foreground context checks, zero eligible provider samples and no inferred dependencies or background priority changes. All 17 energy samples indicated reduced monitoring. The isolated monitor uses real Windows observations with external priority changes suppressed. A four-minute session cannot validate the seven-day recommendation threshold or demonstrate improved startup performance.

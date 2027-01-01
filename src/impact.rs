@@ -99,6 +99,7 @@ impl Meter {
 }
 #[derive(Default, Clone, Copy)]
 struct Track {
+    path: PathSample,
     process: Process,
     last: Reading,
     quiet: bool,
@@ -142,7 +143,64 @@ impl Track {
         linked
     }
 }
+
+#[derive(Default, Clone, Copy)]
+struct Activity {
+    pid: u32,
+    born: u64,
+    bytes: u64,
+}
+impl Activity {
+    unsafe fn sample(pid: u32) -> Option<Self> {
+        let h = OpenProcess(0x1000, 0, pid);
+        if h == 0 {
+            return None;
+        }
+        let time = times(h);
+        let mut io = [0u64; 6];
+        let ok = GetProcessIoCounters(h, io.as_mut_ptr()) != 0;
+        CloseHandle(h);
+        if !ok {
+            return None;
+        }
+        Some(Self {
+            pid,
+            born: time?.0,
+            bytes: io[3].checked_add(io[4])?,
+        })
+    }
+    fn progressed(self, old: Self) -> bool {
+        self.pid != 0 && self.pid == old.pid && self.born == old.born && self.bytes > old.bytes
+    }
+}
+#[derive(Default, Clone, Copy)]
+struct PathSample {
+    at: u64,
+    front: Activity,
+    service: Activity,
+    bytes: u64,
+}
+impl PathSample {
+    fn advance(&mut self, next: Self) -> bool {
+        let old = core::mem::replace(self, next);
+        old.at != 0
+            && (20000..=45000).contains(&next.at.saturating_sub(old.at))
+            && next.front.progressed(old.front)
+            && next.bytes > old.bytes
+            && (if next.service.pid == 0 {
+                old.service.pid == 0
+            } else {
+                next.service.progressed(old.service)
+            })
+    }
+}
+
 pub struct Graph {
+    next_net: u64,
+    pub scans: u32,
+    pub routes: u32,
+    pub bridges: u32,
+    pub vetoes: u32,
     tracks: [Track; 6 + background::SLOTS],
     meters: [Meter; 6],
     pub due: u64,
@@ -162,6 +220,9 @@ impl Graph {
         if self.window == w && self.front == id {
             return;
         }
+        for t in &mut self.tracks {
+            t.path.at = 0
+        }
         self.window = w;
         self.front = id;
         self.peer = checksum(key);
@@ -170,6 +231,7 @@ impl Graph {
     pub fn interrupt(&mut self) {
         self.switched = 0;
         for t in &mut self.tracks {
+            t.path.at = 0;
             t.last = Default::default();
             t.quiet = false
         }
@@ -178,8 +240,8 @@ impl Graph {
         let n = self.tracks.iter().filter(|a| a.until > now).count();
         let _ = write!(
             t,
-            "Indirect use | {} protected | {} activity samples",
-            n, self.pairs
+            "Indirect use | {} protected | {} network signals",
+            n, self.vetoes
         );
     }
 }
@@ -200,6 +262,20 @@ impl focus::Observer {
         }
         g.checks = g.checks.saturating_add(1);
         let (child, parent) = self.signals.family;
+        let scan = now >= g.next_net;
+        let mut scm = None;
+        let network = if scan {
+            g.next_net = now + 20000;
+            g.scans = g.scans.saturating_add(1);
+            background::endpoints::Links::snapshot().and_then(|l| {
+                if l.neighbors(fg).next().is_none() {
+                    return None;
+                }
+                Some((l, Activity::sample(fg)?))
+            })
+        } else {
+            None
+        };
         for i in 0..g.tracks.len() {
             let startup = i < 6;
             let p = if startup {
@@ -222,6 +298,7 @@ impl focus::Observer {
                 continue;
             }
             let Some(s) = p.read(now) else {
+                t.path.at = 0;
                 t.last = Reading::default();
                 t.quiet = false;
                 if startup {
@@ -232,13 +309,45 @@ impl focus::Observer {
             };
             g.pairs = g.pairs.saturating_add(1);
             let direct = child == fg && parent == p.id && fg != p.id && older(p, child);
+            let mut active = false;
+            if scan {
+                let path = network.as_ref().and_then(|(links, front)| {
+                    let host = links.via(fg, p.id, |id| {
+                        scm.get_or_insert_with(|| services::List::get())
+                            .as_ref()
+                            .is_some_and(|list| list.dedicated(id))
+                    })?;
+                    let service = if host == 0 {
+                        Activity::default()
+                    } else {
+                        Activity::sample(host)?
+                    };
+                    if focus::GetForegroundWindow() != w {
+                        return None;
+                    }
+                    g.routes = g.routes.saturating_add(1);
+                    if host != 0 {
+                        g.bridges = g.bridges.saturating_add(1)
+                    }
+                    Some(PathSample {
+                        at: now,
+                        front: *front,
+                        service,
+                        bytes: s.bytes,
+                    })
+                });
+                active = t.path.advance(path.unwrap_or_default());
+                if active {
+                    g.vetoes = g.vetoes.saturating_add(1)
+                }
+            }
             if p.id == fg {
                 t.quiet = false;
                 t.last = s;
                 if startup {
                     h.used_now(i, false)
                 }
-            } else if t.update(s, g.peer, g.switched, direct) {
+            } else if t.update(s, g.peer, g.switched, direct || active) {
                 g.linked = g.linked.saturating_add(1);
                 if startup {
                     h.used_now(i, true)
@@ -256,6 +365,41 @@ impl focus::Observer {
 }
 #[cfg(history_probe)]
 pub fn tests() -> bool {
+    if !background::endpoints::link_tests() {
+        return false;
+    }
+    let mut path = PathSample::default();
+    for (i, want) in [false, false, true, false, false, true, false]
+        .into_iter()
+        .enumerate()
+    {
+        let step = i as u64;
+        let front = Activity {
+            pid: 11,
+            born: if i < 3 { 1 } else { 2 },
+            bytes: step,
+        };
+        let service = Activity {
+            pid: 22,
+            born: 1,
+            bytes: if i == 1 {
+                0
+            } else if i == 4 {
+                3
+            } else {
+                step
+            },
+        };
+        let next = PathSample {
+            at: 1 + step * 22000,
+            front,
+            service,
+            bytes: step.min(5),
+        };
+        if path.advance(next) != want {
+            return false;
+        }
+    }
     let mut t = Track::default();
     for n in 1..=6 {
         let burst = n == 3 || n == 6;
