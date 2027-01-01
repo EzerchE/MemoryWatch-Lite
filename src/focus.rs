@@ -87,7 +87,8 @@ impl Observer {
                 {
                     let now = GetTickCount64();
                     let s = performance::transition();
-                    self.model.event(key, now, awake / 10000, s);
+                    let change = self.model.event(key, now, awake / 10000, s);
+                    self.target.transition(change, now);
                     self.target.tick(&self.model);
                     self.target.consider(w, pid, key);
                     self.hint.update(now, self.model.should_yield(now, s));
@@ -97,6 +98,7 @@ impl Observer {
         }
         self.hint.restore(GetTickCount64());
         self.target.restore();
+        self.target.interrupt();
         self.model.break_chain();
     }
 }

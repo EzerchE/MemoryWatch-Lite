@@ -1,6 +1,6 @@
-# MemoryWatch Lite v0.14.0
+# MemoryWatch Lite v0.15.0
 
-A lightweight Windows performance assistant. It learns which apps you switch between, checks memory pressure and can give Windows room to favor active work. Choose portable mode or install for your account. No account, service or browser extension.
+A lightweight Windows assistant that learns when you switch apps and how quickly you return. Under memory pressure it protects likely returns and checks supported idle apps automatically. No account, service or browser extension.
 
 [Download for Windows x64](https://github.com/EzerchE/MemoryWatch-Lite/releases/latest/download/MemoryWatchLite.exe) · [Buy me a coffee](https://buymeacoffee.com/ezerche) · [Türkçe](https://github.com/EzerchE/MemoryWatch-Lite/blob/main/README.tr.md)
 
@@ -32,6 +32,10 @@ The menu shows the learned average and qualifying episodes. Quiet desktops with 
 
 The monitor remembers one recently focused instance per supported executable, for up to 30 minutes. It recognizes standard Windows, WindowsApps and Program Files locations on drive C for Notepad, Paint, Calculator, Photos, Character Map, SumatraPDF and IrfanView. Unrecognized paths and permission failures are skipped. No continuous process scan runs.
 
+No training step is needed. The local model starts with a two-minute grace period after you leave an app. After two observed returns it adapts the delay using recent return times. Rapid switches extend protection across apps. **Status** shows **Rapid switching** when the recent pace is high.
+
+Returning within one minute of a confirmed hint adds extra protection for that app. Repeated quick returns increase it in three steps. Returning at least three minutes after a later hint reduces it by one step. Silence earns no credit. Uncertain focus or a detected sleep gap cancels pending observations. All learning stays in memory for this session. No extra timer or cloud model is used.
+
 At low headroom (5% of RAM, bounded to 128–1024 MiB), a foreground change or Windows memory signal can start an idle check. All visible windows must be minimized. Live protects the active app and predicted next app. It checks process creation time and requires unchanged CPU and I/O counters for 15 seconds. Only one instance can receive a below-normal memory hint at once, for up to ten seconds under normal scheduling, with a two-minute cooldown. Returning to the app, activity, recovery or opening the menu requests restoration. **Status** shows idle checks and applied hints.
 
 Changing the automatic switch or exclusions saves only a bit mask under HKCU\Software\MemoryWatchLite (BackgroundV1), including in portable mode. The selection applies to the current Windows user across launches. Pause learning to stop discovery and clear recent contexts. No activity history is written.
@@ -44,6 +48,6 @@ Up to 24 normalized executable names and their switch patterns stay in RAM. The 
 
 Unchecking **Monitor memory hints** stops the monitor's own temporary priority changes. Unchecking **Learn app switches** also stops automatic optimization and clears the session model. Restarting begins fresh.
 
-The 1–2 MiB design target covers private resident memory. [Measurements](https://github.com/EzerchE/MemoryWatch-Lite/blob/v0.14.0/BENCHMARK.md) describe test conditions and limits. [Developer diagnostics](https://github.com/EzerchE/MemoryWatch-Lite/blob/v0.14.0/DIAGNOSTICS.md) remain in the source repository.
+The 1–2 MiB design target covers private resident memory. [Measurements](https://github.com/EzerchE/MemoryWatch-Lite/blob/v0.15.0/BENCHMARK.md) describe test conditions and limits. [Developer diagnostics](https://github.com/EzerchE/MemoryWatch-Lite/blob/v0.15.0/DIAGNOSTICS.md) remain in the source repository.
 
-[Noncommercial license](https://github.com/EzerchE/MemoryWatch-Lite/blob/v0.14.0/LICENSE) · [Support development](https://buymeacoffee.com/ezerche)
+[Noncommercial license](https://github.com/EzerchE/MemoryWatch-Lite/blob/v0.15.0/LICENSE) · [Support development](https://buymeacoffee.com/ezerche)

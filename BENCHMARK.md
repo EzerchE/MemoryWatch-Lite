@@ -6,6 +6,14 @@ Compare matched workloads with and without each change on the same hardware, wit
 
 These are evaluation criteria. Live does not time user actions or collect system-wide disk traces.
 
+## v0.15.0 return-aware protection
+
+The 120-second passive desktop test captured 11 switches and seven valid intervals. The final pace score was 28, above the rapid-switching threshold of 16. No next-app forecasts or supported candidates occurred. The observer had no permission on its handles to modify other applications and suppressed tray registration. The installed version kept running.
+
+Across 13 samples at ten-second intervals, the private working set averaged 339.7 KiB (48 to 876 KiB) and private commit ranged from 1236 to 1324 KiB. CPU time and process read and write counters showed no measurable increase between the first and last samples. This excludes startup and may miss short peaks. No conclusion about system RAM saved or response time follows from this run.
+
+The isolated desktop probe simulated timestamps for cold start, repeated focus, fast switches, repeated returns, post-hint protection, missing feedback, delayed feedback and interrupted context. A separate idle fixture exercised the real Windows memory priority change and restoration in 25.2 seconds with simulated pressure and window state. Setup, exclusions, signed update validation, restart and rollback checks passed in isolation.
+
 ## v0.14.0 automatic optimization and exclusions
 
 ### Desktop observation

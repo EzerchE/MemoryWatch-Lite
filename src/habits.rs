@@ -4,6 +4,11 @@ const N: usize = 24;
 const GAP: u64 = 300_000;
 type Name = [u8; 64];
 
+pub enum Change {
+    Start,
+    Same,
+    Switch,
+}
 pub struct Model {
     pub engine: performance::Engine,
     patterns: [performance::Pattern; N],
@@ -109,7 +114,7 @@ impl Model {
         self.expected(now)
             .is_some_and(|drop| drop >= 32 && s.available <= s.reserve(drop))
     }
-    pub fn event(&mut self, key: Name, wall: u64, awake: u64, s: performance::Snapshot) {
+    pub fn event(&mut self, key: Name, wall: u64, awake: u64, s: performance::Snapshot) -> Change {
         let gap = wall.saturating_sub(self.last_wall);
         if gap > GAP || gap.saturating_sub(awake.saturating_sub(self.last_awake)) > 2000 {
             self.break_chain();
@@ -117,7 +122,7 @@ impl Model {
         self.last_wall = wall;
         self.last_awake = awake;
         if self.current != 0 && self.names[self.current - 1] == key {
-            return;
+            return Change::Same;
         }
         // The interval just ended in the outgoing app's context.
         let mut initial = performance::Pattern::default();
@@ -147,6 +152,11 @@ impl Model {
         self.recent[next] = wall;
         self.previous = self.current;
         self.current = next + 1;
+        if self.previous == 0 {
+            Change::Start
+        } else {
+            Change::Switch
+        }
     }
     #[cfg(tray)]
     pub fn summary(&self, line: &mut Text, wall: u64) {
@@ -172,25 +182,25 @@ impl Model {
         );
     }
     #[cfg(all(tray, qa))]
-    pub unsafe fn report(&self, h: &yielding::Hint, bg: (u32, u32, u32)) {
+    pub unsafe fn report(&self, h: &yielding::Hint, bg: (u32, u32, u32), tempo: u8) {
         #[link(name = "kernel32", kind = "raw-dylib")]
         extern "system" {
             fn GetStdHandle(which: u32) -> H;
         }
-        let mut bytes = [0; 256];
+        let mut bytes = [0; 384];
         let mut text = Text {
             buf: &mut bytes,
             len: 0,
         };
         let _ = writeln!(
             text,
-            "switches={} predictions={} hits={} previous_app_hits={} model_bytes={} intervals={} applied={} restored={} fault={} cpu_baseline={} cpu_alerts={} seen={} checks={} applied_bg={}",
+            "switches={} predictions={} hits={} previous_app_hits={} model_bytes={} intervals={} applied={} restored={} fault={} cpu_baseline={} cpu_alerts={} seen={} checks={} applied_bg={} tempo={}",
             self.changes,
             self.forecasts,
             self.hits,
             self.baseline,
             size_of::<Model>(),
-            self.engine.intervals,h.applied,h.restored,h.fault as u8,self.engine.alerts.baseline().unwrap_or(101),self.engine.alerts.count,bg.0,bg.1,bg.2
+            self.engine.intervals,h.applied,h.restored,h.fault as u8,self.engine.alerts.baseline().unwrap_or(101),self.engine.alerts.count,bg.0,bg.1,bg.2,tempo
         );
         write(GetStdHandle(-11i32 as u32), &text.buf[..text.len]);
     }

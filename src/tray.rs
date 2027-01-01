@@ -282,8 +282,14 @@ impl Tray {
             let (_, checks, applied) = observer.target.counts();
             let _ = write!(
                 t,
-                "Background  |  {} idle checks, {} hints",
-                checks, applied
+                "{}  |  {} idle checks, {} hints",
+                if observer.target.tempo() >= 16 {
+                    "Rapid switching"
+                } else {
+                    "Adaptive"
+                },
+                checks,
+                applied
             );
             info(&t);
         } else {
@@ -361,7 +367,7 @@ impl Tray {
             10=>self.mute_cpu=!self.mute_cpu,
             15=>setup::license(w),
             7|400..=409=>observer.target.change(w,item),
-            8=>{if setup::message(w,"Adaptive Windows performance assistant. Learns local CPU patterns, monitors memory pressure and automatically checks eligible idle apps. Checks GitHub only on request. Noncommercial use.\n\nSupport development at buymeacoffee.com/ezerche?",true){setup::support(w);}},
+            8=>{if setup::message(w,"Adaptive Windows performance assistant. Learns switching pace, return patterns and CPU load locally. Protects likely returns under memory pressure. Checks GitHub only on request. Noncommercial use.\n\nSupport development at buymeacoffee.com/ezerche?",true){setup::support(w);}},
             _=>{}
         }
         let exit = item == 1 || self.handoff;

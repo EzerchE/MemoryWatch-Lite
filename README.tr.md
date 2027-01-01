@@ -1,6 +1,6 @@
-# MemoryWatch Lite v0.14.0
+# MemoryWatch Lite v0.15.0
 
-Windows için hafif bir performans yardımcısı. Uygulamalar arasındaki geçişlerinizi öğrenir, bellek baskısını izler ve desteklenen boşta kalan uygulamaların bellek önceliğini kısa süreliğine düşürebilir. Amaç, etkin işlerinize kaynak bırakmaktır.
+Windows için hafif bir performans yardımcısı. Uygulamalar arasında ne hızla geçiş yaptığınızı ve hangi uygulamalara hemen döndüğünüzü cihazda öğrenir. Bellek baskısı altında geri dönme ihtimaliniz yüksek olan uygulamaları korur, desteklenen boşta kalmış uygulamaları otomatik değerlendirir.
 
 [Windows x64 indir](https://github.com/EzerchE/MemoryWatch-Lite/releases/latest/download/MemoryWatchLite.exe) · [Geliştirmeyi destekle](https://buymeacoffee.com/ezerche) · [English](https://github.com/EzerchE/MemoryWatch-Lite)
 
@@ -32,6 +32,10 @@ Menüde ortalamayı ve olağandışı dönem sayısını görebilirsiniz. Uygula
 
 İzleyici, son 30 dakikada ön plana gelen desteklenen her EXE için en son görülen tek işlem örneğini hatırlar. Not Defteri, Paint, Hesap Makinesi, Fotoğraflar, Karakter Eşlem, SumatraPDF ve IrfanView için C sürücüsündeki tanınan standart konumları denetler. Bilinmeyen konumları atlar. Sürekli işlem taraması yapmaz.
 
+Eğitim başlatmanız gerekmez. Motor, bir uygulamadan ayrıldığınızda başlangıçta iki dakika bekler. İki geri dönüş gözlemledikten sonra son dönüş sürelerinize göre bu süreyi ayarlar. Hızlı geçişlerde tüm adayları daha uzun korur. Bu sırada **Status** altında **Rapid switching** görünür.
+
+Bellek önceliği düşürüldükten sonraki bir dakika içinde uygulamaya dönerseniz o uygulamaya ek koruma sağlar. Tekrarlanan hızlı dönüşlerde koruma üç kademeye kadar artar. Sonraki bir müdahaleden en az üç dakika sonra dönerseniz bir kademe azalır. Hiç dönmezseniz bunu başarı saymaz. Odak belirsizleştiğinde veya uyku aralığı algılandığında yarım kalan gözlemler iptal edilir. Öğrenilenler yalnızca oturum boyunca bellekte tutulur. Ek zamanlayıcı veya bulut modeli kullanılmaz.
+
 Kullanılabilir RAM %5 eşiğine indiğinde (128–1024 MiB aralığı), uygulama geçişi veya Windows bellek sinyali bir kontrol başlatabilir. Etkin uygulama ve tahmin edilen sonraki uygulama korunur. Tüm görünür pencereler küçültülmüş olmalı, işlem başlangıç zamanı doğrulanmalı ve CPU ile G/Ç sayaçları 15 saniye değişmemelidir. Bir defada tek işlemin bellek önceliği normal koşullarda en fazla 10 saniye düşürülür. Yeniden uygulama için iki dakika beklenir. Etkinlik, uygulamaya dönüş, bellek durumunun düzelmesi veya menüyü açma erken geri yüklemeyi tetikler. **Status** altında kontrol ve uygulama sayıları görünür.
 
 Tercihi değiştirdiğinizde otomatik optimizasyon anahtarı ve istisnalar, taşınabilir mod dahil, Windows hesabınızda HKCU\Software\MemoryWatchLite altındaki BackgroundV1 değerinde saklanır. Kullanım geçmişi diske yazılmaz.
@@ -42,4 +46,4 @@ Windows hangi sayfaların RAM'den çıkarılacağına karar verir. Yeniden okuma
 
 En fazla 24 uygulama adı ve geçiş alışkanlıkları yalnızca RAM'de tutulur. Pencere başlıkları, tuşlar ve adresler okunmaz. Telemetri ve etkinlik günlüğü yoktur. **Monitor memory hints** seçimini kaldırmak izleyicinin kendi öncelik değişikliklerini kapatır. **Learn app switches** seçimini kaldırmak öğrenmeyi durdurur, otomatik optimizasyonu durdurur ve geçmişi siler. Yeniden başlatıldığında öğrenme sıfırdan başlar.
 
-[Ölçümler](https://github.com/EzerchE/MemoryWatch-Lite/blob/v0.14.0/BENCHMARK.md) · [Geliştirici araçları](https://github.com/EzerchE/MemoryWatch-Lite/blob/v0.14.0/DIAGNOSTICS.tr.md) · [Ticari olmayan kullanım lisansı](https://github.com/EzerchE/MemoryWatch-Lite/blob/v0.14.0/LICENSE) · [Kahve ısmarla](https://buymeacoffee.com/ezerche)
+[Ölçümler](https://github.com/EzerchE/MemoryWatch-Lite/blob/v0.15.0/BENCHMARK.md) · [Geliştirici araçları](https://github.com/EzerchE/MemoryWatch-Lite/blob/v0.15.0/DIAGNOSTICS.tr.md) · [Ticari olmayan kullanım lisansı](https://github.com/EzerchE/MemoryWatch-Lite/blob/v0.15.0/LICENSE) · [Kahve ısmarla](https://buymeacoffee.com/ezerche)

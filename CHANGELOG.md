@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.15.0
+
+- Learned switching pace and per-app return patterns now adjust how long automatic optimization waits after a verified departure.
+- Confirmed hints followed by quick returns increase protection. Delayed returns after later hints gradually reduce it.
+- Added a rapid-switching indicator inside Status. No new controls, polling loops or saved usage history.
+
 ## 0.14.0
 
 - Replaced manual background selection with automatic discovery of supported foreground instances. Enabled by default.

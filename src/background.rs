@@ -97,7 +97,88 @@ impl Seen {
         self.id != 0 && (15000..=1800000).contains(&now.saturating_sub(self.at))
     }
 }
+// Fixed-size online feedback. A missing return is never evidence of success.
+#[derive(Default, Clone, Copy)]
+struct Return {
+    away: u64,
+    hinted: u64,
+    quick: u8,
+    samples: u8,
+    penalty: u8,
+}
+impl Return {
+    fn revisit(&mut self, now: u64) {
+        let elapsed = now.saturating_sub(self.away);
+        if self.away != 0 && elapsed > 0 && elapsed <= 1_800_000 {
+            self.quick = (3 * self.quick + if elapsed <= 60_000 { 32 } else { 0 }) / 4;
+            self.samples = self.samples.saturating_add(1);
+            if self.hinted != 0 && now >= self.hinted {
+                let delay = now - self.hinted;
+                if delay <= 60_000 {
+                    self.penalty = (self.penalty + 1).min(3);
+                } else if delay >= 180_000 {
+                    self.penalty = self.penalty.saturating_sub(1);
+                }
+            }
+        }
+        self.away = 0;
+        self.hinted = 0;
+    }
+    fn guard(&self, tempo: u8) -> u64 {
+        let base = if self.samples < 2 {
+            120
+        } else {
+            30 + self.quick as u64 * 5
+        };
+        (base + tempo as u64 * 3 + 90 * ((1u64 << self.penalty) - 1)) * 1000
+    }
+}
+#[derive(Default)]
+struct Policy {
+    apps: [Return; APPS.len()],
+    active: usize, // one based, validated foreground candidate
+    switched: u64,
+    tempo: u8,
+}
+impl Policy {
+    fn reset_context(&mut self) {
+        self.active = 0;
+        self.switched = 0;
+        self.tempo = 0;
+        for a in &mut self.apps {
+            a.away = 0;
+            a.hinted = 0;
+        }
+    }
+    fn transition(&mut self, event: habits::Change, now: u64) {
+        match event {
+            habits::Change::Start => self.reset_context(),
+            habits::Change::Same => return,
+            habits::Change::Switch => {
+                if self.active != 0 {
+                    self.apps[self.active - 1].away = now;
+                    self.active = 0;
+                }
+                if self.switched != 0 {
+                    self.tempo = (3 * self.tempo
+                        + if now.saturating_sub(self.switched) < 10_000 {
+                            32
+                        } else {
+                            0
+                        })
+                        / 4;
+                }
+            }
+        }
+        self.switched = now;
+    }
+    fn ready(&self, i: usize, now: u64) -> bool {
+        let a = &self.apps[i];
+        a.away != 0 && now.saturating_sub(a.away) >= a.guard(self.tempo)
+    }
+}
 pub struct Target {
+    policy: Policy,
     seen: [Seen; APPS.len()],
     prefs: u32,
     lease: Lease,
@@ -192,6 +273,17 @@ impl Target {
             );
         }
     }
+    pub fn tempo(&self) -> u8 {
+        self.policy.tempo
+    }
+    pub fn transition(&mut self, event: habits::Change, now: u64) {
+        if self.enabled() {
+            self.policy.transition(event, now);
+        }
+    }
+    pub fn interrupt(&mut self) {
+        self.policy.reset_context();
+    }
     pub unsafe fn consider(&mut self, window: H, id: u32, name: [u8; 64]) {
         let Some(i) = index(label(&name)) else {
             return;
@@ -211,6 +303,8 @@ impl Target {
                 born,
                 at: GetTickCount64(),
             };
+            self.policy.apps[i].revisit(self.seen[i].at);
+            self.policy.active = i + 1;
             self.observed = self.observed.saturating_add(1);
         }
         CloseHandle(h);
@@ -228,10 +322,11 @@ impl Target {
     }
     pub unsafe fn clear(&mut self) {
         self.restore();
+        self.policy = Policy::default();
         self.seen.fill(Seen::default());
     }
     fn eligible(&self, i: usize, now: u64, model: &habits::Model) -> bool {
-        if !self.accepts(i) || !self.seen[i].fresh(now) {
+        if !self.accepts(i) || !self.seen[i].fresh(now) || !self.policy.ready(i, now) {
             return false;
         }
         let mut key = [0; 64];
@@ -290,7 +385,11 @@ impl Target {
             self.restore();
             return;
         }
+        let before = self.lease.count;
         self.lease.step(now);
+        if self.lease.count != before {
+            self.policy.apps[self.slot].hinted = now;
+        }
         if self.lease.next == 0 {
             self.restore();
         }
@@ -438,22 +537,68 @@ pub unsafe fn probe(t: &mut Target, model: &mut habits::Model) -> u32 {
         born: 1,
         at: 1,
     };
-    if !t.eligible(0, 20000, &model) || t.eligible(0, 2, &model) || t.eligible(0, 2000000, &model) {
+    let p = &mut t.policy;
+    p.transition(habits::Change::Start, 1);
+    p.active = 1;
+    p.transition(habits::Change::Same, 100);
+    if p.apps[0].away != 0 {
+        return 81;
+    }
+    p.transition(habits::Change::Switch, 1000);
+    if p.tempo != 8 || p.ready(0, 121000) || !p.ready(0, 145000) {
+        return 82;
+    }
+    p.apps[0].revisit(4000);
+    p.apps[0].away = 5000;
+    p.apps[0].revisit(8000);
+    if p.apps[0].guard(0) != 100000 {
+        return 83;
+    }
+    p.apps[0].away = 9000;
+    p.apps[0].hinted = 160000;
+    p.apps[0].revisit(165000);
+    if p.apps[0].penalty != 1 || p.apps[0].guard(0) < 170000 {
+        return 84;
+    }
+    p.apps[0].away = 166000;
+    p.apps[0].revisit(400000);
+    if p.apps[0].penalty != 1 {
+        return 85;
+    }
+    p.apps[0].away = 401000;
+    p.apps[0].hinted = 600000;
+    p.apps[0].revisit(800000);
+    if p.apps[0].penalty != 0 {
+        return 86;
+    }
+    p.apps[0].away = 801000;
+    p.apps[0].hinted = 900000;
+    p.transition(habits::Change::Start, 901000);
+    if p.ready(0, 1000000) || p.apps[0].hinted != 0 || p.tempo != 0 {
+        return 87;
+    }
+    *p = Policy::default();
+    p.apps[0].away = 1;
+    if t.eligible(0, 20000, model) {
+        return 88;
+    }
+    if !t.eligible(0, 120001, &model) || t.eligible(0, 2, &model) || t.eligible(0, 2000000, &model)
+    {
         return 67;
     }
     t.prefs = 1;
-    if t.eligible(0, 20000, &model) {
+    if t.eligible(0, 120001, &model) {
         return 68;
     }
     t.prefs = OFF;
-    if t.eligible(0, 20000, &model) {
+    if t.eligible(0, 120001, &model) {
         return 69;
     }
     t.prefs = 0;
     let mut pad = [0; 64];
     pad[..7].copy_from_slice(b"notepad");
     for i in 1..=8 {
-        let now = 20000 + i * 1000;
+        let now = 120001 + i * 1000;
         model.event(
             if i % 2 == 1 { pad } else { key },
             now,
@@ -464,7 +609,7 @@ pub unsafe fn probe(t: &mut Target, model: &mut habits::Model) -> u32 {
             return 70;
         }
     }
-    if t.eligible(0, 28000, &model)
+    if t.eligible(0, 128001, &model)
         || !valid_location(0, &wide::<64>(r"C:\Windows\System32\notepad.exe")[..31])
         || valid_location(
             0,
