@@ -26,6 +26,13 @@ try {
         Invoke-Check Adaptive 3
         Invoke-Check Reclaim 3
         $rows = @(Import-Csv "$tmp\apps-v2.csv")
+        $web=$rows[3]
+        $hosts=@(Import-Csv "$tmp\webview-hosts.csv")
+        if (!$hosts.Count -or $hosts.Where({$_.time -ne $web.time}).Count) {throw 'Missing host sample'}
+        foreach($key in 'count','unreadable','privateWSKiB','commitKiB'){
+            $sum=($hosts | Measure-Object -Property $key -Sum).Sum
+            if ($sum -ne [long]$web.$key) {throw "Host totals differ for $key"}
+        }
         if ($rows.Count -ne 4 -or $rows.Where({$_.lowered -ne '0' -or $_.trims -ne '0' -or $_.suspects -ne '0' -or $_.followups -ne '0' -or $_.deltaValid -ne '0'}).Count) { throw 'Read-only check failed' }
     } finally {
         if (!$monitor.HasExited) { Invoke-Check StopWatch 0 }
@@ -43,9 +50,9 @@ try {
         }
         if (!$monitor.WaitForExit(5000)) { throw 'Mode stop failed' }
     }
-    'PASS: leak trajectories, reclaim gates, rebound, startup guard, thresholds, classification, priority round trip, configuration, read-only mode, single instance, shutdown.'
+    'PASS: host ancestry, PID reuse, CSV safety, WebView2 totals, largest candidate, leak trajectories, reclaim gates, rebound, startup guard, thresholds, classification, priority round trip, configuration, read-only mode, single instance, shutdown.'
 } finally {
-    foreach ($name in 'SelfTest.exe','MemoryWatchLite.exe','Adaptive.exe','Reclaim.exe','StopWatch.exe','apps-v2.csv','selfcheck.csv','extra-apps.txt') {
+    foreach ($name in 'SelfTest.exe','MemoryWatchLite.exe','Adaptive.exe','Reclaim.exe','StopWatch.exe','apps-v2.csv','webview-hosts.csv','selfcheck.csv','extra-apps.txt') {
         $f = Join-Path $tmp $name
         if (Test-Path -LiteralPath $f) { Remove-Item -LiteralPath $f }
     }

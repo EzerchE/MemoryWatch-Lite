@@ -1,7 +1,7 @@
 $ErrorActionPreference='Stop'
 $bin=Join-Path $PSScriptRoot 'dist'
 $jobs=@()
-foreach ($name in 'ControlProbe','ReclaimProbe'){
+foreach ($name in 'SmallControlProbe','SmallReclaimProbe','ControlProbe','ReclaimProbe'){
     $folder=New-Item -ItemType Directory -Path (Join-Path $bin ("$name-"+[guid]::NewGuid().ToString('N')))
     Copy-Item -LiteralPath "$bin\$name.exe" -Destination $folder
     $p=Start-Process -FilePath "$folder\$name.exe" -WindowStyle Hidden -PassThru
@@ -15,8 +15,12 @@ $results=foreach($job in $jobs){
     Import-Csv "$($job.Path)\probe.csv"
 }
 $results | Format-Table
-if($results.Count -ne 2 -or $results[0].treatment -ne '0' -or $results[1].treatment -ne '1'){throw 'Invalid results'}
-$baseline=[int]$results[0].beforeKiB-[int]$results[0].after60KiB
-$observed=[int]$results[1].beforeKiB-[int]$results[1].after60KiB
-"Control-adjusted private working set change at 60s (KiB): $($observed-$baseline)"
-"These are synthetic pages. Re-access can bring them back."
+if($results.Count -ne 4){throw 'Invalid sample count'}
+$gain=foreach($i in 0,2){
+    $c=$results[$i]
+    $r=$results[$i+1]
+    if($c.treatment -ne '0' -or $r.treatment -ne '1'){throw 'Invalid pairing'}
+    ([int]$r.beforeKiB-[int]$r.after60KiB)-([int]$c.beforeKiB-[int]$c.after60KiB)
+}
+"Control-adjusted private working set decrease after 60s (KiB) for 4 and 16 MiB probes = $gain"
+"Difference (KiB) = $($gain[1]-$gain[0]). Synthetic pages can return on access."

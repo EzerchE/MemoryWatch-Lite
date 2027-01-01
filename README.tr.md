@@ -21,6 +21,14 @@ Chrome, Edge, Firefox ve WebView2 ayrı gruplar halinde izlenir. **extra-apps.ex
 - **Adaptive.exe** isteğe bağlıdır. Önce varsayılan izleyiciyi kapatın. Bu mod desteklenen tarayıcıların en az 60 saniye boşta kalan çökme raporlama ve depolama yardımcılarının bellek önceliğini baskı sırasında bir kademe düşürebilir. Windows ne kadar bellek boşaltacağına karar verir. Belirli bir tasarruf garanti edilmez.
 - İşlem hareketlendiğinde, baskı geçtiğinde veya normal çıkışta öncelik geri yüklenmeye çalışılır. Zorla kapatma durumunda yardımcı işlem kapanana kadar düşük öncelik kalabilir.
 
+## v0.3.0 ile WebView2
+
+**View.ps1**, WebView2 toplamının altında işlemleri başlatan uygulamaları gösterir. **webview-hosts.csv** içindeki değerler toplama dahildir. İlk WebView2 dışı üst işlem bir aracı olabilir ve aynı süreç birkaç uygulamaya hizmet verebilir. Eşleştirme tek başına sahipliği kanıtlamaz.
+
+Yerel kayıtta izleme listesi dışındaki başlatıcıların dosya adları da bulunur. Dosya yolu, işlem numarası ve komut satırı kaydedilmez. Her turda 256 WebView2 işlemi, 16 seviye ve 32 farklı başlatıcı adı desteklenir. Sınırı aşan, adı desteklenmeyen veya başlangıç zamanı ve üst işlemi doğrulanamayan süreçler **[unresolved]** satırına eklenir.
+
+Reclaim, uygun yardımcı işlemler arasından özel fiziksel belleği en yüksek olanı seçer. Sonuçlar için [kontrollü ölçümlere](BENCHMARK.md) bakın.
+
 ## v0.2.0 ile bellek analizi
 
 Her işlem için özel bellek taahhüdü ayrı izlenir. Beşer dakikalık altı dönem boyunca her dönemin en düşük değeri bir öncekinden en az 8 MiB yüksekse ve toplam artış 128 MiB’ye ulaşırsa **suspects** sütununda uyarı görünür. Her dönemde en az sekiz örnek gerekir. İzleyici en fazla 256 işlem geçmişini tutar. İşlem yeniden başladığında veya ölçüm arası 65 saniyeyi geçtiğinde geçmiş sıfırlanır. Meşru önbellek büyümesi de uyarı verebilir. Uyarı nedeniyle hiçbir işlem kapatılmaz.

@@ -20,6 +20,23 @@ $rows | Where-Object { $_.time -eq $last.time } | ForEach-Object {
     }
 } | Format-Table -AutoSize
 
+$hostFile = Join-Path $PSScriptRoot 'webview-hosts.csv'
+if (Test-Path -LiteralPath $hostFile) {
+    $details = @(Import-Csv -LiteralPath $hostFile | Where-Object { $_.time -eq $last.time -and [int]$_.count -gt 0 })
+    if ($details.Count) {
+        'WebView2 by launcher (already included above, may be shared)'
+        $details | Sort-Object { [long]$_.privateWSKiB } -Descending | ForEach-Object {
+            [pscustomobject]@{
+                Launcher = $_.launcher
+                Processes = $_.count
+                Unreadable = $_.unreadable
+                RAM_MiB = [math]::Round($_.privateWSKiB / 1024, 1)
+                Commit_MiB = [math]::Round($_.commitKiB / 1024, 1)
+            }
+        } | Format-Table -AutoSize
+    }
+}
+
 $events = @($rows | Where-Object { [int]$_.trims -or [int]$_.followups -or [int]$_.errors -or [int]$_.suspects })
 if ($events.Count) {
     'Latest events in this file. Follow-ups are observations, not cumulative savings.'

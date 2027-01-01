@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.3.0
+
+- Added a local WebView2 launcher breakdown with creation-time checks and an unresolved group.
+- Reclaim now selects the largest eligible private working set per pass. All idle, pressure and cooldown limits remain in place.
+- Added host reconciliation tests and paired 4 MiB and 16 MiB self-trim probes.
+
 ## 0.2.0
 
 - Added optional, rate-limited reclamation of idle helper working sets with a follow-up measurement and rebound guard.

@@ -10,11 +10,24 @@ On an x64 Windows machine with the Rust MSVC toolchain, run the following from t
 .\benchmark.ps1
 ```
 
-Close the public monitor before the smoke tests. The benchmark starts two disposable processes. Each allocates 16 MiB and touches every 4 KiB page with a unique tag. One acts as a control. The other calls the same working set trimming routine as Reclaim.exe on itself. This deliberately bypasses the production helper eligibility and idle thresholds. Neither probe operates on other applications. The probes wait 60 seconds and then read back every tag. If less than 512 MiB of physical RAM is available at startup a probe skips the test. The two probes are excluded from the portable ZIP.
+Close the public monitor before the smoke tests. The benchmark starts four disposable processes in two pairs (4 MiB and 16 MiB). Each allocates the specified amount and touches every 4 KiB page with a unique tag. In each pair one acts as a control. The other calls the same working set trimming routine as Reclaim.exe on itself. This deliberately bypasses the production helper eligibility and idle thresholds. Neither probe operates on other applications. The probes wait 60 seconds and then read back every tag. If less than 512 MiB of physical RAM is available at startup a probe skips the test. The probes are excluded from the portable ZIP.
 
 The metric is the fall in private resident KiB in the treatment process minus the same fall in the control. It is neither free system RAM nor a reduction in committed bytes. The benchmark does not measure reload latency, performance in a real browser, or long-term battery impact.
 
-## Release validation
+## v0.3.0 validation
+
+| Run | Size MiB | Control before / 60s KiB | Trim before / immediate / 60s KiB | Adjusted drop at 60s KiB | Adjusted drop on reuse KiB |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| 1 | 4 | 4496 / 1312 | 4496 / 48 / 88 | 1224 | 156 |
+| 1 | 16 | 16780 / 9084 | 16788 / 52 / 88 | 9004 | 164 |
+| 2 | 4 | 4496 / 28 | 4496 / 48 / 24 | 4 | 4 |
+| 2 | 16 | 16784 / 60 | 16784 / 52 / 24 | 36 | 36 |
+
+Run 1 used the new probes before integrating the launcher report. Run 2 used the release source. All tags survived. Both controls shrank substantially in run 2.
+
+These tests isolate target size. SelfTest checks ranking separately. Choosing the largest eligible helper can increase the immediate drop when a smaller helper appears first. Long-term gains depend on Windows memory pressure and page reuse. See [Windows working sets](https://learn.microsoft.com/en-us/windows/win32/memory/working-set) and [host-controlled WebView2 options](https://learn.microsoft.com/en-us/microsoft-edge/webview2/concepts/performance).
+
+## v0.2.0 validation
 
 | Run and arm | Before KiB | Immediate KiB | After 60 s KiB | After re-read KiB |
 | --- | ---: | ---: | ---: | ---: |

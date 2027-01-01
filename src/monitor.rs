@@ -109,6 +109,7 @@ fn panic(_: &core::panic::PanicInfo) -> ! {
 include!("groups.rs");
 const MAX_APPS: usize = 16;
 include!("analysis.rs");
+include!("hosts.rs");
 #[cfg(probe)]
 include!("probe.rs");
 const M: u64 = 1048576;
@@ -155,6 +156,8 @@ struct Watch {
     round: usize,
     pressure: bool,
     can_trim: bool,
+    hosts: Hosts,
+    pick: Pick,
     session: u32,
     command: [u16; 8192],
     output: [u8; 8192],
@@ -367,20 +370,33 @@ impl Watch {
             .all(|line| self.add(line))
     }
 
-    unsafe fn sample(&mut self, pid: u32, i: usize, t: &mut Tot, now: u64) {
+    unsafe fn sample(&mut self, pid: u32, parent: u32, i: usize, t: &mut Tot, now: u64) {
         let mut session = 0;
         if ProcessIdToSessionId(pid, &mut session) == 0 || session != self.session {
             return;
         }
         t.count += 1;
+        let web = i == 3;
+        let node = WebNode {
+            pid,
+            parent,
+            miss: 1,
+            ..Default::default()
+        };
         let h = OpenProcess(0x1000, 0, pid);
         if h == 0 {
+            if web {
+                self.hosts.push(node);
+            }
             t.miss += 1;
             return;
         }
         let mut m: Mem = zeroed();
         m.cb = size_of::<Mem>() as u32;
         if K32GetProcessMemoryInfo(h, &mut m, m.cb) == 0 {
+            if web {
+                self.hosts.push(node);
+            }
             t.miss += 1;
             CloseHandle(h);
             return;
@@ -388,7 +404,17 @@ impl Watch {
         t.ws += m.private_ws as u64;
         t.commit += m.commit as u64;
         {
-            if let Some((born, cpu)) = times(h) {
+            let identity = times(h);
+            if web {
+                self.hosts.push(WebNode {
+                    born: identity.map_or(0, |x| x.0),
+                    ws: m.private_ws as u64,
+                    commit: m.commit as u64,
+                    miss: 0,
+                    ..node
+                });
+            }
+            if let Some((born, cpu)) = identity {
                 if let Some(index) = self
                     .table
                     .iter()
@@ -445,8 +471,7 @@ impl Watch {
                                 m.private_ws as u64,
                             )
                         {
-                            self.can_trim = false;
-                            reclaim(s, now, t);
+                            self.pick.consider(index, i, m.private_ws as u64);
                         }
                         if s.owned {
                             t.lower += 1;
@@ -471,6 +496,8 @@ impl Watch {
         let free = ram[2] / M;
         self.pressure = pressure(self.pressure, free);
         self.can_trim = free < 1024;
+        self.pick = Pick::default();
+        self.hosts.reset();
         self.totals.fill(Tot::default());
         let h = CreateToolhelp32Snapshot(2, 0);
         if h == -1 {
@@ -486,12 +513,19 @@ impl Watch {
         while ok != 0 {
             if let Some(i) = app(self, &e.name) {
                 let mut values = self.totals[i];
-                self.sample(e.pid, i, &mut values, now);
+                self.sample(e.pid, e.parent, i, &mut values, now);
                 self.totals[i] = values;
             }
             ok = Process32NextW(h, &mut e);
         }
         CloseHandle(h);
+        if cfg!(reclaim) && self.pick.bytes > 0 {
+            reclaim(
+                &mut self.table[self.pick.slot],
+                now,
+                &mut self.totals[self.pick.group],
+            );
+        }
         for s in &mut self.table {
             if s.pid != 0 && s.last != now {
                 change(s, false);
@@ -547,6 +581,7 @@ impl Watch {
         }
         self.round += 1;
         save(&log.buf[..log.len])
+            && (cfg!(selftest) || self.hosts.report(self.session, tm, &mut self.output))
     }
 }
 unsafe fn times_dead(s: &Slot) -> bool {
@@ -563,6 +598,9 @@ unsafe fn write(h: H, b: &[u8]) -> bool {
     WriteFile(h, b.as_ptr(), b.len() as u32, &mut n, 0) != 0 && n == b.len() as u32
 }
 unsafe fn save(data: &[u8]) -> bool {
+    save_stream(data, false)
+}
+unsafe fn save_stream(data: &[u8], hosts: bool) -> bool {
     let mut path = [0u16; 512];
     let n = GetModuleFileNameW(0, path.as_mut_ptr(), 512) as usize;
     if n == 0 || n > 480 {
@@ -571,7 +609,9 @@ unsafe fn save(data: &[u8]) -> bool {
     let Some(ix) = path[..n].iter().rposition(|&x| x == 92) else {
         return false;
     };
-    let filename = if cfg!(probe) {
+    let filename = if hosts {
+        "webview-hosts.csv\0"
+    } else if cfg!(probe) {
         "probe.csv\0"
     } else if cfg!(selftest) {
         "selfcheck.csv\0"
@@ -601,7 +641,9 @@ unsafe fn save(data: &[u8]) -> bool {
     let good = (size > 0
         || write(
             h,
-            if cfg!(probe) {
+            if hosts {
+                b"time,launcher,count,unreadable,privateWSKiB,commitKiB\n"
+            } else if cfg!(probe) {
                 b"treatment,beforeKiB,immediateKiB,after60KiB,rewarmedKiB\n"
             } else {
                 b"time,availableMiB,pressure,app,count,unreadable,privateWSKiB,commitKiB,delta5minMiB,helpers,helperWSKiB,lowered,loweredWSKiB,state,deltaValid,observed,suspects,maxFloorGrowthMiB,trims,dropKiB,followups,retainedKiB,reboundKiB,errors\n"
@@ -622,7 +664,7 @@ unsafe fn run() -> u32 {
         return 1;
     }
     if cfg!(selftest) {
-        if !analysis_tests() {
+        if !host_tests() || !analysis_tests() {
             return 18;
         }
         if !pressure(false, 1023)

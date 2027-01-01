@@ -10,7 +10,13 @@ A small Windows x64 monitor for answering a practical question. **Which apps are
 2. Run **MemoryWatchLite.exe** without administrator rights. It runs without a window. Open **apps-v2.csv** in a text editor or run **View.ps1** in PowerShell for a summary. The first sample appears immediately, then every 30 seconds. If a spreadsheet locks the CSV, close it. After three consecutive sample or write failures the monitor exits.
 3. Run **StopWatch.exe** to exit. Use it before switching modes or moving files. Delete the extracted folder to uninstall. No installer, service, scheduled task or automatic startup entry is created.
 
-The default executable only observes. It groups Chrome, Edge, Firefox and Edge WebView2 processes by name in the current Windows session. A WebView2 host can serve different apps. Its RAM is counted separately.
+The default executable only observes. It groups Chrome, Edge, Firefox and Edge WebView2 processes by name in the current Windows session.
+
+## WebView2 launchers in v0.3.0
+
+**View.ps1** shows the WebView2 total followed by a breakdown from **webview-hosts.csv**. Each row groups processes by the first non-WebView2 parent executable in the current session. The breakdown is already included in the total. The [WebView2 process model](https://learn.microsoft.com/en-us/microsoft-edge/webview2/concepts/process-model) allows sharing across apps, so a launcher can be a broker or serve several clients.
+
+The local file includes lowercase launcher names even for apps outside your watch list. It excludes paths, PIDs and command lines. Missing parents, inconsistent creation times, unsupported names and overflow go to **[unresolved]**. Limits per sample are 256 WebView2 processes, 16 levels and 32 distinct launcher names. The same name rules apply as for extra groups below. Keep both CSV files private.
 
 To track up to 12 additional programs, copy **extra-apps.example.txt** to **extra-apps.txt** next to the executable. Enter one executable name per line without the .exe suffix, then restart the monitor. Use UTF-8, up to 2048 bytes, 63 characters per name. Start with an ASCII letter or digit. Letters, digits, spaces, periods, underscores and hyphens are supported. Blank lines and lines starting with # are ignored. Invalid input returns exit code 17. Extra groups are always read-only.
 
@@ -43,7 +49,7 @@ The change from 5 to 4 is a hint to the Windows memory manager. Results depend o
 
 **Reclaim.exe** is an experimental alternative to Adaptive.exe. Use it only if you accept the possibility of extra page faults or a delay when a helper becomes active. Start only one mode. StopWatch.exe stops the running public mode. The public builds do not update a previously installed copy.
 
-Reclaim mode includes adaptive hints. It can also ask [Windows to trim a working set](https://learn.microsoft.com/en-us/windows/win32/api/psapi/nf-psapi-emptyworkingset) for at most one qualifying helper per 30-second pass. This requires less than 1024 MiB available RAM, an eligible crash or storage helper with this program's priority hint, at least 2 MiB of private resident memory and 180 seconds of unchanged CPU and I/O counters. The monitor rechecks identity and activity on a separate handle. No main browser process, renderer, custom group or global standby list is targeted.
+Reclaim mode includes adaptive hints. It can also ask [Windows to trim a working set](https://learn.microsoft.com/en-us/windows/win32/api/psapi/nf-psapi-emptyworkingset) for at most one qualifying helper per 30-second pass. This requires less than 1024 MiB available RAM, an eligible crash or storage helper with this program's priority hint, at least 2 MiB of private resident memory and 180 seconds of unchanged CPU and I/O counters. When several helpers qualify, v0.3.0 selects the largest private working set. The monitor rechecks identity and activity on a separate handle. No main browser process, renderer, custom group or global standby list is targeted.
 
 A helper has a 30-minute cooldown. If at least half of the initial drop returns at follow-up, it is skipped for the rest of that monitored process history. A process restart or monitor restart starts a new history.
 
@@ -57,7 +63,7 @@ Check the event rows in View.ps1. The application RAM columns are sampled before
 
 ## Privacy and development
 
-No network requests or telemetry. The CSV contains local timestamps, application group names and numerical statistics. It starts over at approximately 1 MiB. Keep logs private. Do not attach raw logs to public issues. Command lines are never written to the log. No driver is installed.
+No network requests or telemetry. Each CSV contains local timestamps, application group names and numerical statistics. It starts over at approximately 1 MiB. Keep logs private. Do not attach raw logs to public issues. Command lines are never written to the log. No driver is installed.
 
 Build from a fresh checkout in PowerShell with stable Rust for x86_64-pc-windows-msvc. Run **.\build.ps1** then **.\test.ps1** with the public monitor stopped. The build uses the Rust-supplied linker. The smoke tests run in an isolated temporary directory. SelfTest.exe tests the priority round trip on itself.
 

@@ -14,6 +14,8 @@ $common = @('--edition','2021','--target','x86_64-pc-windows-msvc',
     '-C','strip=symbols')
 $targets = [ordered]@{ MemoryWatchLite=''; Adaptive='adaptive'; Reclaim='adaptive,reclaim'; StopWatch='stop'; SelfTest='selftest' }
 if ($WithProbe) {
+    $targets['SmallControlProbe']='probe,small'
+    $targets['SmallReclaimProbe']='probe,treatment,small'
     $targets['ControlProbe']='probe'
     $targets['ReclaimProbe']='probe,treatment'
 }

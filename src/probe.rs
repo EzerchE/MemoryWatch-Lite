@@ -12,13 +12,21 @@ unsafe fn probe() -> u32 {
     if GlobalMemoryStatusEx(ram.as_mut_ptr()) == 0 || ram[2] < 512 * M {
         return 42;
     }
-    let size = 16 * 1024 * 1024;
+    let size = if cfg!(small) {
+        4 * M as usize
+    } else {
+        16 * M as usize
+    };
     let p = VirtualAlloc(0, size, 0x3000, 4);
     if p.is_null() {
         return 43;
     }
     // Unique across pages and arms to avoid identical-page combining.
-    let tag = |offset: usize| (offset / 4096) as u32 + if cfg!(treatment) { 8192 } else { 1 };
+    let tag = |offset: usize| {
+        (offset / 4096) as u32
+            + 16384 * (cfg!(small) as u32)
+            + if cfg!(treatment) { 8192 } else { 1 }
+    };
     for i in (0..size).step_by(4096) {
         p.add(i).cast::<u32>().write_volatile(tag(i));
     }
