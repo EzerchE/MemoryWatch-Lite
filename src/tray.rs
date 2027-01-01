@@ -306,6 +306,9 @@ impl Tray {
             );
             info(&t);
             t.len = 0;
+            observer.history.describe_returns(&mut t);
+            info(&t);
+            t.len = 0;
             let (_, checks, applied) = observer.target.counts();
             let (_, windows, matched, ready) = observer.target.discovery();
             let _ = write!(
@@ -413,8 +416,8 @@ impl Tray {
             18=>observer.services.show(w),
             19=>update::admin_report(w,observer.services.measured,observer.services.hosts),
             500..=505|510..=515=>observer.history.trim(w,item),
-            7|400..=412=>{observer.target.change(w,item);if !observer.target.enabled(){observer.energy.apply(false);}},
-            8=>{if setup::message(w,"Adaptive Windows performance assistant. Compares background priority changes with earlier idle periods and learns from app responsiveness. Adapts to battery and heat. Native Rust updates at sign-in. Optional sustained service load analysis. See Settings to opt out. Noncommercial use.\n\nSupport development at buymeacoffee.com/ezerche?",true){setup::support(w);}},
+            7|400..=417=>{observer.target.change(w,item);if !observer.target.enabled(){observer.energy.apply(false);}},
+            8=>{if setup::message(w,"Adaptive Windows performance assistant. Tracks background priority changes and checks for memory rebound and stalls on return over 14 days. Adapts to battery and heat. Native Rust updates at sign-in. Optional sustained service load analysis. See Settings to opt out. Noncommercial use.\n\nSupport development at buymeacoffee.com/ezerche?",true){setup::support(w);}},
             _=>{}
         }
         let exit = item == 1 || self.handoff;
@@ -494,8 +497,13 @@ impl Tray {
                         .target
                         .pair()
                         .reply(w, observer.stalls.latency_ms, stall);
-                    observer.history.dirty |=
-                        observer.target.feedback(w, p, stall, GetTickCount64());
+                    observer.history.dirty |= observer.target.feedback(
+                        w,
+                        p,
+                        stall,
+                        GetTickCount64(),
+                        &mut observer.history,
+                    );
                 }
                 observer.services.batch();
                 continue;
@@ -614,8 +622,8 @@ pub unsafe fn test_menu() -> bool {
         && GetMenuItemID(settings, 0) == 5
         && GetMenuItemID(settings, 1) == 14
         && GetMenuItemID(settings, 6) == 7
-        && GetMenuItemCount(GetSubMenu(settings, 7)) == 13
-        && GetMenuItemID(GetSubMenu(settings, 7), 12) == 412
+        && GetMenuItemCount(GetSubMenu(settings, 7)) == 18
+        && GetMenuItemID(GetSubMenu(settings, 7), 17) == 417
         && GetSubMenu(settings, 8) != 0;
     DestroyMenu(root);
     ok

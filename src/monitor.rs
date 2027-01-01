@@ -123,6 +123,8 @@ mod benefit;
 mod energy;
 #[cfg(tray)]
 mod focus;
+#[cfg(tray)]
+mod followup;
 #[cfg(any(tray, selftest))]
 mod habits;
 #[cfg(tray)]
@@ -789,7 +791,14 @@ unsafe fn run() -> u32 {
     #[cfg(all(qa, tray, idle_probe))]
     if cfg!(idle_probe) {
         let h = CreateEventW(0, 1, 0, core::ptr::null());
-        WaitForSingleObject(h, 33000);
+        WaitForSingleObject(
+            h,
+            if background::delayed_probe() {
+                205000
+            } else {
+                33000
+            },
+        );
         return 0;
     }
     #[cfg(all(qa, tray, replay))]

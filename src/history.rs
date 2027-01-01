@@ -22,17 +22,23 @@ const CLIENTS: [(&str, &str); 6] = [
     ("Battle.net", "battle.net"),
     ("EA Desktop", "eadesktop"),
 ];
-const LEN: usize = 864;
+const LEGACY: usize = 864;
+const SCORES_END: usize = 847 + background::COUNT;
+const DAILY: usize = SCORES_END + 3 * (background::COUNT - 10);
+const LEN: usize = DAILY + followup::BYTES + 4;
+fn intact(b: &[u8]) -> bool {
+    let n = b.len();
+    ((n == LEGACY && b[..4] == *b"MW17") || (n == LEN && b[..4] == *b"MW27"))
+        && checksum(&b[..n - 4]).to_le_bytes() == b[n - 4..]
+}
 fn day() -> u32 {
     (utc_ms() / 86_400_000) as u32
 }
 fn floor(total: u32) -> u32 {
     (total / 128).clamp(48, 192)
 }
-fn checksum_ok(b: &[u8; LEN], today: u32) -> bool {
-    b[..4] == *b"MW17"
-        && checksum(&b[..LEN - 4]).to_le_bytes() == b[LEN - 4..]
-        && today.wrapping_sub(u32::from_le_bytes(b[4..8].try_into().unwrap())) < 30
+fn checksum_ok(b: &[u8], today: u32) -> bool {
+    intact(b) && today.wrapping_sub(u32::from_le_bytes(b[4..8].try_into().unwrap())) < 30
 }
 unsafe fn read(b: &mut [u8; LEN]) -> Result<usize, ()> {
     if cfg!(qa) && !cfg!(history_probe) {
@@ -125,6 +131,7 @@ unsafe fn commit(pid: u32, path: &[u16], session: u32) -> u32 {
 }
 #[derive(Default)]
 pub struct History {
+    returns: followup::Ledger,
     today: u32,
     first: u64,
     switches: u32,
@@ -139,11 +146,20 @@ pub struct History {
     restored: bool,
 }
 impl History {
+    pub fn record_return(&mut self, slot: usize) {
+        self.roll(day());
+        self.returns.record(slot);
+        self.dirty = true;
+    }
+    pub fn describe_returns(&self, t: &mut Text) {
+        self.returns.describe(day().wrapping_sub(self.today), t);
+    }
     fn roll(&mut self, d: u32) {
         if d == self.today {
             return;
         }
         let gap = d.wrapping_sub(self.today);
+        self.returns.advance(gap);
         for v in self.heavy.iter_mut().chain(self.used.iter_mut()) {
             *v = v.checked_shl(gap).unwrap_or(0) & 0x3fff;
         }
@@ -253,26 +269,31 @@ impl focus::Observer {
         let h = &mut self.history;
         let today = day();
         h.roll(today);
-        match read(&mut b) {
+        let current = match read(&mut b) {
             Ok(0) => return true,
             Ok(1) if b[0] == 0 => return false,
-            Ok(LEN) if checksum_ok(&b, today) => {}
-            Ok(LEN)
-                if b[..4] == *b"MW17" && checksum(&b[..LEN - 4]).to_le_bytes() == b[LEN - 4..] =>
-            {
-                return true
+            Ok(n) if n <= LEN && intact(&b[..n]) => {
+                if !checksum_ok(&b[..n], today) {
+                    return true;
+                }
+                n == LEN
             }
             _ => {
                 h.failed = true;
                 return true;
             }
-        }
+        };
         h.today = u32::from_le_bytes(b[4..8].try_into().unwrap());
         let age = today - h.today;
         self.model.import(&b[8..776], age);
         if age < 14 {
-            self.target.import(&b[776..806]);
-            self.target.restore_scores(&b[847..860]);
+            self.target.import(0, &b[776..806]);
+            self.target
+                .restore_scores(&b[847..if current { SCORES_END } else { 860 }]);
+            if current {
+                self.target.import(10, &b[SCORES_END..DAILY]);
+                h.returns.0.copy_from_slice(&b[DAILY..LEN - 4]);
+            }
         }
         let ram = performance::transition().total / 1024;
         for i in 0..6 {
@@ -295,10 +316,10 @@ impl focus::Observer {
             return;
         }
         let mut b = [0; LEN];
-        b[..4].copy_from_slice(b"MW17");
+        b[..4].copy_from_slice(b"MW27");
         b[4..8].copy_from_slice(&h.today.to_le_bytes());
         self.model.export(&mut b[8..776]);
-        self.target.export(&mut b[776..806]);
+        self.target.export(0, &mut b[776..806]);
         for i in 0..6 {
             let n = 806 + i * 6;
             b[n..n + 2].copy_from_slice(&h.heavy[i].to_le_bytes());
@@ -307,7 +328,9 @@ impl focus::Observer {
         }
         b[842..846].copy_from_slice(&(performance::transition().total / 1024).to_le_bytes());
         b[846] = h.sampled as u8;
-        b[847..860].copy_from_slice(&self.target.scores());
+        b[847..SCORES_END].copy_from_slice(&self.target.scores());
+        self.target.export(10, &mut b[SCORES_END..DAILY]);
+        b[DAILY..LEN - 4].copy_from_slice(&h.returns.0);
         let check = checksum(&b[..LEN - 4]);
         b[LEN - 4..].copy_from_slice(&check.to_le_bytes());
         h.failed = !write_record(&b);
@@ -381,7 +404,10 @@ pub unsafe fn probe(o: &mut focus::Observer) -> u32 {
         if h.best() != Some(0) || h.heavy[1] != 0 {
             return 104;
         }
-        o.target.restore_scores(&[0xa3; 13]);
+        o.target.restore_scores(&[0xa3; background::COUNT]);
+        o.history.record_return(1);
+        o.history.record_return(4);
+        o.target.import(10, &[2; 24]);
         o.save_history(1);
         return if !o.history.failed { 0 } else { 105 };
     }
@@ -396,9 +422,16 @@ unsafe fn verify(o: &mut focus::Observer, a: [u8; 64], b: [u8; 64], raw: &mut [u
     if !o.restore_history()
         || !o.history.restored
         || o.history.best() != Some(0)
-        || o.target.scores() != [0xa3; 13]
+        || o.target.scores() != [0xa3; background::COUNT]
+        || o.history.returns.0[1] != 1
+        || o.history.returns.0[4] != 1
     {
         return 106;
+    }
+    let mut tail = [0; 24];
+    o.target.export(10, &mut tail);
+    if tail != [2; 24] {
+        return 117;
     }
     o.model.event(a, 1000, 1000, Default::default());
     if o.model.predict().is_some() {
@@ -415,8 +448,25 @@ unsafe fn verify(o: &mut focus::Observer, a: [u8; 64], b: [u8; 64], raw: &mut [u
     if read(raw) != Ok(LEN) || checksum_ok(raw, day() + 30) || checksum_ok(raw, day() - 1) {
         return 110;
     }
+    raw[..4].copy_from_slice(b"MW17");
+    let legacy = checksum(&raw[..860]);
+    raw[860..864].copy_from_slice(&legacy.to_le_bytes());
+    o.target.clear();
+    if !write_record(&raw[..LEGACY])
+        || !o.restore_history()
+        || !o.history.restored
+        || o.target.scores()[..13] != [0xa3; 13]
+        || o.target.scores()[13..] != [0; 5]
+        || o.history.returns.0[1] != 0
+    {
+        return 118;
+    }
     raw[66] ^= 1;
-    if checksum_ok(raw, day()) || !write_record(raw) || !o.restore_history() || !o.history.failed {
+    if checksum_ok(raw, day())
+        || !write_record(&raw[..LEGACY])
+        || !o.restore_history()
+        || !o.history.failed
+    {
         return 111;
     }
     if !o.pause() || o.restore_history() || read(raw) != Ok(1) {

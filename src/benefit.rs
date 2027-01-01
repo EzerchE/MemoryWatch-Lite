@@ -64,6 +64,12 @@ impl Pair {
     pub unsafe fn mark(&mut self, h: H) {
         self.boundary = Point::read(h);
     }
+    pub fn reference(&self) -> followup::Baseline {
+        followup::Baseline {
+            kib: self.boundary.ram.min(u32::MAX as i64) as u32,
+            power: self.boundary.system.power,
+        }
+    }
     pub fn focus(&mut self, w: H) {
         if self.start.at != 0 && self.start.window != w {
             self.broken = true;

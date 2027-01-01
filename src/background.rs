@@ -19,7 +19,8 @@ unsafe extern "system" fn hidden(w: H, p: H) -> i32 {
     (IsWindowVisible(w) == 0 || pid(w) != p as u32 || IsIconic(w) != 0) as i32
 }
 // Stable persisted bit positions. Append only. Unknown executables are never eligible.
-const APPS: [(&str, &str); 13] = [
+pub const COUNT: usize = 18;
+const APPS: [(&str, &str); COUNT] = [
     ("notepad", "Notepad"),
     ("mspaint", "Paint (mspaint)"),
     ("paint", "Paint"),
@@ -33,6 +34,11 @@ const APPS: [(&str, &str); 13] = [
     ("imageglass", "ImageGlass"),
     ("xnviewmp", "XnView MP"),
     ("jpegview", "JPEGView"),
+    ("xpsrchvw", "XPS Viewer"),
+    ("xnview", "XnView Classic"),
+    ("fsviewer", "FastStone Image Viewer"),
+    ("honeyview", "Honeyview"),
+    ("windjview", "WinDjView"),
 ];
 const OFF: u32 = 1 << 31;
 const ALL: u32 = (1 << APPS.len()) - 1;
@@ -40,6 +46,13 @@ const FIRST: i32 = 400;
 fn index(name: &str) -> Option<usize> {
     APPS.iter().position(|a| a.0 == name)
 }
+const VIEWERS: [&str; 5] = [
+    r"C:\Windows\System32\xpsrchvw.exe",
+    r"C:\Program Files (x86)\XnView\xnview.exe",
+    r"C:\Program Files (x86)\FastStone Image Viewer\FSViewer.exe",
+    r"C:\Program Files\Honeyview\Honeyview.exe",
+    r"C:\Program Files (x86)\WinDjView\WinDjView.exe",
+];
 fn valid_location(i: usize, path: &[u16]) -> bool {
     if !stem(path).is_some_and(|k| label(&k) == APPS[i].0) {
         return false;
@@ -68,6 +81,19 @@ fn valid_location(i: usize, path: &[u16]) -> bool {
         10 => eq(path, r"C:\Program Files\ImageGlass\ImageGlass.exe"),
         11 => eq(path, r"C:\Program Files\XnViewMP\xnviewmp.exe"),
         12 => eq(path, r"C:\Program Files\JPEGView\JPEGView.exe"),
+        13..=17 => {
+            eq(path, VIEWERS[i - 13])
+                || match i {
+                    14 => eq(path, r"C:\Program Files\XnView\xnview.exe"),
+                    15 => eq(
+                        path,
+                        r"C:\Program Files\FastStone Image Viewer\FSViewer.exe",
+                    ),
+                    16 => eq(path, r"C:\Program Files (x86)\Honeyview\Honeyview.exe"),
+                    17 => eq(path, r"C:\Program Files\WinDjView\WinDjView.exe"),
+                    _ => false,
+                }
+        }
         _ => false,
     }
 }
@@ -122,6 +148,8 @@ struct Trial {
     start: u64,
     returned: u64,
     mode: usize,
+    reference: followup::Baseline,
+    owner: Seen,
     effect: benefit::ResultKind,
     replied: bool,
 }
@@ -220,6 +248,10 @@ struct Policy {
     tempo: u8,
 }
 impl Policy {
+    fn clear(&mut self) {
+        self.reset_context();
+        self.apps.fill(Return::default());
+    }
     fn reset_context(&mut self) {
         self.active = 0;
         self.switched = 0;
@@ -280,7 +312,7 @@ impl Target {
     pub fn pair(&mut self) -> &mut benefit::Pair {
         &mut self.lease.pair
     }
-    pub fn scores(&self) -> [u8; 13] {
+    pub fn scores(&self) -> [u8; COUNT] {
         self.policy.apps.map(|a| a.risk[0] | a.risk[1] << 4)
     }
     pub fn restore_scores(&mut self, data: &[u8]) {
@@ -288,7 +320,14 @@ impl Target {
             a.risk = [v & 15, v >> 4];
         }
     }
-    pub unsafe fn feedback(&mut self, w: H, id: u32, stall: bool, now: u64) -> bool {
+    pub unsafe fn feedback(
+        &mut self,
+        w: H,
+        id: u32,
+        stall: bool,
+        now: u64,
+        history: &mut history::History,
+    ) -> bool {
         let Some(i) = self.policy.active.checked_sub(1) else {
             return false;
         };
@@ -302,20 +341,43 @@ impl Target {
             return false;
         }
         let valid = identity(h, i) == Some(s.born);
-        CloseHandle(h);
-        if valid && a.observe(now, stall) {
-            self.outcomes = self.outcomes.saturating_add(1);
-            return true;
+        let t = a.trial;
+        let age = now.saturating_sub(t.returned);
+        let active = valid && GetForegroundWindow() == w;
+        let matched = active
+            && t.returned.saturating_sub(t.start) >= 180000
+            && age <= 8000
+            && (stall || (t.replied && age >= 2000));
+        if matched {
+            let (slot, effect) =
+                t.reference
+                    .assess(followup::Baseline::sample(h), t.mode == 1, t.effect, stall);
+            a.trial.effect = effect;
+            history.record_return(slot);
         }
-        false
+        CloseHandle(h);
+        if !active {
+            return false;
+        }
+        let scored = a.observe(now, stall);
+        if scored {
+            self.outcomes = self.outcomes.saturating_add(1);
+        }
+        matched || scored
     }
-    pub fn export(&self, data: &mut [u8]) {
-        for (a, row) in self.policy.apps.iter().zip(data.chunks_exact_mut(3)) {
+    pub fn export(&self, offset: usize, data: &mut [u8]) {
+        for (a, row) in self.policy.apps[offset..]
+            .iter()
+            .zip(data.chunks_exact_mut(3))
+        {
             row.copy_from_slice(&[a.quick, a.samples, a.penalty]);
         }
     }
-    pub fn import(&mut self, data: &[u8]) {
-        for (a, row) in self.policy.apps.iter_mut().zip(data.chunks_exact(3)) {
+    pub fn import(&mut self, offset: usize, data: &[u8]) {
+        for (a, row) in self.policy.apps[offset..]
+            .iter_mut()
+            .zip(data.chunks_exact(3))
+        {
             a.quick = row[0].min(32);
             a.samples = row[1];
             a.penalty = row[2].min(3);
@@ -379,6 +441,7 @@ impl Target {
         t.change(0, FIRST);
         t.change(0, FIRST + 9);
         t.change(0, FIRST + 12);
+        t.change(0, FIRST + 17);
         // SetupProbe is single-threaded. Keep the second simulated instance off the stack.
         static mut SECOND: core::mem::MaybeUninit<Target> = core::mem::MaybeUninit::zeroed();
         let restored = &mut *core::ptr::addr_of_mut!(SECOND).cast::<Target>();
@@ -386,6 +449,7 @@ impl Target {
         if restored.accepts(0)
             || restored.accepts(9)
             || restored.accepts(12)
+            || restored.accepts(17)
             || !restored.accepts(1)
         {
             return false;
@@ -441,7 +505,7 @@ impl Target {
             return;
         }
         self.survey.forget(i);
-        let old = self.seen[i];
+        let old = self.policy.apps[i].trial.owner;
         self.seen[i] = Seen::default();
         let h = OpenProcess(0x1000, 0, id);
         if h == 0 {
@@ -510,7 +574,7 @@ impl Target {
         self.outcomes = 0;
         self.results = [0; 4];
         self.lease.pair = Default::default();
-        self.policy = Policy::default();
+        self.policy.clear();
         self.seen.fill(Seen::default());
     }
     fn eligible(&self, i: usize, now: u64, model: &habits::Model) -> bool {
@@ -544,6 +608,10 @@ impl Target {
             let mut best = 0;
             for offset in 0..APPS.len() {
                 let i = (self.cursor + offset) % APPS.len();
+                let prior = self.policy.apps[i].trial;
+                if prior.start != 0 && now.saturating_sub(prior.start) <= 1_800_000 {
+                    continue;
+                }
                 if !self.eligible(i, now, model) {
                     continue;
                 }
@@ -641,6 +709,8 @@ impl Target {
             self.lease.pending = true;
             self.policy.apps[self.slot].trial = Trial {
                 start: now,
+                owner: app,
+                reference: self.lease.pair.reference(),
                 mode: self.lease.cpu_mode as usize,
                 ..Default::default()
             };
@@ -862,6 +932,12 @@ impl Lease {
     }
 }
 
+#[cfg(all(qa, any(bg_probe, idle_probe)))]
+pub unsafe fn delayed_probe() -> bool {
+    let mut v = [0; 2];
+    setup::GetEnvironmentVariableW(wide::<32>("MWL_DELAYED_PROBE").as_ptr(), v.as_mut_ptr(), 2) == 1
+        && v[0] == 49
+}
 // An isolated, explicitly supplied idle fixture. The test supplies pressure and
 // window state without moving the user's focus or consuming system memory.
 #[cfg(all(qa, bg_probe))]
@@ -899,7 +975,20 @@ pub unsafe fn probe(t: &mut Target, model: &mut habits::Model) -> u32 {
         return 121;
     }
     use benefit::ResultKind::*;
-    if !benefit::tests() {
+    for (j, path) in VIEWERS.iter().enumerate() {
+        let p = wide::<96>(path);
+        let n = p.iter().position(|&v| v == 0).unwrap_or(96);
+        let i = j + 13;
+        if !valid_location(i, &p[..n]) || index(APPS[i].0) != Some(i) {
+            return 140;
+        }
+        let mut other = p;
+        other[0] = 68;
+        if valid_location(i, &other[..n]) {
+            return 141;
+        }
+    }
+    if !benefit::tests() || !followup::tests() {
         return 136;
     }
     for (mode, effect, delay, expected) in [
@@ -1010,7 +1099,7 @@ pub unsafe fn probe(t: &mut Target, model: &mut habits::Model) -> u32 {
     if p.ready(0, 1000000) || p.apps[0].hinted != 0 || p.tempo != 0 {
         return 87;
     }
-    *p = Policy::default();
+    p.clear();
     p.apps[0].away = 1;
     if t.eligible(0, 20000, model) {
         return 88;
@@ -1121,6 +1210,7 @@ pub unsafe fn probe(t: &mut Target, model: &mut habits::Model) -> u32 {
         CloseHandle(h);
         return 65;
     }
+    let reference = t.pair.reference();
     for _ in 0..5 {
         WaitForSingleObject(event, 2010);
         t.step(GetTickCount64());
@@ -1128,6 +1218,17 @@ pub unsafe fn probe(t: &mut Target, model: &mut habits::Model) -> u32 {
     t.step(GetTickCount64());
     let ok = t.count == 1 && t.next == 0 && t.until == 0 && priority(h) == Some(5) && !t.failed;
     t.restore();
+    if ok && delayed_probe() {
+        WaitForSingleObject(event, 171000);
+        let end = followup::Baseline::sample(h);
+        if reference.kib == 0 || end.kib == 0 || priority(h) != Some(5) {
+            return 142;
+        }
+        let (slot, _) = reference.assess(end, false, t.effect, false);
+        CloseHandle(h);
+        CloseHandle(event);
+        return 150 + slot as u32;
+    }
     CloseHandle(h);
     CloseHandle(event);
     if ok {

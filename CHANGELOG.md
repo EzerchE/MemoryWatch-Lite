@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.27.0
+
+- Add five viewer entries with path checks and individual exclusions. Preserve previous exclusion bits.
+- Check for memory rebound and responsive returns 3–30 minutes after a temporary priority change. Keep pending observations separate by app.
+- Show a 14-day summary in Status. Migrate the previous local history and retain return timing across all 18 entries.
+- Add a delayed Windows fixture test and Rust tests for expiry, saturation, adverse outcomes and migration.
+
 ## 0.26.0
 
 - Compare idle and temporary priority periods in Rust using target memory trends, page faults and existing foreground response checks.

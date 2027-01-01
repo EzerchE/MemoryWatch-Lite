@@ -1,6 +1,6 @@
-# MemoryWatch Lite v0.26.0
+# MemoryWatch Lite v0.27.0
 
-Windows için hafif bir Rust performans yardımcısı. Geçici öncelik değişikliklerinin etkisini ölçer, uygulamaya döndüğünüzde verdiği yanıtı izler ve sonraki müdahalelerin zamanlamasını öğrenir.
+Windows için hafif bir Rust performans yardımcısı. Boştaki uygulamaların önceliklerini geçici olarak ayarlar. Uygulamaya döndüğünüzde ilk bellek kazancının korunup korunmadığını ve uygulamanın yanıt verip vermediğini ölçer.
 
 [Windows x64 indir](https://github.com/EzerchE/MemoryWatch-Lite/releases/latest/download/MemoryWatchLite.exe) · [Geliştirmeyi destekle](https://buymeacoffee.com/ezerche) · [English](https://github.com/EzerchE/MemoryWatch-Lite)
 
@@ -38,7 +38,7 @@ Eski sürüm açıksa menüsünden çıkın. **MemoryWatchLite.exe** dosyasını
 
 Kurulu kopya için **Start at Windows sign-in** açıksa **Auto-update at sign-in** varsayılan olarak açıktır. Eski sürümün tanınan başlangıç kaydı v0.20 ilk kez çalışınca güncellenir. Sonraki oturum açılışında MemoryWatch başladıktan yaklaşık 90 saniye sonra GitHub bir kez kontrol edilir. Daha yeni ve doğrulanmış bir sürüm varsa ek onay olmadan yüklenir. Yalnızca MemoryWatch yeniden başlar. **Settings → Auto-update at sign-in** ile kapatabilirsiniz. Windows başlangıcını kapatıp yeniden açmak otomatik güncellemeyi yeniden etkinleştirir.
 
-Taşınabilir kullanımda ve elle açılışta otomatik kontrol yapılmaz. **Check and update** elle kontrol eder. v0.12 ve öncesinden bir kez elle geçin. Eski sürüm v0.26.0’a geçerken kendi güncelleyicisini kullanır. Bundan sonra aynı EXE kısa süreli bir Rust işlemi olarak Windows WinHTTP ve CNG ile GitHub bildirimini, imzayı, SHA-256 özetini ve EXE sürümünü doğrular. Güncel sürümde yalnızca küçük bildirim indirilir. Otomatik kontrol sessizdir. Çevrimdışıysanız bir sonraki oturumda tekrar denenir. Uygulama güncellemek için PowerShell çalıştırmaz.
+Taşınabilir kullanımda ve elle açılışta otomatik kontrol yapılmaz. **Check and update** elle kontrol eder. v0.12 ve öncesinden bir kez elle geçin. Eski sürüm v0.27.0’a geçerken kendi güncelleyicisini kullanır. Bundan sonra aynı EXE kısa süreli bir Rust işlemi olarak Windows WinHTTP ve CNG ile GitHub bildirimini, imzayı, SHA-256 özetini ve EXE sürümünü doğrular. Güncel sürümde yalnızca küçük bildirim indirilir. Otomatik kontrol sessizdir. Çevrimdışıysanız bir sonraki oturumda tekrar denenir. Uygulama güncellemek için PowerShell çalıştırmaz.
 
 Doğrulama başarısızsa güncelleme yapılmaz. Yeni sürüm başlatılamazsa veya açılışta kapanırsa yardımcı işlem eski sürüme dönmeyi dener. Açılış doğrulanamazsa yedek EXE'nin yanında kalır. Elle geri yüklemeden önce Live'ı kapatın. Sürekli çalışan güncelleme servisi veya zamanlanmış görev yoktur.
 
@@ -52,7 +52,15 @@ Doğrulama başarısızsa güncelleme yapılmaz. Yeni sürüm başlatılamazsa v
 - Bellek önceliğinde özel yerleşik belleğin en az 1 MiB azalması ve düşüşün önceki eğilimi aynı süre için en az 1 MiB aşması gerekir. Sistemin kullanılabilir belleği de azalmamalıdır.
 - EcoQoS ve CPU önceliğinde her iki dönemde en az üçer pencere yanıtı aranır. Yük en az %60 iken ön plandaki pencerenin ortalama yanıt süresinde 32 ms veya daha fazla düşüş olumlu işarettir. Takılma, yanıtta belirgin yavaşlama veya sayfa hatalarında sıçrama olumsuz sayılabilir. Bu gözlemler tek başına nedensellik göstermez.
 - Aynı uygulama penceresine 30 dakika içinde dönerseniz ilk 8 saniyedeki yanıtlar değerlendirilir. Takılma 6, bir dakika içinde hızlı dönüş 2 puan ekler. Diğer dönüşlerde iki yanıt doğrulandığında olumsuz sonuç 3, her iki nötr sonuç 1 puan ekler. Olumlu sonuç ancak en az üç dakika sonra sorunsuz dönüşte 1 puan düşürür. Dönüş yoksa puan düşmez.
-- Her puan beklemeyi 30 saniye uzatır (en fazla 15 puan). Uygulama ve müdahale türüne özel puanlar mevcut 864 baytlık yerel kaydın 13 baytını kullanır. Ham ölçümler ve karşılaştırma sayaçları diske yazılmaz. Ek zamanlayıcı yoktur.
+- Her puan beklemeyi 30 saniye uzatır (en fazla 15 puan). Tüm desteklenen uygulamaların dönüş alışkanlıkları ve müdahale türüne özel risk puanları yerel olarak saklanır.
+
+### 14 günlük geri dönüş sonuçları
+
+**Status → 14d returns** son 14 UTC gününde, müdahaleden 3–30 dakika sonra aynı pencereye ve aynı işlem örneğine yapılan doğrulanmış dönüşleri sayar. İlk 8 saniyede takılma doğrulanırsa veya en az iki yanıt alınıp dönüşten itibaren en az iki saniye geçerse bir sonuç kaydedilebilir. Bekleyen gözlemin üzerine aynı uygulama için yeni bir müdahale yazılmaz.
+
+- **RAM kept** ilk karşılaştırma olumluysa ve özel yerleşik bellek dönüşte hâlâ müdahale öncesinden en az 1 MiB düşükse artar. **Rebound** bu farkın eşik altına düştüğünü gösterir. Motor bu durumda risk puanını azaltmaz.
+- **CPU clean** ilk yanıt ölçümü iyileşen ve dönüşte yanıt veren uygulamaları gösterir. CPU kazancının sürekli olduğunu göstermez. **Flat** nötr, **adverse** olumsuz sonuçları, **skipped** ise değerlendirilemeyen dönüşleri sayar. Hiç dönülmeyen veya yarıda kesilen gözlemler toplamın dışındadır.
+- Günlük sekiz sayaç 112 bayt tutar. Her biri günde en fazla 255 olay sayar. Eski 864 baytlık kayıt okunur ve sonraki kayıtta yeni biçime geçilir. Eski sürümler yeni biçimi okuyamaz. İşlem kimlikleri ve ham ölçümler kalıcı olarak kaydedilmez. Ek zamanlayıcı veya arka plan işlemi yoktur.
 
 
 **Status → Service activity** ekranı öğrenme açıkken yaklaşık 35 saniye sonra hazır olur. İlk ölçüm 20. saniyede başlar. Motor normalde yaklaşık 15 dakikada bir 15 saniye arayla iki ölçüm alır. İşlem kimliğini ve başlangıç zamanını eşleştirir. Ortak işlemler bir kez sayılır. Özel bellek taahhüdü ve CPU süresi ölçülebilen işlemleri kapsar. Bunlar geri kazanılabilir RAM ve sistem CPU yüzdesi değildir.
@@ -95,7 +103,7 @@ Menüde ortalamayı ve olağandışı dönem sayısını görebilirsiniz. Uygula
 
 - Önceden küçültülmüş uygulamanın aynı pencere ve işlemle en az iki dakika görünmesi, CPU süresi ve giriş çıkış sayaçlarının değişmemesi gerekir. 45 saniyeyi aşan boşlukta kanıt sıfırlanır. Bu yoldan yalnızca bellek önceliği değerlendirilebilir. Bellek müdahalesi için en az 16 MiB özel yerleşik RAM gerekir.
 - Ön planda yakın zamanda kullanılan her destekli EXE için tek bir örnek 30 dakikaya kadar hatırlanır. Sıralama, öğrenilen bekleme süresini aşan hareketsizliği, özel RAM miktarını ve önceki ön plan kullanımını dikkate alır. Yönetici yetkili işlemler, servisler ve alt işlemi olan hedefler atlanır. Değişiklikten önce 15 saniyelik ek hareketsizlik denetimi uygulanır.
-- Tanınan standart C sürücüsü konumlarında Not Defteri, Paint, Hesap Makinesi, Fotoğraflar, Karakter Eşlem, SumatraPDF, IrfanView, ImageGlass, XnView MP ve JPEGView desteklenir. Bilinmeyen uygulamalar otomatik olarak listeye alınmaz. Keşif bilgileri oturuma özeldir. Yeni üç görüntüleyicinin risk puanları saklanır, dönüş süreleri her oturumda yeniden öğrenilir.
+- C sürücüsündeki tanınan kurulum konumlarında Not Defteri, Paint, Hesap Makinesi, Fotoğraflar, Karakter Eşlem, SumatraPDF, IrfanView, ImageGlass, XnView MP, JPEGView, XPS Viewer, XnView Classic, FastStone Image Viewer, Honeyview ve WinDjView desteklenir. Sürümler dahil 18 çalıştırılabilir dosya tanımı vardır. Bilinmeyen programlar otomatik eklenmez. Her birini **Settings → Excluded apps** ile hariç tutabilirsiniz.
 
 Eğitim başlatmanız gerekmez. Motor, bir uygulamadan ayrıldığınızda başlangıçta iki dakika bekler. İki geri dönüş gözlemledikten sonra son dönüş sürelerinize göre bu süreyi ayarlar. Hızlı geçişlerde tüm adayları daha uzun korur. Bu sırada **Status** altında **Rapid switching** görünür.
 
@@ -115,8 +123,8 @@ Windows hangi sayfaların RAM'den çıkarılacağına karar verir. Yeniden okuma
 
 ## Öğrenme ve gizlilik
 
-**Learn app switches** varsayılan olarak açıktır. Kurulu ve taşınabilir sürümler aynı Windows hesabında HKCU\Software\MemoryWatchLite altındaki HabitsV1 değerini paylaşır. 864 baytlık özet en fazla 24 uygulamanın adlarından üretilen sayısal kimlikleri, geçiş ağırlıklarını, geri dönüş koruma düzeylerini, RAM sınıfını ve desteklenen başlangıç uygulamalarının günlük kullanım ve bellek göstergelerini içerir. Kimlikler şifreli değildir. Bilinen uygulama adlarıyla eşleştirilebilir. Bu özet pencere başlığı, tuş içeriği, adres, dosya yolu veya tek tek olayları içermez. İsteğe bağlı başlangıç yedeği ayrı tutulur.
+**Learn app switches** varsayılan olarak açıktır. Kurulu ve taşınabilir sürümler aynı Windows hesabında HKCU\Software\MemoryWatchLite altındaki HabitsV1 değerini paylaşır. 1.005 baytlık özet en fazla 24 uygulamanın adlarından üretilen sayısal kimlikleri, geçiş ağırlıklarını, geri dönüş koruma düzeylerini, RAM sınıfını ve desteklenen başlangıç uygulamalarının günlük kullanım ve bellek göstergelerini içerir. Kimlikler şifreli değildir. Bilinen uygulama adlarıyla eşleştirilebilir. Bu özet pencere başlığı, tuş içeriği, adres, dosya yolu veya tek tek olayları içermez. İsteğe bağlı başlangıç yedeği ayrı tutulur.
 
 İlk gözlemde, geçişler sürerken yaklaşık beş dakikada bir, günlük incelemede ve normal çıkışta değişiklikler kaydedilir. Son kayıttan itibaren geçen her tam hafta için geçiş ağırlıkları yükleme sırasında yarıya iner. 30 günlük veya daha eski kayıtlar yüklenmez. Tahminler uygulama bu oturumda tekrar görüldüğünde kullanılabilir. Öğrenmeyi kapatmak geçmişi siler, izlemeyi ve otomatik optimizasyonu siz tekrar açana kadar durdurur. **Monitor memory hints** yalnızca izleyicinin kendi bellek önceliğini yönetir.
 
-[Ölçümler](https://github.com/EzerchE/MemoryWatch-Lite/blob/v0.26.0/BENCHMARK.md) · [Geliştirici araçları](https://github.com/EzerchE/MemoryWatch-Lite/blob/v0.26.0/DIAGNOSTICS.tr.md) · [Ticari olmayan kullanım lisansı](https://github.com/EzerchE/MemoryWatch-Lite/blob/v0.26.0/LICENSE) · [Kahve ısmarla](https://buymeacoffee.com/ezerche)
+[Ölçümler](https://github.com/EzerchE/MemoryWatch-Lite/blob/v0.27.0/BENCHMARK.md) · [Geliştirici araçları](https://github.com/EzerchE/MemoryWatch-Lite/blob/v0.27.0/DIAGNOSTICS.tr.md) · [Ticari olmayan kullanım lisansı](https://github.com/EzerchE/MemoryWatch-Lite/blob/v0.27.0/LICENSE) · [Kahve ısmarla](https://buymeacoffee.com/ezerche)

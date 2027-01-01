@@ -6,6 +6,18 @@ Compare matched workloads with and without each change on the same hardware, wit
 
 These are evaluation criteria. Live does not time user actions or collect system-wide disk traces.
 
+## v0.27.0 delayed return checks and viewer support
+
+**Desktop overhead.** On battery, the isolated monitor ran for 210 seconds with 22 samples. Mean private working set was 1,324 KiB and the sampled peak was 1,476 KiB. Peak sampled private commit reached 1,988 KiB. CPU time increased by 328.125 ms. Process read and write byte counters did not increase. There were 99 response checks, no confirmed stalls, seven scans, no foreground switches and no eligible targets. The passive test suppresses external changes.
+
+**Same desktop, overlapping 120 seconds.** Across 13 samples each, installed v0.26.0 averaged 786 KiB private working set (peak 936 KiB) and used 78.125 ms CPU. Isolated v0.27.0 averaged 1,391 KiB (peak 1,476 KiB) and used 140.625 ms CPU. The latter averaged 605 KiB more private resident memory and used 62.5 ms more CPU time. The installed process and the isolated monitor differ in age, tray integration and history. These are short observations of overhead. They do not measure the impact of optimizing other applications.
+
+**Delayed checks.** A short Windows fixture test restored the original priority and skipped the comparison because the periods were unmatched. Two separate runs of `tests/delayed.ps1` used dedicated idle processes with real Windows memory priority changes after 15 seconds. They restored normal priority after 10 seconds and sampled private resident memory again roughly 181 seconds after the change. Both restored priority. The first comparison was unmatched and the second was flat. Neither demonstrated retained savings. The fixture supplies eligibility and assumes a responsive return for classification. It does not switch the user's focus or reproduce opening a document.
+
+**Coverage and limits.** Tests exercised recognized and rejected paths for all five new viewers, the exclusion menu, persisted settings, 864-byte migration, new history reload and corruption handling. The viewers were absent from the nine recognized installation paths on the test machine. Their own workloads were not exercised. Rust tests covered retained memory, rebound, missing measurements, changed power, CPU feedback, stalls, bounded counts and simulated day rollover. The 14-day summary counts observed outcomes. A full fortnight of user activity and a causal performance gain have not been measured.
+
+**Distribution.** The release executable is 130.5 KiB. A read-only manifest check took 781 ms and 62.5 ms of CPU time, with 13,936 KiB peak total working set and 2,752 KiB sampled peak private commit for the temporary worker. The 1–2 MiB target covers private resident memory of the steady monitor. Service reporting, startup, updater rejection, installation and rollback passed in isolation.
+
 ## v0.26.0 paired background feedback
 
 **Controlled comparison.** A separate idle Windows fixture received a real temporary memory priority change after 15 seconds untouched, followed by restoration after 10 seconds. The first comparison was skipped. A second run completed in 25.23 seconds and was classified flat. Both restored the original priority. Eligibility and pressure were supplied by the test. No system pressure was induced. No gain was detected in the matched pair.
