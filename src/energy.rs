@@ -1,0 +1,361 @@
+//! Session-only energy model. All temperature values refer to Windows thermal zones.
+#[cfg(tray)]
+use super::*;
+#[cfg(tray)]
+#[link(name = "powrprof", kind = "raw-dylib")]
+extern "system" {
+    fn CallNtPowerInformation(level: u32, input: H, il: u32, out: *mut u32, len: u32) -> i32;
+}
+#[cfg(tray)]
+#[link(name = "advapi32", kind = "raw-dylib")]
+extern "system" {
+    fn PerfOpenQueryHandle(machine: H, q: *mut H) -> u32;
+    fn PerfAddCounters(q: H, ids: *mut u32, n: u32) -> u32;
+    fn PerfQueryCounterData(q: H, buf: *mut u32, size: u32, used: *mut u32) -> u32;
+    fn PerfCloseQueryHandle(q: H) -> u32;
+}
+#[cfg(tray)]
+#[link(name = "kernel32", kind = "raw-dylib")]
+extern "system" {
+    fn GetSystemPowerStatus(s: *mut u32) -> i32;
+}
+
+// One PERF_MULTIPLE_INSTANCES block, each instance followed by a DWORD value.
+// Validate lengths and alignment before consuming the next record. Never read names.
+fn decode(b: &[u32]) -> Option<u32> {
+    if b.len() < 18
+        || b[0] as usize != b.len() * 4
+        || b[1] != 1
+        || b[12] != 0
+        || b[13] != 4
+        || b[14] != b[0] - 48
+        || b[16] != b[14] - 16
+    {
+        return None;
+    }
+    let mut i = 18;
+    let mut high = 0;
+    for _ in 0..b[17] {
+        let size = *b.get(i)?;
+        if size < 8 || size % 8 != 0 {
+            return None;
+        }
+        i += (size / 4) as usize;
+        if *b.get(i)? != 4 {
+            return None;
+        }
+        let bytes = *b.get(i + 1)?;
+        if bytes < 12 || bytes % 8 != 0 {
+            return None;
+        }
+        let dk = *b.get(i + 2)?;
+        if (2732..=4032).contains(&dk) {
+            high = high.max(dk - 2732)
+        }
+        i += (bytes / 4) as usize;
+    }
+    (i == b.len() && high != 0).then_some(high)
+}
+#[cfg(tray)]
+#[inline(never)]
+unsafe fn zone() -> u32 {
+    let mut q = 0;
+    if PerfOpenQueryHandle(0, &mut q) != 0 {
+        return 0;
+    }
+    // Thermal Zone Information, counter 3 (High Precision Temperature), all zones.
+    let mut id = [
+        0x52bc5412, 0x449cdac2, 0x4496c28b, 0x6bfe8838, 0, 48, 3, 0xffffffff, 0, 0, 42, 0,
+    ];
+    let mut buf = [0u64; 256];
+    let mut used = 0;
+    let ok = PerfAddCounters(q, id.as_mut_ptr(), 48) == 0
+        && id[4] == 0
+        && PerfQueryCounterData(q, buf.as_mut_ptr().cast(), 2048, &mut used) == 0;
+    PerfCloseQueryHandle(q);
+    if !ok || used > 2048 || used % 8 != 0 {
+        return 0;
+    }
+    decode(core::slice::from_raw_parts(
+        buf.as_ptr().cast(),
+        used as usize / 4,
+    ))
+    .unwrap_or(0)
+}
+
+#[derive(Clone, Copy, Default)]
+struct Reading {
+    dc: bool,
+    low: bool,
+    mw: u32,
+    zone: u32,
+}
+impl Reading {
+    fn from_raw(flags: u32, power: u32, rate: i32, zone: u32) -> Self {
+        let source = flags & 255;
+        let status = flags >> 8 & 255;
+        let percent = flags >> 16 & 255;
+        let dc = source == 0 && status != 255 && status & 128 == 0 && power & 0xffff == 0x100;
+        let low = dc && (percent <= 20 || status & 6 != 0 || flags >> 24 == 1);
+        // SYSTEM_BATTERY_STATE.Rate is signed. Unknown, relative-looking and
+        // contradictory readings never train a discharge baseline.
+        let mw = if dc && power >> 16 == 0x100 && (-500000..=-100).contains(&rate) {
+            (-rate) as u32
+        } else {
+            0
+        };
+        Self { dc, low, mw, zone }
+    }
+}
+#[derive(Default)]
+struct Trend {
+    mean: u32,
+    n: u8,
+    streak: u8,
+}
+impl Trend {
+    fn learn(&mut self, v: u32, margin: u32) -> bool {
+        if v == 0 {
+            self.streak = 0;
+            return false;
+        }
+        let high = self.n >= 4 && v >= self.mean + margin;
+        self.streak = if high { (self.streak + 1).min(2) } else { 0 };
+        self.n = (self.n + 1).min(16);
+        let n = self.n as u32;
+        self.mean = (self.mean * (n - 1) + v) / n;
+        self.streak == 2
+    }
+}
+#[derive(Default)]
+#[cfg_attr(selftest, allow(dead_code))]
+pub struct Energy {
+    last: u64,
+    missing_until: u64,
+    reading: Reading,
+    drain: [Trend; 2],
+    thermal: [Trend; 2],
+    cause: u8,
+    cool: u8,
+    owned: bool,
+    blocked: bool,
+    pub samples: u32,
+    pub on_battery: u32,
+    pub rates: u32,
+    pub zones: u32,
+    pub eco_samples: u32,
+    pub reduced: u32,
+    pub watts_sum: u64,
+    pub max_zone: u32,
+}
+impl Energy {
+    fn record(&mut self, r: Reading, now: u64, idle: bool) {
+        let gap = now.saturating_sub(self.last) > 60000;
+        if gap || self.reading.dc != r.dc {
+            self.cause = 0;
+            self.cool = 0;
+            for t in self.drain.iter_mut().chain(self.thermal.iter_mut()) {
+                t.streak = 0
+            }
+        }
+        self.last = now;
+        self.reading = r;
+        self.samples += 1;
+        self.on_battery += r.dc as u32;
+        self.rates += (r.mw != 0) as u32;
+        self.watts_sum += r.mw as u64;
+        self.zones += (r.zone != 0) as u32;
+        self.max_zone = self.max_zone.max(r.zone);
+        self.drain[(!idle) as usize].streak = 0;
+        let d = &mut self.drain[idle as usize];
+        let rising = d.learn(r.mw, (d.mean / 4).max(1500));
+        let warm = self.thermal[r.dc as usize].learn(r.zone, 60);
+        let next = if r.zone >= 850 || (warm && r.zone >= 550) {
+            3
+        } else if r.low {
+            2
+        } else if rising {
+            1
+        } else {
+            0
+        };
+        if next != 0
+            || self.cool != 0
+            || (self.cause == 3 && r.zone == 0)
+            || (self.cause == 1 && r.mw == 0)
+        {
+            self.cause = next;
+            self.cool = 0
+        } else if self.cause != 0 {
+            self.cool = 1
+        }
+    }
+    pub fn saving(&self) -> bool {
+        self.cause != 0
+    }
+    pub fn idle_ms(&self) -> u64 {
+        if self.saving() {
+            15000
+        } else if self.reading.dc {
+            10000
+        } else {
+            5000
+        }
+    }
+    #[cfg(tray)]
+    pub unsafe fn refresh(&mut self, now: u64, idle: bool, enabled: bool) {
+        if self.last != 0 && now.saturating_sub(self.last) < 15000 {
+            return;
+        }
+        let mut status = [0u32; 3];
+        let mut b = [0u32; 8];
+        let flags = if GetSystemPowerStatus(status.as_mut_ptr()) != 0 {
+            status[0]
+        } else {
+            0x00ffffff
+        };
+        if CallNtPowerInformation(5, 0, 0, b.as_mut_ptr(), 32) != 0 {
+            b = [0; 8]
+        }
+        let temp = if now >= self.missing_until {
+            let t = zone();
+            if t == 0 {
+                self.missing_until = now + 300000
+            }
+            t
+        } else {
+            0
+        };
+        self.record(Reading::from_raw(flags, b[0], b[4] as i32, temp), now, idle);
+        self.apply(enabled && (self.reading.dc || self.saving()));
+        self.eco_samples += self.owned as u32;
+        self.reduced += self.saving() as u32;
+    }
+    #[cfg(tray)]
+    pub unsafe fn apply(&mut self, want: bool) {
+        // Only the resident monitor. Never change an existing throttle override.
+        let h = -1;
+        let current = background::qos(h);
+        if self.owned {
+            if current == Some(background::ECO) {
+                if !want && SetProcessInformation(h, 4, background::AUTO.as_ptr(), 12) != 0 {
+                    self.owned = background::qos(h) != Some(background::AUTO)
+                }
+            } else if current.is_some() {
+                self.owned = false;
+                self.blocked = true
+            }
+        } else if want && !self.blocked && current == Some(background::AUTO) {
+            if SetProcessInformation(h, 4, background::ECO.as_ptr(), 12) != 0 {
+                self.owned = true;
+                if background::qos(h) != Some(background::ECO) {
+                    self.blocked = true;
+                    self.apply(false)
+                }
+            } else {
+                self.blocked = true
+            }
+        }
+    }
+    #[cfg(tray)]
+    pub fn describe(&self, t: &mut Text, now: u64) {
+        if self.last == 0 || now.saturating_sub(self.last) > 45000 {
+            let _ = write!(t, "Energy data pending");
+            return;
+        }
+        let r = self.reading;
+        if r.mw > 0 {
+            let _ = write!(t, "{}.{:01} W draw | ", r.mw / 1000, r.mw / 100 % 10);
+        }
+        if r.zone > 0 {
+            let _ = write!(t, "Zone {}.{} C | ", r.zone / 10, r.zone % 10);
+        } else {
+            let _ = write!(t, "Zone n/a | ");
+        }
+        let _ = write!(
+            t,
+            "{}{}",
+            match self.cause {
+                3 => "Heat guard",
+                2 => "Low battery",
+                1 => "High draw",
+                _ if r.dc => "Battery",
+                _ => "Normal",
+            },
+            if self.owned { " | Monitor EcoQoS" } else { "" }
+        );
+    }
+}
+#[cfg(selftest)]
+pub fn tests() -> bool {
+    let absent = Reading::from_raw(0x00ff8000, 0, -12000, 0);
+    if absent.dc || absent.low || absent.mw != 0 {
+        return false;
+    }
+    let mut adapt = Energy::default();
+    for (i, v) in [860, 600, 600].iter().enumerate() {
+        adapt.record(
+            Reading::from_raw(1, 1, 0, *v),
+            15000 * (1 + i as u64),
+            false,
+        );
+        if adapt.saving() != (i < 2) {
+            return false;
+        }
+    }
+    let mut b = [0u32; 24];
+    b[0] = 96;
+    b[1] = 1;
+    b[13] = 4;
+    b[14] = 48;
+    b[16] = 32;
+    b[17] = 1;
+    b[18] = 8;
+    b[20] = 4;
+    b[21] = 16;
+    b[22] = 3312;
+    if decode(&b) != Some(580) {
+        return false;
+    }
+    b[18] = u32::MAX;
+    if decode(&b).is_some() {
+        return false;
+    }
+    let mut e = Energy::default();
+    for i in 1..=6 {
+        let r = Reading::from_raw(
+            50 << 16,
+            0x1000100,
+            if i > 4 { -20000 } else { -10000 },
+            500,
+        );
+        e.record(r, i * 15000, false);
+        if e.saving() != (i == 6) || !r.dc || e.idle_ms() < 10000 {
+            return false;
+        }
+    }
+    e.record(Reading::from_raw(1, 0x101, 12000, 0), 110000, false);
+    if e.saving() || e.idle_ms() != 5000 || e.reading.mw != 0 {
+        return false;
+    }
+    e.record(
+        Reading::from_raw(10 << 16, 0x1000100, i32::MIN, 0),
+        130000,
+        true,
+    );
+    if e.cause != 2 || e.reading.mw != 0 {
+        return false;
+    }
+    for i in 1..=6 {
+        e.record(
+            Reading::from_raw(0x00ff8001, 1, 0, if i <= 4 { 560 } else { 680 }),
+            130000 + i * 15000,
+            false,
+        );
+    }
+    if e.cause != 3 || e.reading.dc {
+        return false;
+    }
+    e.record(Reading::default(), 230000, false);
+    !e.saving() && e.idle_ms() == 5000
+}

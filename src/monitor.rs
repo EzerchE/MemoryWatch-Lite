@@ -117,6 +117,8 @@ include!("state.rs");
 mod alerts;
 #[cfg(tray)]
 mod background;
+#[cfg(any(tray, selftest))]
+mod energy;
 #[cfg(tray)]
 mod focus;
 #[cfg(any(tray, selftest))]
@@ -805,6 +807,7 @@ unsafe fn run() -> u32 {
         #[cfg(selftest)]
         if !alerts::tests()
             || !yielding::tests()
+            || !energy::tests()
             || !performance::tests()
             || !habits::tests()
             || !live_tests()

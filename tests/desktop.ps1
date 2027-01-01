@@ -25,7 +25,7 @@ try {
     Start-Sleep -Seconds 1
     $check=Start-Process "$qa\BackgroundProbe.exe" -WindowStyle Hidden -Wait -PassThru
     if($check.ExitCode){throw "Background probe failed $($check.ExitCode)"}
-    "PASS EcoQoS, CPU class, rollback, external override, eligibility, predicted app protection, activity rejection, idle confirmation, priority and restoration in $($check.ExitTime-$check.StartTime)"
+    "PASS monitor EcoQoS policy, target EcoQoS, CPU class, rollback, external override, eligibility, predicted app protection, activity rejection, idle confirmation, priority and restoration in $($check.ExitTime-$check.StartTime)"
     if(!$idle.WaitForExit(12000) -or $idle.ExitCode){throw 'Fixture did not exit cleanly'}
 } finally {
     $env:MWL_TEST_ROOT=$null

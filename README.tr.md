@@ -1,8 +1,16 @@
-# MemoryWatch Lite v0.24.0
+# MemoryWatch Lite v0.25.0
 
-Windows için hafif Rust yardımcısı. Küçültülmüş uygulamaları keşfeder, hareketsizliği doğrular ve kaynak baskısı altında geçici öncelik değişikliklerini yönetir. Kullanım alışkanlıklarını yerel olarak öğrenir ve hassas işleri korur.
+Windows için hafif bir Rust performans yardımcısı. Pil tüketimini ve sıcaklık eğilimlerini cihazda öğrenir, kendi enerji kullanımını ayarlar ve küçültülmüş uygulamaların önceliklerini yönetir.
 
 [Windows x64 indir](https://github.com/EzerchE/MemoryWatch-Lite/releases/latest/download/MemoryWatchLite.exe) · [Geliştirmeyi destekle](https://buymeacoffee.com/ezerche) · [English](https://github.com/EzerchE/MemoryWatch-Lite)
+
+## Pil ve sıcaklık
+
+**Status** altında varsa cihazın pil tüketimi (W), Windows’un bildirdiği en sıcak bölge (°C) ve geçerli çalışma durumu görünür. Bu değerler tüm cihazın pil tüketimini ve bir ısı bölgesini gösterir. Uygulamanın tüketimini veya işlemci çekirdeğinin sıcaklığını göstermez. Pil yoksa pil verisi kullanılmaz. **Zone n/a** geçerli ısı bölgesi ölçümü olmadığını belirtir.
+
+- Oturum boyunca etkin ve boşta pil tüketimi, ayrıca prizde ve pilde sıcaklık ayrı öğrenilir. En erken 15 saniyede bir mevcut kontroller kullanılır. Dört ölçümden sonra art arda iki yüksek değer gerekir. Yüksek tüketim eşiği olağan değerin en az %25 ve en az 1,5 W üstüdür. Isı eşiği olağanın 6 °C üstü ve en az 55 °C’dir. 85 °C’de doğrudan önlem alınır. Bunlar uygulamanın çalışma eşikleridir.
+- **Automatic optimization** açıkken pilde veya tasarruf durumunda izleyici kendi işlemi için Windows EcoQoS ister. Dışarıdan ayarlanan önceliği korur. Pil %20 veya altındaysa, Windows düşük pil veya tasarruf bildirirse, tüketim ya da sıcaklık yükselirse izleyici denetimleri seyrekleştirir. Boştaki denetim aralığı prizde 5, pilde 10, tasarrufta 15 saniyedir. Tasarrufta normal servis inceleme aralığı 30 dakikaya çıkar. Daha seyrek denetim kısa takılmaları kaçırabilir.
+- Öğrenme durdurulunca enerji izleme de durur. Yeni model verileri diske yazılmaz. Güç planı, şarj sınırı, fan, işlemci sınırları ve servis ayarları değiştirilmez.
 
 ## Oyun, toplantı ve derleme koruması
 
@@ -30,7 +38,7 @@ Eski sürüm açıksa menüsünden çıkın. **MemoryWatchLite.exe** dosyasını
 
 Kurulu kopya için **Start at Windows sign-in** açıksa **Auto-update at sign-in** varsayılan olarak açıktır. Eski sürümün tanınan başlangıç kaydı v0.20 ilk kez çalışınca güncellenir. Sonraki oturum açılışında MemoryWatch başladıktan yaklaşık 90 saniye sonra GitHub bir kez kontrol edilir. Daha yeni ve doğrulanmış bir sürüm varsa ek onay olmadan yüklenir. Yalnızca MemoryWatch yeniden başlar. **Settings → Auto-update at sign-in** ile kapatabilirsiniz. Windows başlangıcını kapatıp yeniden açmak otomatik güncellemeyi yeniden etkinleştirir.
 
-Taşınabilir kullanımda ve elle açılışta otomatik kontrol yapılmaz. **Check and update** elle kontrol eder. v0.12 ve öncesinden bir kez elle geçin. Eski sürüm v0.24.0’a geçerken kendi güncelleyicisini kullanır. Bundan sonra aynı EXE kısa süreli bir Rust işlemi olarak Windows WinHTTP ve CNG ile GitHub bildirimini, imzayı, SHA-256 özetini ve EXE sürümünü doğrular. Güncel sürümde yalnızca küçük bildirim indirilir. Otomatik kontrol sessizdir. Çevrimdışıysanız bir sonraki oturumda tekrar denenir. Uygulama güncellemek için PowerShell çalıştırmaz.
+Taşınabilir kullanımda ve elle açılışta otomatik kontrol yapılmaz. **Check and update** elle kontrol eder. v0.12 ve öncesinden bir kez elle geçin. Eski sürüm v0.25.0’a geçerken kendi güncelleyicisini kullanır. Bundan sonra aynı EXE kısa süreli bir Rust işlemi olarak Windows WinHTTP ve CNG ile GitHub bildirimini, imzayı, SHA-256 özetini ve EXE sürümünü doğrular. Güncel sürümde yalnızca küçük bildirim indirilir. Otomatik kontrol sessizdir. Çevrimdışıysanız bir sonraki oturumda tekrar denenir. Uygulama güncellemek için PowerShell çalıştırmaz.
 
 Doğrulama başarısızsa güncelleme yapılmaz. Yeni sürüm başlatılamazsa veya açılışta kapanırsa yardımcı işlem eski sürüme dönmeyi dener. Açılış doğrulanamazsa yedek EXE'nin yanında kalır. Elle geri yüklemeden önce Live'ı kapatın. Sürekli çalışan güncelleme servisi veya zamanlanmış görev yoktur.
 
@@ -42,7 +50,7 @@ Doğrulama başarısızsa güncelleme yapılmaz. Yeni sürüm başlatılamazsa v
 **Status** altında *outcomes* değerlendirilen sonuç sayısıdır. Onaylanan her uygulamada bellek önceliği ve EcoQoS için ayrı risk puanları tutulur. Doğrulanmış bir müdahaleden sonra aynı pencereye en geç 30 dakika içinde dönerseniz ilk 8 saniyede mevcut yanıt denetimleri kullanılır. Takılma 6, iki yanıtla doğrulanan hızlı dönüş (60 saniye içinde) 2 puan ekler. En az üç dakika sonra iki yanıt alınır ve müdahale sonunda toparlanma ölçülmüşse puan bir azalır. Her puan beklemeyi 30 saniye uzatır (en fazla 15 puan). Dönüş olmaması başarı sayılmaz. Gözlemler neden veya hızlanma kanıtı değildir. Puanlar mevcut 864 baytlık yerel kaydın 13 baytını kullanır.
 
 
-**Status → Service activity** ekranı öğrenme açıkken yaklaşık 35 saniye sonra hazır olur. İlk ölçüm 20. saniyede başlar. Motor yaklaşık 15 dakikada bir 15 saniye arayla iki ölçüm alır. İşlem kimliğini ve başlangıç zamanını eşleştirir. Ortak işlemler bir kez sayılır. Özel bellek taahhüdü ve CPU süresi ölçülebilen işlemleri kapsar. Bunlar geri kazanılabilir RAM ve sistem CPU yüzdesi değildir.
+**Status → Service activity** ekranı öğrenme açıkken yaklaşık 35 saniye sonra hazır olur. İlk ölçüm 20. saniyede başlar. Motor normalde yaklaşık 15 dakikada bir 15 saniye arayla iki ölçüm alır. İşlem kimliğini ve başlangıç zamanını eşleştirir. Ortak işlemler bir kez sayılır. Özel bellek taahhüdü ve CPU süresi ölçülebilen işlemleri kapsar. Bunlar geri kazanılabilir RAM ve sistem CPU yüzdesi değildir.
 
 CPU sayaçları okunamayan servisler için de doğrudan bağımlılıklar ayrı sorgulanır. En fazla 256 servis, ad uzunluğu 80 UTF-16 biriminden kısaysa, mevcut kontroller sırasında en fazla 12 servislik gruplar halinde incelenir. Ekranda tamamlanan sorgu sayısı ve ön koşulu veya etkin bağımlısı olan servis sayısı gösterilir. Bağımlılık görünmemesi servis durdurma gerekçesi sayılmaz.
 
@@ -62,7 +70,7 @@ Steam, Spotify, Epic Games Launcher, GOG Galaxy, Battle.net ve EA Desktop için 
 
 **Status** menüsünde oturumdaki olay sayısını, biliniyorsa son uygulamanın adını, tespitin üzerinden geçen saniyeyi, olası etkenleri ve o anki kullanılabilir RAM'i görebilirsiniz. **Busy UI** pencerenin iş parçacığının bir mantıksal işlemcinin en az %80'ini kullandığını, **High CPU** sistem yükünün en az %85 olduğunu, **Low RAM** ise aşağıdaki %5 bellek eşiğine ulaşıldığını gösterir. Birden fazla etken birlikte görülebilir. **Unclear** yeterli veri olmadığını veya ölçülen değerlerin eşikleri aşmadığını belirtir. Bu işaretler tek başına kesin nedeni göstermez.
 
-**Learn app switches** açıkken etkin kullanımda yaklaşık iki saniyede bir ön plandaki pencereye [Windows WM_NULL iletisi](https://learn.microsoft.com/en-us/windows/win32/api/winuser/nf-winuser-sendmessagetimeoutw) gönderilir. Aynı pencere 300 ms arayla yapılan iki kontrolde de 180 ms içinde yanıt vermezse tek olay sayılır. 20 saniye giriş olmadığında yalnızca son giriş zamanı beş saniyede bir kontrol edilir. Öğrenmeyi kapatmak sonucu siler ve kontrolleri durdurur. Giriş içeriği ve pencere başlıkları okunmaz, olaylar dosyaya yazılmaz.
+**Learn app switches** açıkken etkin kullanımda iki veya üç saniyede bir ön plandaki pencereye [Windows WM_NULL iletisi](https://learn.microsoft.com/en-us/windows/win32/api/winuser/nf-winuser-sendmessagetimeoutw) gönderilir. Aynı pencere 300 ms arayla yapılan iki kontrolde de 180 ms içinde yanıt vermezse tek olay sayılır. 20 saniye giriş olmadığında son giriş zamanı 5–15 saniyede bir kontrol edilir. Öğrenmeyi kapatmak sonucu siler ve kontrolleri durdurur. Giriş içeriği ve pencere başlıkları okunmaz, olaylar dosyaya yazılmaz.
 
 İki kontrol arasındaki çok kısa gecikmeler, tarayıcı yanıt verirken tek bir sekmenin donması ve erişilemeyen pencerelerdeki sorunlar gözden kaçabilir. Yanıt kontrolü uygulama önceliğini değiştirmez. Tarayıcılar otomatik optimizasyon kapsamı dışındadır.
 
@@ -106,4 +114,4 @@ Windows hangi sayfaların RAM'den çıkarılacağına karar verir. Yeniden okuma
 
 İlk gözlemde, geçişler sürerken yaklaşık beş dakikada bir, günlük incelemede ve normal çıkışta değişiklikler kaydedilir. Son kayıttan itibaren geçen her tam hafta için geçiş ağırlıkları yükleme sırasında yarıya iner. 30 günlük veya daha eski kayıtlar yüklenmez. Tahminler uygulama bu oturumda tekrar görüldüğünde kullanılabilir. Öğrenmeyi kapatmak geçmişi siler, izlemeyi ve otomatik optimizasyonu siz tekrar açana kadar durdurur. **Monitor memory hints** yalnızca izleyicinin kendi bellek önceliğini yönetir.
 
-[Ölçümler](https://github.com/EzerchE/MemoryWatch-Lite/blob/v0.24.0/BENCHMARK.md) · [Geliştirici araçları](https://github.com/EzerchE/MemoryWatch-Lite/blob/v0.24.0/DIAGNOSTICS.tr.md) · [Ticari olmayan kullanım lisansı](https://github.com/EzerchE/MemoryWatch-Lite/blob/v0.24.0/LICENSE) · [Kahve ısmarla](https://buymeacoffee.com/ezerche)
+[Ölçümler](https://github.com/EzerchE/MemoryWatch-Lite/blob/v0.25.0/BENCHMARK.md) · [Geliştirici araçları](https://github.com/EzerchE/MemoryWatch-Lite/blob/v0.25.0/DIAGNOSTICS.tr.md) · [Ticari olmayan kullanım lisansı](https://github.com/EzerchE/MemoryWatch-Lite/blob/v0.25.0/LICENSE) · [Kahve ısmarla](https://buymeacoffee.com/ezerche)

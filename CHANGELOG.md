@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.25.0
+
+- Learn separate battery discharge and thermal-zone baselines in Rust. Skip unavailable telemetry.
+- Request reversible monitor EcoQoS and adapt inspection intervals without changing system power settings.
+- Show device draw, zone temperature and current mode under Status. Keep energy history in memory only.
+
 ## 0.24.0
 
 - Discover already minimized instances with bounded, session-local Rust checks. Require sustained idle evidence and actual memory pressure.

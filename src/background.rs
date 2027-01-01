@@ -639,9 +639,9 @@ extern "system" {
 }
 const NORMAL: u32 = 0x20;
 const BELOW: u32 = 0x4000;
-const AUTO: [u32; 3] = [1, 0, 0];
-const ECO: [u32; 3] = [1, 1, 1];
-unsafe fn qos(h: H) -> Option<[u32; 3]> {
+pub(super) const AUTO: [u32; 3] = [1, 0, 0];
+pub(super) const ECO: [u32; 3] = [1, 1, 1];
+pub(super) unsafe fn qos(h: H) -> Option<[u32; 3]> {
     let mut v = AUTO;
     (GetProcessInformation(h, 4, v.as_mut_ptr(), 12) != 0).then_some(v)
 }
@@ -826,6 +826,15 @@ impl Lease {
 // window state without moving the user's focus or consuming system memory.
 #[cfg(all(qa, bg_probe))]
 pub unsafe fn probe(t: &mut Target, model: &mut habits::Model) -> u32 {
+    if qos(-1) == Some(AUTO) {
+        let mut power = energy::Energy::default();
+        power.apply(true);
+        let eco = qos(-1) == Some(ECO);
+        power.apply(false);
+        if !eco || qos(-1) != Some(AUTO) {
+            return 134;
+        }
+    }
     if !discovery::tests() {
         return 131;
     }

@@ -68,7 +68,7 @@ impl Detector {
     pub fn deadline(&self) -> u64 {
         self.due
     }
-    pub unsafe fn poll(&mut self, now: u64, session: u32) {
+    pub unsafe fn poll(&mut self, now: u64, session: u32, energy: &energy::Energy) {
         self.response = None;
         if now < self.due {
             return;
@@ -78,12 +78,16 @@ impl Detector {
         {
             self.interrupt();
             self.idle = true;
-            self.due = now + 5000;
+            self.due = now + energy.idle_ms();
             return;
         }
         self.idle = false;
         let w = focus::GetForegroundWindow();
         self.check(w, session);
+        // Never postpone a pending stall confirmation.
+        if energy.saving() && self.start == 0 && self.due >= now + 2000 {
+            self.due = self.due.max(now + 3000);
+        }
     }
     unsafe fn check(&mut self, w: H, session: u32) {
         let mut pid = 0;

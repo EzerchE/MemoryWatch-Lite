@@ -252,6 +252,9 @@ impl Tray {
             )
         };
         if observer.active() {
+            t.len = 0;
+            observer.energy.describe(&mut t, GetTickCount64());
+            info(&t);
             let a = &observer.model.engine.alerts;
             t.len = 0;
             if let Some(base) = a.baseline() {
@@ -402,8 +405,8 @@ impl Tray {
             18=>observer.services.show(w),
             19=>update::admin_report(w,observer.services.measured,observer.services.hosts),
             500..=505|510..=515=>observer.history.trim(w,item),
-            7|400..=412=>observer.target.change(w,item),
-            8=>{if setup::message(w,"Adaptive Windows performance assistant. Discovers idle minimized apps, ranks safe targets and restores temporary priorities. Protects sensitive work. Native Rust updates at sign-in. Optional sustained service load analysis. See Settings to opt out. Noncommercial use.\n\nSupport development at buymeacoffee.com/ezerche?",true){setup::support(w);}},
+            7|400..=412=>{observer.target.change(w,item);if !observer.target.enabled(){observer.energy.apply(false);}},
+            8=>{if setup::message(w,"Adaptive Windows performance assistant. Learns battery draw and thermal trends, adapts its own energy use and protects sensitive work. Native Rust updates at sign-in. Optional sustained service load analysis. See Settings to opt out. Noncommercial use.\n\nSupport development at buymeacoffee.com/ezerche?",true){setup::support(w);}},
             _=>{}
         }
         let exit = item == 1 || self.handoff;
@@ -447,10 +450,19 @@ impl Tray {
             }
             if observer.active() && now >= observer.services.due {
                 observer.services.tick(now);
+                // Only space out complete routine reports, never the paired measurement.
+                if observer.services.due == now + 900_000 && observer.energy.saving() {
+                    observer.services.due = now + 1800_000;
+                }
                 continue;
             }
             if observer.active() && now >= observer.stalls.deadline() {
-                observer.stalls.poll(now, observer.session);
+                observer
+                    .energy
+                    .refresh(now, observer.stalls.idle, observer.target.enabled());
+                observer
+                    .stalls
+                    .poll(now, observer.session, &observer.energy);
                 let ctx = &mut observer.model.engine.context;
                 if observer.stalls.idle {
                     ctx.inactive();

@@ -6,6 +6,14 @@ Compare matched workloads with and without each change on the same hardware, wit
 
 These are evaluation criteria. Live does not time user actions or collect system-wide disk traces.
 
+## v0.25.0 battery and thermal adaptation
+
+The isolated monitor ran on battery on a real desktop for 150 seconds. Windows remained on the Balanced plan. An external Rust reader took 16 samples. Private working set averaged 1,223 KiB and peaked at 1,428 KiB among samples. Private commit peaked at 1,916 KiB. Monitor CPU time increased by 203.125 ms, with zero additional process read/write bytes. The release executable is 125 KiB.
+
+All nine energy observations reported battery discharge, a Windows thermal zone and monitor EcoQoS. Mean sampled whole-device discharge was 10.307 W. The maximum reported zone reading was 56.0 °C. Neither value isolates the application's impact. No extra conservation trigger occurred naturally. There were 36 response checks, no confirmed stalls and one self-memory hint restored. The passive build suppresses changes to other apps.
+
+Controlled Rust tests covered battery absence, low battery, AC restoration, missing and malformed telemetry, sustained draw, rising zone temperature and recovery. A separate Windows test process exercised monitor EcoQoS and restoration. Existing startup, history, priority, service and signed update checks passed. This short observation cannot determine battery runtime gains, cooling or energy savings. Those require repeated matched workloads and comparable charge and thermal conditions.
+
 ## v0.24.0 background discovery
 
 The isolated monitor observed a real desktop for 150 seconds with writes to other applications suppressed. The external Rust sampler took 16 readings. Private working set averaged 680 KiB and peaked at 1,420 KiB among sampled values. Private commit peaked at 1,936 KiB. CPU time increased by 218.75 ms, with zero additional process read/write bytes. Resident pages fluctuated between 292 and 1,420 KiB. This single session cannot establish a reduction relative to previous releases.

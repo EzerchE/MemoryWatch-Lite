@@ -34,6 +34,7 @@ unsafe extern "system" fn changed(_: H, _: u32, w: H, _: i32, _: i32, _: u32, _:
 pub struct Observer {
     hook: H,
     pub session: u32,
+    pub energy: energy::Energy,
     pub signals: signals::Reader,
     pub services: services::Monitor,
     pub history: history::History,
@@ -71,6 +72,8 @@ impl Observer {
         self.hook = 0;
         self.hint.restore(GetTickCount64());
         self.target.clear();
+        self.energy.apply(false);
+        self.energy = Default::default();
         self.signals.close();
         self.services.reset();
         self.model.clear();
