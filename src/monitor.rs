@@ -793,7 +793,9 @@ unsafe fn run() -> u32 {
         let h = CreateEventW(0, 1, 0, core::ptr::null());
         WaitForSingleObject(
             h,
-            if background::delayed_probe() {
+            if background::automatic_probe() {
+                215000
+            } else if background::delayed_probe() {
                 205000
             } else {
                 33000

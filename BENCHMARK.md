@@ -6,6 +6,18 @@ Compare matched workloads with and without each change on the same hardware, wit
 
 These are evaluation criteria. Live does not time user actions or collect system-wide disk traces.
 
+## v0.28.0 automatic desktop app discovery
+
+**Real desktop.** Over 225 seconds on battery, an external Rust reader took 24 samples. Private working set averaged 1,040 KiB and peaked at 1,432 KiB among samples. Peak sampled private commit was 1,900 KiB. CPU time was 328.125 ms and read/write byte counters did not increase. Nine switches, 109 response checks, no confirmed stalls and six scans were observed. The monitor restored its own single memory hint. No external app qualified and no background hint was applied. The isolated monitor collects real Windows observations but cannot change other desktop apps. These data measure monitoring overhead. They cannot establish RAM savings or a speedup from a new app.
+
+**Concurrent sample.** The installed version observed on this PC was v0.26.0. Over the same 120 seconds, external Rust readers took 13 samples each. Installed v0.26.0 averaged 567 KiB private working set (peak 1,420 KiB, CPU 203.125 ms). Isolated v0.28.0 averaged 1,179 KiB (peak 1,432 KiB, CPU 187.5 ms). Session age, history, build and tray integration differ. The 612 KiB higher average is observational.
+
+**Controlled checks.** The Rust tests exercised generic installed paths, rejection of unsupported locations and sensitive names, built-in name bypass prevention, PID reuse, same-logon validation, the permanent group exclusion, session exclusions, time gaps, memory changes and the three-minute threshold. The ordinary desktop fixture restored priority and skipped an unmatched comparison. The extended fixture took 205.31 seconds. Real CPU and I/O counters on a dedicated Windows process were sampled across 180 seconds. The dynamic slot became eligible only at the last sample and was then excluded. The separate 15-second check and 10-second priority trial restored the initial priority and classified the comparison as flat.
+
+**Scope.** The test supplies a generic name, minimized-window state and 32 MiB reading. It does not qualify a real third-party app from its installation directory, force desktop pressure or measure app-specific benefit. The memory priority and rollback test runs separately on the same dedicated process. Run the extended test after an isolated build with `tests/automatic.ps1`. The optional `build.ps1 -IsolatedTests -DiscoveryOnly` rebuilds its two probes.
+
+**Release.** The EXE is 140 KiB. A read-only manifest check took 882 ms and 125 ms of CPU time. The temporary worker peaked at 14,040 KiB total working set and 2,920 KiB sampled private commit. The 1–2 MiB target applies to the monitor's private working set. Isolated startup, history migration, service report, signed update rejection, rollback and install checks passed.
+
 ## v0.27.0 delayed return checks and viewer support
 
 **Desktop overhead.** On battery, the isolated monitor ran for 210 seconds with 22 samples. Mean private working set was 1,324 KiB and the sampled peak was 1,476 KiB. Peak sampled private commit reached 1,988 KiB. CPU time increased by 328.125 ms. Process read and write byte counters did not increase. There were 99 response checks, no confirmed stalls, seven scans, no foreground switches and no eligible targets. The passive test suppresses external changes.

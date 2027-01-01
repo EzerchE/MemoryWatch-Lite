@@ -1,5 +1,8 @@
 #[path = "discovery.rs"]
 mod discovery;
+#[path = "dynamic.rs"]
+mod dynamic;
+const SLOTS: usize = COUNT + dynamic::EXTRA;
 use super::*;
 use tray::wide;
 #[link(name = "user32", kind = "raw-dylib")]
@@ -18,7 +21,7 @@ unsafe fn pid(w: H) -> u32 {
 unsafe extern "system" fn hidden(w: H, p: H) -> i32 {
     (IsWindowVisible(w) == 0 || pid(w) != p as u32 || IsIconic(w) != 0) as i32
 }
-// Stable persisted bit positions. Append only. Unknown executables are never eligible.
+// Stable persisted bit positions. Append only. Other candidates use transient slots.
 pub const COUNT: usize = 18;
 const APPS: [(&str, &str); COUNT] = [
     ("notepad", "Notepad"),
@@ -242,7 +245,7 @@ impl Return {
 }
 #[derive(Default)]
 struct Policy {
-    apps: [Return; APPS.len()],
+    apps: [Return; SLOTS],
     active: usize, // one based, validated foreground candidate
     switched: u64,
     tempo: u8,
@@ -298,7 +301,8 @@ impl Policy {
 pub struct Target {
     survey: discovery::Survey,
     policy: Policy,
-    seen: [Seen; APPS.len()],
+    seen: [Seen; SLOTS],
+    extra: [dynamic::Candidate; dynamic::EXTRA],
     prefs: u32,
     lease: Lease,
     slot: usize,
@@ -313,7 +317,10 @@ impl Target {
         &mut self.lease.pair
     }
     pub fn scores(&self) -> [u8; COUNT] {
-        self.policy.apps.map(|a| a.risk[0] | a.risk[1] << 4)
+        core::array::from_fn(|i| {
+            let r = self.policy.apps[i].risk;
+            r[0] | r[1] << 4
+        })
     }
     pub fn restore_scores(&mut self, data: &[u8]) {
         for (a, &v) in self.policy.apps.iter_mut().zip(data) {
@@ -340,7 +347,11 @@ impl Target {
         if h == 0 {
             return false;
         }
-        let valid = identity(h, i) == Some(s.born);
+        let valid = if i < COUNT {
+            identity(h, i) == Some(s.born)
+        } else {
+            self.extra[i - COUNT].matches(id, s.born) && times(h).map(|v| v.0) == Some(s.born)
+        };
         let t = a.trial;
         let age = now.saturating_sub(t.returned);
         let active = valid && GetForegroundWindow() == w;
@@ -385,14 +396,19 @@ impl Target {
     }
     pub fn load(&mut self) {
         self.prefs = unsafe { setup::prefs(None) }
-            .filter(|p| p & !(ALL | OFF) == 0)
+            .filter(|p| p & !(ALL | OFF | dynamic::GROUP) == 0)
             .unwrap_or(OFF | ALL);
     }
     pub fn enabled(&self) -> bool {
         self.prefs & OFF == 0 && !self.lease.failed
     }
     fn accepts(&self, i: usize) -> bool {
-        self.enabled() && self.prefs & (1 << i) == 0
+        self.enabled()
+            && if i < COUNT {
+                self.prefs & (1 << i) == 0
+            } else {
+                self.prefs & dynamic::GROUP == 0 && !self.extra[i - COUNT].excluded
+            }
     }
     pub fn restored(&self) -> bool {
         self.lease.until == 0 && !self.lease.cpu.held()
@@ -427,6 +443,7 @@ impl Target {
                 wide::<64>(title).as_ptr(),
             );
         }
+        self.extra_menu(sub);
         tray::AppendMenuW(m, 16, sub as usize, wide::<48>("Excluded apps").as_ptr());
     }
     #[cfg(all(qa, setup_probe))]
@@ -442,11 +459,13 @@ impl Target {
         t.change(0, FIRST + 9);
         t.change(0, FIRST + 12);
         t.change(0, FIRST + 17);
+        t.change(0, 418);
         // SetupProbe is single-threaded. Keep the second simulated instance off the stack.
         static mut SECOND: core::mem::MaybeUninit<Target> = core::mem::MaybeUninit::zeroed();
         let restored = &mut *core::ptr::addr_of_mut!(SECOND).cast::<Target>();
         restored.load();
-        if restored.accepts(0)
+        if restored.accepts(COUNT)
+            || restored.accepts(0)
             || restored.accepts(9)
             || restored.accepts(12)
             || restored.accepts(17)
@@ -464,14 +483,29 @@ impl Target {
         restored.enabled() && !restored.accepts(0) && !restored.accepts(9) && !restored.accepts(12)
     }
     pub unsafe fn change(&mut self, w: H, item: i32) {
-        let bit = if item == 7 {
+        if (430..438).contains(&item) {
+            let j = (item - 430) as usize;
+            if self.extra[j].id != 0 {
+                self.restore();
+                self.extra[j].excluded ^= true;
+                self.survey.forget(COUNT + j);
+                self.seen[COUNT + j] = Seen::default();
+                self.policy.apps[COUNT + j] = Return::default();
+            }
+            return;
+        }
+        let bit = if item == 418 {
+            dynamic::GROUP
+        } else if item == 7 {
             OFF
         } else if (FIRST..FIRST + APPS.len() as i32).contains(&item) {
             1 << (item - FIRST)
         } else {
             return;
         };
-        self.clear();
+        self.restore();
+        self.interrupt();
+        self.seen.fill(Seen::default());
         self.prefs ^= bit;
         if setup::prefs(Some(self.prefs)) != Some(self.prefs) {
             self.prefs |= OFF;
@@ -498,7 +532,7 @@ impl Target {
         self.policy.reset_context();
     }
     pub unsafe fn consider(&mut self, window: H, id: u32, name: [u8; 64]) {
-        let Some(i) = index(label(&name)) else {
+        let Some(i) = self.lookup(&name, id) else {
             return;
         };
         if !self.accepts(i) || window != GetForegroundWindow() || pid(window) != id {
@@ -511,7 +545,7 @@ impl Target {
         if h == 0 {
             return;
         }
-        if let Some(born) = identity(h, i) {
+        if let Some(born) = self.check_id(h, i, id) {
             self.seen[i] = Seen {
                 window,
                 id,
@@ -575,6 +609,7 @@ impl Target {
         self.results = [0; 4];
         self.lease.pair = Default::default();
         self.policy.clear();
+        self.extra = zeroed();
         self.seen.fill(Seen::default());
     }
     fn eligible(&self, i: usize, now: u64, model: &habits::Model) -> bool {
@@ -584,6 +619,9 @@ impl Target {
             || !self.policy.ready(i, now)
         {
             return false;
+        }
+        if i >= COUNT {
+            return self.survey.discovered(i) && !model.protected(&self.extra[i - COUNT].name, now);
         }
         let mut key = [0; 64];
         let b = APPS[i].0.as_bytes();
@@ -606,8 +644,8 @@ impl Target {
             }
             let tight = Lease::tight(performance::transition());
             let mut best = 0;
-            for offset in 0..APPS.len() {
-                let i = (self.cursor + offset) % APPS.len();
+            for offset in 0..SLOTS {
+                let i = (self.cursor + offset) % SLOTS;
                 let prior = self.policy.apps[i].trial;
                 if prior.start != 0 && now.saturating_sub(prior.start) <= 1_800_000 {
                     continue;
@@ -615,7 +653,8 @@ impl Target {
                 if !self.eligible(i, now, model) {
                     continue;
                 }
-                let cpu = pressure && !self.survey.discovered(i) && self.policy.cold(i);
+                let cpu =
+                    i < COUNT && pressure && !self.survey.discovered(i) && self.policy.cold(i);
                 if !self.policy.apps[i].allows(cpu, self.policy.tempo, now) {
                     continue;
                 }
@@ -632,7 +671,7 @@ impl Target {
                     continue;
                 }
                 let mib = discovery::private_mib(h).unwrap_or(0);
-                if identity(h, i) != Some(app.born)
+                if self.check_id(h, i, app.id) != Some(app.born)
                     || priority(h) != Some(5)
                     || !discovery::ordinary(h)
                     || (!cpu && mib < 16)
@@ -659,7 +698,7 @@ impl Target {
                 self.lease.handle = h;
             }
             if self.lease.handle != 0 {
-                self.cursor = (self.slot + 1) % APPS.len();
+                self.cursor = (self.slot + 1) % SLOTS;
                 self.checks = self.checks.saturating_add(1);
             }
         }
@@ -694,7 +733,11 @@ impl Target {
             && self.lease.next != 0
             && now >= self.lease.next
             && (!services::non_service(app.id)
-                || !discovery::no_children(app.id)
+                || !discovery::family_ok(app.id, self.slot >= COUNT)
+                || (self.slot >= COUNT
+                    && (self.check_id(self.lease.handle, self.slot, app.id) != Some(app.born)
+                        || discovery::private_mib(self.lease.handle).unwrap_or(0)
+                            < dynamic::FLOOR))
                 || !discovery::ordinary(self.lease.handle)
                 || !self.survey.consistent(self.slot, self.lease.handle)
                 || (!self.lease.cpu_mode
@@ -933,6 +976,16 @@ impl Lease {
 }
 
 #[cfg(all(qa, any(bg_probe, idle_probe)))]
+pub unsafe fn automatic_probe() -> bool {
+    let mut v = [0; 2];
+    setup::GetEnvironmentVariableW(
+        wide::<32>("MWL_AUTOMATIC_PROBE").as_ptr(),
+        v.as_mut_ptr(),
+        2,
+    ) == 1
+        && v[0] == 49
+}
+#[cfg(all(qa, any(bg_probe, idle_probe)))]
 pub unsafe fn delayed_probe() -> bool {
     let mut v = [0; 2];
     setup::GetEnvironmentVariableW(wide::<32>("MWL_DELAYED_PROBE").as_ptr(), v.as_mut_ptr(), 2) == 1
@@ -1036,7 +1089,9 @@ pub unsafe fn probe(t: &mut Target, model: &mut habits::Model) -> u32 {
         id = id.saturating_mul(10).saturating_add((v - 48) as u32);
     }
     let h = OpenProcess(0x1400 | 0x200 | 0x100000, 0, id);
-    if !discovery::ordinary(h) || !discovery::no_children(id) || discovery::private_mib(h).is_none()
+    if !discovery::ordinary(h)
+        || !discovery::family_ok(id, false)
+        || discovery::private_mib(h).is_none()
     {
         return 133;
     }
@@ -1048,6 +1103,9 @@ pub unsafe fn probe(t: &mut Target, model: &mut habits::Model) -> u32 {
         || priority(h) != Some(5)
     {
         return 62;
+    }
+    if !dynamic::tests(t, h) {
+        return 143;
     }
     model.clear();
     let mut key = [0u8; 64];
@@ -1153,6 +1211,9 @@ pub unsafe fn probe(t: &mut Target, model: &mut habits::Model) -> u32 {
     policy.tempo = 16;
     if policy.cold(0) {
         return 122;
+    }
+    if automatic_probe() && !discovery::replay(t, model, id, h) {
+        return 144;
     }
     let t = &mut t.lease;
     t.handle = h;

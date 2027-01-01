@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.28.0
+
+- Discover minimized desktop apps outside the 18 built-in profiles. Eight bounded session slots use existing wakeups.
+- Require stable private memory, three minutes of unchanged CPU and I/O counters, process identity checks and a final idle check. Only reversible memory priority changes are eligible for these candidates.
+- Add session exclusions and a persistent group opt-out. Preserve built-in exclusions and the local history format.
+- Add an isolated, timed discovery test with a dedicated Windows process.
+
 ## 0.27.0
 
 - Add five viewer entries with path checks and individual exclusions. Preserve previous exclusion bits.

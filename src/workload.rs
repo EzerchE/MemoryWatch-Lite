@@ -26,6 +26,10 @@ pub fn compiler(name: &str) -> bool {
             | "msbuild"
     )
 }
+#[cfg(tray)]
+pub fn general(name: &str) -> bool {
+    category(name) == GENERAL && !compiler(name)
+}
 fn category(name: &str) -> usize {
     match name {
         "code" | "devenv" | "idea64" | "rider64" | "pycharm64" | "rustrover64"
