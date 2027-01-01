@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.19.0
+
+- Check for a newer signed release once after installed Windows sign-in launches. The check is silent and enabled by default with sign-in. Disable it independently in Settings.
+- Show read-only service host CPU time, private commit, I/O and dependency counts in Status. Count shared processes once and skip visible service hosts before changing app priorities.
+- Test legacy sign-in migration, opt-out, silent launch, update verification and rollback in isolation.
+
 ## 0.18.0
 
 - Apply temporary EcoQoS and below-normal CPU priority to eligible idle apps under sustained load. Respect learned return patterns, existing settings and exclusions.

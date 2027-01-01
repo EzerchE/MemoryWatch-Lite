@@ -134,10 +134,14 @@ pub struct Tray {
     pub handoff: bool,
     mute_cpu: bool,
     ready: H,
+    update_at: u64,
     added: bool,
 }
 impl Tray {
     pub unsafe fn open(&mut self) -> bool {
+        if setup::automatic(true) {
+            self.update_at = GetTickCount64() + 90_000;
+        }
         self.normal = icon(false);
         self.amber = icon(true);
         TASKBAR = RegisterWindowMessageW(wide::<32>("TaskbarCreated").as_ptr());
@@ -266,6 +270,7 @@ impl Tray {
                 core::str::from_utf8(&t.buf[..t.len]).unwrap_or("History"),
             );
             t.len = 0;
+            add(status, 0, 18, "Service activity...");
             observer.stalls.describe(&mut t, now);
             info(&t);
             t.len = 0;
@@ -383,15 +388,16 @@ impl Tray {
             observer.hint.restore(GetTickCount64());
         }
         match item{
-            9=>{if !update::launch(){setup::message(w,"Windows PowerShell could not start. Download the EXE from the official release page.",false);}},
+            9=>{self.update_at=0;if !update::launch(false){setup::message(w,"Windows PowerShell could not start. Download the EXE from the official release page.",false);}},
             4=>setup::support(w),
-            5|6|13|14=>{if observer.target.restored(){self.handoff=setup::action(w,item);}},
+            5|6|13|14|17=>{if observer.target.restored(){self.handoff=setup::action(w,item);}},
             10=>self.mute_cpu=!self.mute_cpu,
             15=>setup::license(w),
             16=>history::review(w),
+            18=>observer.services.show(w),
             500..=505|510..=515=>observer.history.trim(w,item),
             7|400..=409=>observer.target.change(w,item),
-            8=>{if setup::message(w,"Adaptive Windows performance assistant. Learns app habits, checks stalls and adjusts CPU and memory priorities. Settings > Trim startup lets you review and undo sign-in changes. Pause learning to erase saved habits. Checks GitHub only on request. Noncommercial use.\n\nSupport development at buymeacoffee.com/ezerche?",true){setup::support(w);}},
+            8=>{if setup::message(w,"Adaptive Windows performance assistant. Learns habits, monitors service activity and adjusts app priorities. Installed sign-in launches can automatically apply signed GitHub updates. See Settings to opt out. Noncommercial use.\n\nSupport development at buymeacoffee.com/ezerche?",true){setup::support(w);}},
             _=>{}
         }
         let exit = item == 1 || self.handoff;
@@ -421,13 +427,27 @@ impl Tray {
             if due.is_some_and(|d| now >= d) {
                 return 2;
             }
+            if self.update_at != 0 && now >= self.update_at {
+                self.update_at = 0;
+                if setup::automatic(false) {
+                    update::launch(true);
+                }
+                continue;
+            }
+            if observer.active() && now >= observer.services.due {
+                observer.services.tick(now);
+                continue;
+            }
             if observer.active() && now >= observer.stalls.deadline() {
                 observer.stalls.poll(now, observer.session);
+                observer.services.batch();
                 continue;
             }
             let deadline = due
                 .into_iter()
                 .chain(observer.active().then_some(observer.stalls.deadline()))
+                .chain(observer.active().then_some(observer.services.due))
+                .chain((self.update_at != 0).then_some(self.update_at))
                 .chain(observer.hint.deadline())
                 .chain(observer.target.deadline())
                 .min();

@@ -6,6 +6,25 @@ Compare matched workloads with and without each change on the same hardware, wit
 
 These are evaluation criteria. Live does not time user actions or collect system-wide disk traces.
 
+## v0.19.0 service activity and sign-in updates
+
+A 120-second passive desktop test observed 132 running services in 122 hosts, including five shared hosts. The current account could measure nine matching hosts. Their combined private commit was 39 MiB and the reported CPU delta was zero at millisecond resolution over the 15-second interval. This is partial coverage. Independent dependency queries returned both counts for 122 services, of which 84 had a prerequisite or an active dependent. No service was stopped or configured.
+
+| Resident observer metric | Result |
+| --- | ---: |
+| Samples at ten-second intervals | 13 |
+| Mean private working set | 629.8 KiB |
+| Sampled private working set | 368 to 964 KiB |
+| Private commit | 1312 to 1416 KiB |
+| CPU time increase | 31.25 ms |
+| Focus switches and window probes | 3 and 62 |
+
+Sampling can miss transient peaks. The installed monitor kept running. The isolated observer suppressed tray registration, automatic update launch, history writes and changes to external apps. No claim about energy saved or overall acceleration follows.
+
+The 1–2 MiB target applies to the resident observer. A separate Windows PowerShell 5.1 process fetching and verifying the prior public release manifest reached 86,540 KiB peak total working set by 1.35 seconds. This includes shared pages. Full download and installation costs can differ.
+
+Isolated tests covered migration of a prior sign-in command, opt-out and re-enabling, launcher construction with a mock release function, signature rejection, version checks, replacement, restart and rollback. A real Windows sign-out and unattended upgrade at the next sign-in were not exercised.
+
 ## v0.18.0 adaptive CPU priority and startup cleanup
 
 Over 120 seconds the passive desktop run observed eight switches, five valid learning intervals and 62 window probes. No stall, supported target, idle check or priority change occurred. The installed version stayed open while the release was built. The isolated observer suppresses tray registration, user history writes and changes to other apps.

@@ -427,6 +427,14 @@ impl Target {
             }
             self.lease.load = sample;
         }
+        if self.lease.until == 0
+            && self.lease.next != 0
+            && now >= self.lease.next
+            && !services::non_service(app.id)
+        {
+            self.restore();
+            return;
+        }
         self.lease.step(now);
         if self.lease.count != before {
             self.policy.apps[self.slot].hinted = now;

@@ -1,6 +1,6 @@
-# MemoryWatch Lite v0.18.0
+# MemoryWatch Lite v0.19.0
 
-A lightweight Windows assistant that learns app habits locally, adjusts CPU and memory priorities for supported idle apps, checks foreground stalls and lets you trim startup entries with undo.
+A lightweight Windows assistant that learns local app habits, adjusts priorities, monitors service activity and can apply signed updates at sign-in.
 
 [Download for Windows x64](https://github.com/EzerchE/MemoryWatch-Lite/releases/latest/download/MemoryWatchLite.exe) · [Buy me a coffee](https://buymeacoffee.com/ezerche) · [Türkçe](https://github.com/EzerchE/MemoryWatch-Lite/blob/main/README.tr.md)
 
@@ -9,16 +9,26 @@ A lightweight Windows assistant that learns app habits locally, adjusts CPU and 
 Exit any older monitor. Download **MemoryWatchLite.exe** to a writable local folder and run it without elevation. Windows 11 22H2 or later, x64 and the x64 Visual C++ runtime are required. The first download is not Authenticode signed. Compare its SHA-256 with the official release notes.
 
 - **Portable** runs from the current folder and makes no startup entry. Each manual launch of the downloaded file offers the choice again.
-- **Install for this user** copies the EXE to %LOCALAPPDATA%\MemoryWatchLite Desktop and runs that copy. Tick **Start at Windows sign-in** if desired. The installed copy opens directly.
+- **Install for this user** copies the EXE to %LOCALAPPDATA%\MemoryWatchLite Desktop and runs that copy. Tick **Start at sign-in with automatic updates** if desired. The installed copy opens directly.
 - **Settings** contains sign-in, app learning, CPU alerts, memory hints, automatic optimization and exclusions. In portable mode choose **Install and start at sign-in** to enable startup. Sign-in is persistent. Pausing learning persists. CPU alert preferences apply to this session.
 - **Status** shows CPU load, memory headroom, switch predictions, About and License. Opening the menu ends any temporary priority hints early.
 - To erase learned summaries, uncheck **Learn app switches** before removal. **Remove** by disabling sign-in from the installed copy, choosing **Exit** and deleting that EXE. Setup never overwrites existing files. Only confirmed, recognized older MemoryWatch startup entries can be migrated.
 
-## Check and update
+## Automatic and manual updates
 
-Upgrade from v0.12 or earlier manually once. Future versions use **Check and update** to verify a signed GitHub manifest and download the EXE directly. Only MemoryWatch restarts. Keep the filename unchanged. The helper uses Windows PowerShell 5.1 only on request. The release key is pinned inside the app. No scheduled background downloads. The update restores managed priorities before exiting and reloads valid saved summaries.
+With **Start at Windows sign-in** enabled, the installed copy defaults to **Auto-update at sign-in**. On first run v0.19 upgrades its recognized older startup entry. From the next sign-in it checks GitHub once about 90 seconds after launch. A newer verified release installs without another prompt. Only MemoryWatch restarts. Turn this off under **Settings → Auto-update at sign-in**. Disabling and re-enabling Windows startup enables automatic updates again.
+
+Portable and manual launches skip automatic checks. Use **Check and update** for a manual check. Upgrade from v0.12 or earlier manually once. A temporary Windows PowerShell 5.1 helper verifies the manifest using the pinned public key, EXE digest and version. Automatic checks are silent. Offline checks wait until the next sign-in for another attempt. The monitor restores temporary priorities before exiting.
 
 If verification fails the running copy stays in place. If the replacement fails to launch or exits during startup, the helper attempts to restore the previous copy. If startup remains uncertain, it leaves the backup beside the EXE. Exit Live before recovering a backup manually. No update service, scheduled task or periodic network check is installed.
+
+## Service activity
+
+Open **Status → Service activity** after about 35 seconds with learning enabled. Sampling starts after 20 seconds. About every 15 minutes, two readings 15 seconds apart match process IDs and creation times. Each shared host counts once. Total private commit and CPU time cover measurable hosts. These figures cannot establish reclaimable RAM or overall CPU percentage.
+
+The monitor checks direct dependency links separately, including for hosts with unreadable CPU counters. It checks up to 256 service names shorter than 80 UTF-16 units in batches of up to 12, using existing wakeups. The report counts completed checks and services with prerequisites or active dependents. Unknown or absent links never authorize a service change.
+
+For the busiest CPU host the report shows read/write volume when available, one representative service and counts of its direct prerequisites and active dependents. Shared host usage cannot be attributed to one service. Windows may omit inaccessible services. The monitor requests read access only, never stops or reconfigures services and checks visible service hosts before adjusting background app priorities. Pause learning to stop service sampling. Automatic updates have their own control.
 
 ## Startup suggestions
 
@@ -72,6 +82,6 @@ Windows decides which pages to reclaim. Reading them back can cause delays. A fo
 
 Changes are saved at first observation, about every five minutes during switches, at daily review and on normal exit. On load, weights halve per full week since the last save. Records at least 30 days old are ignored. Predictions require the destination to be observed again this session. Turning learning off erases the summary and pauses monitoring and automatic optimization until you turn it on again. **Monitor memory hints** controls the monitor's own memory priority.
 
-The 1–2 MiB design target covers private resident memory. [Measurements](https://github.com/EzerchE/MemoryWatch-Lite/blob/v0.18.0/BENCHMARK.md) describe test conditions and limits. [Developer diagnostics](https://github.com/EzerchE/MemoryWatch-Lite/blob/v0.18.0/DIAGNOSTICS.md) remain in the source repository.
+The 1–2 MiB design target covers private resident memory. [Measurements](https://github.com/EzerchE/MemoryWatch-Lite/blob/v0.19.0/BENCHMARK.md) describe test conditions and limits. [Developer diagnostics](https://github.com/EzerchE/MemoryWatch-Lite/blob/v0.19.0/DIAGNOSTICS.md) remain in the source repository.
 
-[Noncommercial license](https://github.com/EzerchE/MemoryWatch-Lite/blob/v0.18.0/LICENSE) · [Support development](https://buymeacoffee.com/ezerche)
+[Noncommercial license](https://github.com/EzerchE/MemoryWatch-Lite/blob/v0.19.0/LICENSE) · [Support development](https://buymeacoffee.com/ezerche)

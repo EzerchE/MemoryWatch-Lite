@@ -6,9 +6,12 @@ $root=Join-Path $qa ([guid]::NewGuid().ToString('N'))
 $copy=Join-Path $root 'MemoryWatchLite Desktop\MemoryWatchLite.exe'
 try {
     $env:MWL_TEST_ROOT=$root
+    $launch=Start-Process "$qa\LauncherProbe.exe" -WindowStyle Hidden -Wait -PassThru
+    if($launch.ExitCode){throw "Updater launcher probe failed $($launch.ExitCode)"}
+    'PASS manual and silent launcher with isolated mock'
     $setup=Start-Process "$qa\SetupProbe.exe" -WindowStyle Hidden -Wait -PassThru
     if($setup.ExitCode -or (Get-FileHash $copy).Hash -ne (Get-FileHash "$qa\SetupProbe.exe").Hash){throw "Setup probe failed $($setup.ExitCode)"}
-    'PASS startup removal, conflict protection, undo, setup, menu, exclusions, optimization switch and preference reload'
+    'PASS sign-in upgrade, opt-out, startup removal, conflict protection, undo, setup, menu, exclusions, optimization switch and preference reload'
     foreach($probe in 'HistorySeedProbe','HistoryReadProbe'){
         $result=Start-Process "$qa\$probe.exe" -WindowStyle Hidden -Wait -PassThru
         if($result.ExitCode){throw "$probe failed $($result.ExitCode)"}

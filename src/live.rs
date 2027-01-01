@@ -212,6 +212,7 @@ unsafe fn run_live(quit: H, observer: &mut focus::Observer) -> u32 {
                 observer.target.counts(),
                 observer.target.tempo(),
                 &observer.stalls,
+                &observer.services,
             );
         }
         let failed = cfg!(qa) && !observer.active();

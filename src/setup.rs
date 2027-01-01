@@ -116,18 +116,21 @@ unsafe fn install(src: &Path, folder: &Path, dst: &Path) -> bool {
 unsafe fn startup(dst: &Path, change: Option<bool>) -> Option<bool> {
     manage(dst, change, false)
 }
+// Read only our own exact command. Preserve foreign entries and explicit opt-out.
+const AUTO: &str = " --signin";
+const LOCAL: &str = " --offline";
 #[inline(never)]
-unsafe fn manage(dst: &Path, change: Option<bool>, migrate: bool) -> Option<bool> {
+unsafe fn mode(dst: &Path, write: Option<&str>) -> Option<u8> {
     let key = wide::<96>(KEY);
     let name = wide::<48>(VALUE);
     let n = dst.iter().position(|&v| v == 0)?;
-    let mut command = [0u16; 264];
-    command[0] = 34;
-    command[1..n + 1].copy_from_slice(&dst[..n]);
-    command[n + 1] = 34;
-    let mut buf = [0u16; 264];
-    let mut size = 528;
-    let enabled = match RegGetValueW(
+    let mut cmd = [0u16; 280];
+    cmd[0] = 34;
+    cmd[1..n + 1].copy_from_slice(&dst[..n]);
+    cmd[n + 1] = 34;
+    let mut buf = [0u16; 280];
+    let mut size = 560;
+    let result = RegGetValueW(
         HKCU,
         key.as_ptr(),
         name.as_ptr(),
@@ -135,29 +138,90 @@ unsafe fn manage(dst: &Path, change: Option<bool>, migrate: bool) -> Option<bool
         0,
         buf.as_mut_ptr(),
         &mut size,
-    ) {
-        2 => false,
-        0 if migrate && change == Some(true) && legacy(dst, &buf) => false,
-        0 if buf == command && size == ((n + 3) * 2) as u32 => true,
+    );
+    let mut state = match result {
+        2 => 0,
+        0 if buf == cmd && size == (n + 3) as u32 * 2 => 1,
+        0 if size as usize == 2 * (n + 3 + AUTO.len())
+            && buf[..n + 2] == cmd[..n + 2]
+            && eq(&buf[n + 2..n + 2 + AUTO.len()], AUTO)
+            && buf[n + 2 + AUTO.len()] == 0 =>
+        {
+            2
+        }
+        0 if size as usize == 2 * (n + 3 + LOCAL.len())
+            && buf[..n + 2] == cmd[..n + 2]
+            && eq(&buf[n + 2..n + 2 + LOCAL.len()], LOCAL)
+            && buf[n + 2 + LOCAL.len()] == 0 =>
+        {
+            3
+        }
+        0 if write == Some("migrate")
+            && legacy(dst, &buf[..264])
+            && buf[264..].iter().all(|&v| v == 0) =>
+        {
+            0
+        }
         _ => return None,
     };
-    match change {
-        Some(true) if !enabled => (RegSetKeyValueW(
+    if let Some(option) = write {
+        if option == "remove" {
+            if state != 0 && RegDeleteKeyValueW(HKCU, key.as_ptr(), name.as_ptr()) != 0 {
+                return None;
+            }
+            return Some(0);
+        }
+        let suffix = match option {
+            "enable" | "migrate" if state == 0 => AUTO,
+            "upgrade" if state == 1 => AUTO,
+            "toggle" if state == 2 => LOCAL,
+            "toggle" if state == 3 => AUTO,
+            _ => return Some(state),
+        };
+        for (i, v) in suffix.encode_utf16().enumerate() {
+            cmd[n + 2 + i] = v;
+        }
+        if RegSetKeyValueW(
             HKCU,
             key.as_ptr(),
             name.as_ptr(),
             1,
-            command.as_ptr(),
-            ((n + 3) * 2) as u32,
-        ) == 0)
-            .then_some(true),
-        Some(false) if enabled => {
-            (RegDeleteKeyValueW(HKCU, key.as_ptr(), name.as_ptr()) == 0).then_some(false)
+            cmd.as_ptr(),
+            ((n + 3 + suffix.len()) * 2) as u32,
+        ) != 0
+        {
+            return None;
         }
-        _ => Some(enabled),
+        state = if suffix == AUTO { 2 } else { 3 };
     }
+    Some(state)
 }
-
+unsafe fn manage(dst: &Path, change: Option<bool>, migrate: bool) -> Option<bool> {
+    mode(
+        dst,
+        match change {
+            Some(false) => Some("remove"),
+            Some(true) if migrate => Some("migrate"),
+            Some(true) => Some("enable"),
+            None => None,
+        },
+    )
+    .map(|v| v != 0)
+}
+#[inline(never)]
+pub unsafe fn automatic(upgrade: bool) -> bool {
+    if cfg!(qa) {
+        return false;
+    }
+    let Some((src, _, dst)) = paths() else {
+        return false;
+    };
+    if src != dst || mode(&dst, if upgrade { Some("upgrade") } else { None }) != Some(2) {
+        return false;
+    }
+    let p = GetCommandLineW();
+    ends(core::slice::from_raw_parts(p, lstrlenW(p) as usize), AUTO)
+}
 #[link(name = "user32", kind = "raw-dylib")]
 extern "system" {
     fn DialogBoxParamW(
@@ -320,6 +384,14 @@ pub unsafe fn options(menu: H) {
                 6,
                 wide::<48>("Start at Windows sign-in").as_ptr(),
             );
+            if on {
+                tray::AppendMenuW(
+                    menu,
+                    if mode(&dst, None) == Some(2) { 8 } else { 0 },
+                    17,
+                    wide::<48>("Auto-update at sign-in").as_ptr(),
+                );
+            }
         } else {
             tray::AppendMenuW(menu, 0, 13, wide::<48>("Startup conflict...").as_ptr());
         }
@@ -362,6 +434,10 @@ pub unsafe fn action(w: H, item: i32) -> bool {
             enable(w, &dst);
         }
         return true;
+    } else if item == 17 && src == dst {
+        if !matches!(mode(&dst, Some("toggle")), Some(2 | 3)) {
+            message(w, "Could not change update preference.", false);
+        }
     } else if item == 6 && src == dst {
         if let Some(on) = startup(&dst, None) {
             if startup(&dst, Some(!on)) != Some(!on) {
@@ -409,10 +485,34 @@ pub unsafe fn check() -> bool {
     {
         return false;
     }
+    let mut previous = [0u16; 264];
+    let n = dst.iter().position(|&v| v == 0).unwrap();
+    previous[0] = 34;
+    previous[1..n + 1].copy_from_slice(&dst[..n]);
+    previous[n + 1] = 34;
+    if RegSetKeyValueW(
+        HKCU,
+        wide::<96>(KEY).as_ptr(),
+        wide::<48>(VALUE).as_ptr(),
+        1,
+        previous.as_ptr(),
+        ((n + 3) * 2) as u32,
+    ) != 0
+        || mode(&dst, None) != Some(1)
+        || mode(&dst, Some("upgrade")) != Some(2)
+    {
+        return false;
+    }
     if startup(&dst, Some(true)) != Some(true) {
         return false;
     }
-    let ok = startup(&dst, None) == Some(true) && startup(&src, Some(false)).is_none();
+    let ok = startup(&dst, None) == Some(true)
+        && startup(&src, Some(false)).is_none()
+        && mode(&dst, None) == Some(2)
+        && mode(&dst, Some("toggle")) == Some(3)
+        && mode(&dst, Some("upgrade")) == Some(3)
+        && mode(&dst, Some("toggle")) == Some(2)
+        && mode(&dst, None) == Some(2);
     let removed = startup(&dst, Some(false)) == Some(false);
     ok && removed && startup(&dst, None) == Some(false)
 }

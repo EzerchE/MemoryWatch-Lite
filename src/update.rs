@@ -28,7 +28,7 @@ pub unsafe fn ready() -> H {
     CreateEventW(0, 0, 0, name.as_ptr())
 }
 #[inline(never)]
-pub unsafe fn launch() -> bool {
+pub unsafe fn launch(silent: bool) -> bool {
     let mut sys = [0u16; 300];
     let n = GetSystemDirectoryW(sys.as_mut_ptr(), 300) as usize;
     if n == 0 || n > 220 {
@@ -68,15 +68,20 @@ pub unsafe fn launch() -> bool {
         pin,
         "' '",
         version,
-        r#"' } catch { $result='Update failed or startup was not confirmed. Check your connection, permissions and any .bak file beside the EXE.' }
-if($result){Add-Type -AssemblyName System.Windows.Forms;[void][Windows.Forms.MessageBox]::Show($result,'MemoryWatch Lite')}"#,
+        if silent {
+            "' } catch { exit 1 }"
+        } else {
+            r#"' } catch { $result='Update failed or startup was not confirmed. Check your connection, permissions and any .bak file beside the EXE.' }
+if($result){Add-Type -AssemblyName System.Windows.Forms;[void][Windows.Forms.MessageBox]::Show($result,'MemoryWatch Lite')}"#
+        },
         "\"",
     ];
     #[cfg(qa)]
     let parts = [
         parts[0],
         script,
-        "\nif((Get-Command Confirm-Manifest).Name -eq 'Confirm-Manifest'){exit 0}else{exit 22}\"",
+        "\nfunction Invoke-Release($ownerId,$pin,$version){if($ownerId -le 0 -or $pin.Length -ne 512){exit 22}}\n",
+        parts[2],parts[3],parts[4],parts[5],parts[6],parts[7],parts[8],parts[9],
     ];
     if parts.iter().map(|p| p.len()).sum::<usize>() >= 32760 {
         return false;

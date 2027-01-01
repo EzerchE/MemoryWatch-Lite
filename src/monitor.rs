@@ -126,6 +126,8 @@ mod history;
 #[cfg(any(tray, selftest))]
 mod performance;
 #[cfg(tray)]
+mod services;
+#[cfg(tray)]
 mod setup;
 #[cfg(tray)]
 mod stall;
@@ -748,7 +750,11 @@ unsafe fn run() -> u32 {
     let watch = &mut *core::ptr::addr_of_mut!(DATA).cast::<Watch>();
     #[cfg(all(qa, tray, launcher_probe))]
     if cfg!(launcher_probe) {
-        return if update::launch() { 0 } else { 67 };
+        return if update::launch(false) && update::launch(true) {
+            0
+        } else {
+            67
+        };
     }
     #[cfg(all(qa, tray, history_probe))]
     if cfg!(history_probe) {

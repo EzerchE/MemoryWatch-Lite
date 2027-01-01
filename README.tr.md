@@ -1,6 +1,6 @@
-# MemoryWatch Lite v0.18.0
+# MemoryWatch Lite v0.19.0
 
-Windows için hafif bir performans yardımcısı. Uygulama geçişlerinizi cihazda öğrenir, boşta kalan desteklenen uygulamaların CPU ve bellek önceliğini geçici olarak ayarlar, takılmaları inceler ve onayınızla başlangıç listesini sadeleştirir.
+Windows için hafif bir performans yardımcısı. Kullanım alışkanlıklarını cihazda öğrenir, uygun uygulamaların kaynak önceliklerini ayarlar ve Windows servislerinin yükünü inceler. Oturum açılışında imzalı güncellemeleri otomatik uygulayabilir.
 
 [Windows x64 indir](https://github.com/EzerchE/MemoryWatch-Lite/releases/latest/download/MemoryWatchLite.exe) · [Geliştirmeyi destekle](https://buymeacoffee.com/ezerche) · [English](https://github.com/EzerchE/MemoryWatch-Lite)
 
@@ -9,16 +9,26 @@ Windows için hafif bir performans yardımcısı. Uygulama geçişlerinizi cihaz
 Eski sürüm açıksa menüsünden çıkın. **MemoryWatchLite.exe** dosyasını yazılabilir bir klasöre indirip yönetici izni vermeden açın. Windows 11 22H2 veya üzeri, x64 ve Visual C++ x64 çalışma zamanı gerekir. İlk EXE'nin Authenticode imzası yoktur. SHA-256 değerini sürüm notlarıyla karşılaştırın.
 
 - **Portable** dosyanın bulunduğu klasörde çalışır ve başlangıç kaydı oluşturmaz. İndirilen dosyayı elle açtığınızda tercih yeniden sorulur.
-- **Install for this user** dosyayı %LOCALAPPDATA%\MemoryWatchLite Desktop klasörüne kopyalar ve kurulu sürümü çalıştırır. İsterseniz **Start at Windows sign-in** kutusunu işaretleyin. Kurulu kopya doğrudan açılır.
+- **Install for this user** dosyayı %LOCALAPPDATA%\MemoryWatchLite Desktop klasörüne kopyalar ve kurulu sürümü çalıştırır. İsterseniz **Start at sign-in with automatic updates** kutusunu işaretleyin. Kurulu kopya doğrudan açılır.
 - **Settings** menüsünde başlangıç, öğrenme, CPU uyarıları, bellek önceliği ve arka plan uygulaması ayarları vardır. Taşınabilir kullanımdan otomatik başlangıca geçmek için **Install and start at sign-in** seçeneğini kullanın. Başlangıç tercihi kalıcıdır. Öğrenmeyi durdurma kalıcıdır. CPU uyarı ayarı oturum içindir.
 - **Status** menüsünde CPU ve bellek durumu, tahminler, sürüm ve lisans bulunur. Menü açıldığında geçici öncelik değişiklikleri geri alınır.
 - Özeti silmek için kaldırmadan önce **Learn app switches** seçimini kaldırın. Kaldırmak için kurulu kopyada otomatik başlatmayı kapatın, **Exit** ile çıkın ve kurulu EXE'yi silin. Kurulum mevcut dosyaların üzerine yazmaz. Tanınan eski başlangıç kaydı yalnızca onayınızla değiştirilir.
 
-## Tek tıkla güncelleme
+## Otomatik ve elle güncelleme
 
-v0.12 veya daha eski bir sürümden bir kez elle geçin. Bundan sonra **Check and update** seçeneği GitHub'daki sürüm imzasını ve EXE özetini doğrular. Yalnızca MemoryWatch yeniden başlar. Dosya adını değiştirmeyin. Windows PowerShell 5.1 yardımcısı sadece istek üzerine çalışır. Açık anahtar uygulamaya gömülüdür. Güncellemeden önce öncelikler geri yüklenir, geçerli özetler yeni oturuma aktarılır.
+Kurulu kopya için **Start at Windows sign-in** açıksa **Auto-update at sign-in** varsayılan olarak açıktır. Eski sürümün tanınan başlangıç kaydı v0.19 ilk kez çalışınca güncellenir. Sonraki oturum açılışında MemoryWatch başladıktan yaklaşık 90 saniye sonra GitHub bir kez kontrol edilir. Daha yeni ve doğrulanmış bir sürüm varsa ek onay olmadan yüklenir. Yalnızca MemoryWatch yeniden başlar. **Settings → Auto-update at sign-in** ile kapatabilirsiniz. Windows başlangıcını kapatıp yeniden açmak otomatik güncellemeyi yeniden etkinleştirir.
+
+Taşınabilir kullanımda ve elle başlatmada otomatik kontrol yapılmaz. **Check and update** elle kontrol eder. v0.12 ve öncesinden bir kez elle geçin. Geçici Windows PowerShell 5.1 işlemi sabit açık anahtarla sürüm bildirimini, EXE özetini ve sürümü doğrular. Otomatik kontrol sessiz çalışır. Çevrimdışıysanız sonraki oturumda tekrar denenir. Güncelleme öncesinde geçici öncelikler geri yüklenir.
 
 Doğrulama başarısızsa güncelleme yapılmaz. Yeni sürüm başlatılamazsa veya açılışta kapanırsa yardımcı işlem eski sürüme dönmeyi dener. Açılış doğrulanamazsa yedek EXE'nin yanında kalır. Elle geri yüklemeden önce Live'ı kapatın. Sürekli çalışan güncelleme servisi veya zamanlanmış görev yoktur.
+
+## Servis etkinliği
+
+**Status → Service activity** ekranı öğrenme açıkken yaklaşık 35 saniye sonra hazır olur. İlk ölçüm 20. saniyede başlar. Motor yaklaşık 15 dakikada bir 15 saniye arayla iki ölçüm alır. İşlem kimliğini ve başlangıç zamanını eşleştirir. Ortak işlemler bir kez sayılır. Özel bellek taahhüdü ve CPU süresi ölçülebilen işlemleri kapsar. Bunlar geri kazanılabilir RAM ve sistem CPU yüzdesi değildir.
+
+CPU sayaçları okunamayan servisler için de doğrudan bağımlılıklar ayrı sorgulanır. En fazla 256 servis, ad uzunluğu 80 UTF-16 biriminden kısaysa, mevcut kontroller sırasında en fazla 12 servislik gruplar halinde incelenir. Ekranda tamamlanan sorgu sayısı ve ön koşulu veya etkin bağımlısı olan servis sayısı gösterilir. Bağımlılık görünmemesi servis durdurma gerekçesi sayılmaz.
+
+En çok CPU süresi kullanan işlem için okuma ve yazma miktarı, bir örnek servis, o servisin doğrudan ön koşul sayısı ve etkin bağımlı servis sayısı gösterilir. Paylaşılan işlemlerin tüketimi tek bir servise yüklenmez. Erişim kısıtları nedeniyle bazı servisler görünmeyebilir. Motor servisleri durdurmaz veya yapılandırmaz. Otomatik öncelik değişikliğinden önce görünen servis işlemlerini ayrıca korur. Öğrenmeyi durdurmak servis örneklemesini durdurur. Otomatik güncelleme ayrı bir tercihtir.
 
 ## Başlangıç önerileri
 
@@ -72,4 +82,4 @@ Windows hangi sayfaların RAM'den çıkarılacağına karar verir. Yeniden okuma
 
 İlk gözlemde, geçişler sürerken yaklaşık beş dakikada bir, günlük incelemede ve normal çıkışta değişiklikler kaydedilir. Son kayıttan itibaren geçen her tam hafta için geçiş ağırlıkları yükleme sırasında yarıya iner. 30 günlük veya daha eski kayıtlar yüklenmez. Tahminler uygulama bu oturumda tekrar görüldüğünde kullanılabilir. Öğrenmeyi kapatmak geçmişi siler, izlemeyi ve otomatik optimizasyonu siz tekrar açana kadar durdurur. **Monitor memory hints** yalnızca izleyicinin kendi bellek önceliğini yönetir.
 
-[Ölçümler](https://github.com/EzerchE/MemoryWatch-Lite/blob/v0.18.0/BENCHMARK.md) · [Geliştirici araçları](https://github.com/EzerchE/MemoryWatch-Lite/blob/v0.18.0/DIAGNOSTICS.tr.md) · [Ticari olmayan kullanım lisansı](https://github.com/EzerchE/MemoryWatch-Lite/blob/v0.18.0/LICENSE) · [Kahve ısmarla](https://buymeacoffee.com/ezerche)
+[Ölçümler](https://github.com/EzerchE/MemoryWatch-Lite/blob/v0.19.0/BENCHMARK.md) · [Geliştirici araçları](https://github.com/EzerchE/MemoryWatch-Lite/blob/v0.19.0/DIAGNOSTICS.tr.md) · [Ticari olmayan kullanım lisansı](https://github.com/EzerchE/MemoryWatch-Lite/blob/v0.19.0/LICENSE) · [Kahve ısmarla](https://buymeacoffee.com/ezerche)

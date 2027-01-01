@@ -52,7 +52,7 @@ $values=[ordered]@{
     ProductVersion="$Version"
     OriginalFilename='MemoryWatchLite.exe'
     CompanyName='MemoryWatch Lite contributors'
-    Comments='Adaptive EcoQoS, CPU priorities and reversible startup cleanup and signed updates | https://buymeacoffee.com/ezerche'
+    Comments='Service diagnostics, adaptive priorities and automatic signed updates | https://buymeacoffee.com/ezerche'
     LegalCopyright='Copyright MemoryWatch Lite contributors. Noncommercial use.'
 }
 foreach($pair in $values.GetEnumerator()){
@@ -103,7 +103,7 @@ Write-Control 100 130 0 12 9 224 12 'How would you like to run MemoryWatch Lite?
 Write-Control 10 128 65545 12 27 220 12 'Portable'
 Write-Control 101 130 0 24 40 213 12 'Run here without installing or changing startup.'
 Write-Control 11 128 65545 12 55 220 12 'Install for this user'
-Write-Control 12 128 65539 24 70 208 12 'Start at Windows sign-in'
+Write-Control 12 128 65539 24 70 208 12 'Start at sign-in with automatic updates'
 Write-Control 1 128 65537 116 94 56 17 'Continue'
 Write-Control 2 128 65536 178 94 56 17 'Cancel'
 $length=$stream.Position-$start
