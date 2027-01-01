@@ -366,6 +366,20 @@ pub unsafe fn check() -> bool {
     let Some((src, folder, dst)) = paths() else {
         return false;
     };
+    if prefs(None) != Some(0) {
+        return false;
+    }
+    let ok = background::Target::test_settings()
+        && prefs(Some(0x80000021)) == Some(0x80000021)
+        && prefs(None) == Some(0x80000021);
+    let deleted = RegDeleteKeyValueW(
+        HKCU,
+        wide::<32>("Software").as_ptr(),
+        wide::<64>("MemoryWatchLite.Test.Background.v1").as_ptr(),
+    ) == 0;
+    if !ok || !deleted || prefs(None) != Some(0) {
+        return false;
+    }
     let sample = wide::<260>(r"D:\Test\MemoryWatchLite Desktop\MemoryWatchLite.exe");
     if !legacy(
         &sample,
@@ -401,4 +415,46 @@ pub unsafe fn license(w: H) {
         *ptr.add(i) = c;
     }
     MessageBoxW(w, ptr, wide::<48>("Noncommercial license").as_ptr(), 0x40);
+}
+
+// Store only a versioned bit mask. Never persist window handles, PIDs or names.
+pub unsafe fn prefs(change: Option<u32>) -> Option<u32> {
+    let path = wide::<64>(if cfg!(qa) {
+        r"Software"
+    } else {
+        r"Software\MemoryWatchLite"
+    });
+    let value = wide::<64>(if cfg!(qa) {
+        "MemoryWatchLite.Test.Background.v1"
+    } else {
+        "BackgroundV1"
+    });
+    if let Some(mask) = change {
+        if RegSetKeyValueW(
+            HKCU,
+            path.as_ptr(),
+            value.as_ptr(),
+            4,
+            (&mask as *const u32).cast(),
+            4,
+        ) != 0
+        {
+            return None;
+        }
+    }
+    let mut saved = 0u32;
+    let mut len = 4;
+    match RegGetValueW(
+        HKCU,
+        path.as_ptr(),
+        value.as_ptr(),
+        16,
+        0,
+        (&mut saved as *mut u32).cast(),
+        &mut len,
+    ) {
+        2 if change.is_none() => Some(0),
+        0 if len == 4 => Some(saved),
+        _ => None,
+    }
 }

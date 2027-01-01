@@ -207,7 +207,9 @@ unsafe fn run_live(quit: H, observer: &mut focus::Observer) -> u32 {
         observer.hint.restore(GetTickCount64());
         #[cfg(qa)]
         if observer.active() {
-            observer.model.report(&observer.hint);
+            observer
+                .model
+                .report(&observer.hint, observer.target.counts());
         }
         let failed = cfg!(qa) && !observer.active();
         observer.stop();

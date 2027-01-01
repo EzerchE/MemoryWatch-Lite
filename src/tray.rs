@@ -278,6 +278,14 @@ impl Tray {
                 observer.hint.applied, observer.hint.restored
             );
             info(&t);
+            t.len = 0;
+            let (_, checks, applied) = observer.target.counts();
+            let _ = write!(
+                t,
+                "Background  |  {} idle checks, {} hints",
+                checks, applied
+            );
+            info(&t);
         } else {
             add(status, 1, 0, "Learning paused");
         }
@@ -310,12 +318,11 @@ impl Tray {
                 flag(!observer.hint.disabled)
             },
             3,
-            "Automatic memory hints",
+            "Monitor memory hints",
         );
-        if observer.active() {
-            observer.target.menu(settings);
-        } else {
-            add(settings, 1, 0, "Choose a background app...");
+        let sub = CreatePopupMenu();
+        if sub != 0 {
+            observer.target.menu(settings, sub, observer.active());
         }
         root
     }
@@ -334,7 +341,7 @@ impl Tray {
             if observer.active() {
                 if setup::message(
                     w,
-                    "Pause learning, clear local history and remove the selected background app?",
+                    "Pause learning, clear local history and stop background optimization?",
                     true,
                 ) {
                     observer.stop();
@@ -348,13 +355,13 @@ impl Tray {
             observer.hint.restore(GetTickCount64());
         }
         match item{
-            9=>{if !update::launch(){setup::message(w,"Windows PowerShell could not start. Download the ZIP from the official release page.",false);}},
+            9=>{if !update::launch(){setup::message(w,"Windows PowerShell could not start. Download the EXE from the official release page.",false);}},
             4=>setup::support(w),
             5|6|13|14=>{if observer.target.restored(){self.handoff=setup::action(w,item);}},
             10=>self.mute_cpu=!self.mute_cpu,
             15=>setup::license(w),
-            7=>observer.target.choose(w),
-            8=>{if setup::message(w,"Adaptive Windows performance assistant. Learns local CPU patterns, monitors memory pressure and helps idle apps yield memory. Checks GitHub only on request. Noncommercial use.\n\nSupport development at buymeacoffee.com/ezerche?",true){setup::support(w);}},
+            7|400..=409=>observer.target.change(w,item),
+            8=>{if setup::message(w,"Adaptive Windows performance assistant. Learns local CPU patterns, monitors memory pressure and automatically checks eligible idle apps. Checks GitHub only on request. Noncommercial use.\n\nSupport development at buymeacoffee.com/ezerche?",true){setup::support(w);}},
             _=>{}
         }
         let exit = item == 1 || self.handoff;
@@ -487,7 +494,9 @@ pub unsafe fn test_menu() -> bool {
         && GetMenuItemID(root, 2) == 9
         && GetMenuItemID(root, 5) == 1
         && GetMenuItemID(settings, 0) == 5
-        && GetMenuItemID(settings, 1) == 14;
+        && GetMenuItemID(settings, 1) == 14
+        && GetMenuItemID(settings, 6) == 7
+        && GetMenuItemCount(GetSubMenu(settings, 7)) == 10;
     DestroyMenu(root);
     ok
 }

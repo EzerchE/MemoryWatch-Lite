@@ -46,6 +46,7 @@ impl Observer {
         if self.active() || ProcessIdToSessionId(GetCurrentProcessId(), &mut self.session) == 0 {
             return;
         }
+        self.target.load();
         TARGET.store(window, Ordering::Relaxed);
         // EVENT_SYSTEM_FOREGROUND only. WINEVENT_OUTOFCONTEXT | WINEVENT_SKIPOWNPROCESS.
         self.hook = SetWinEventHook(3, 3, 0, changed, 0, 0, 2);

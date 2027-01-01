@@ -6,6 +6,38 @@ Compare matched workloads with and without each change on the same hardware, wit
 
 These are evaluation criteria. Live does not time user actions or collect system-wide disk traces.
 
+## v0.14.0 automatic optimization and exclusions
+
+### Desktop observation
+
+For 150 seconds an isolated observer used real foreground events. It could read eligible process counters but lacked permission on its handles to change other processes and disabled background writes. The installed monitor kept running. This build suppresses tray registration.
+
+| Metric | Result |
+| --- | ---: |
+| Samples at ten-second intervals | 16 |
+| Private working set, mean | 252.5 KiB |
+| Sampled private working set | 124–880 KiB |
+| Private commit | 1240–1328 KiB |
+| CPU time delta | 15.625 ms |
+| Process read and write byte deltas | 0 / 0 |
+| App switches and valid intervals | 21 / 13 |
+| Correct next-app predictions | 2 of 4 |
+| Supported observations, idle checks, background hints | 0 / 0 / 0 |
+
+No eligible foreground app was seen. The run measures quiet-path overhead and does not demonstrate faster app switching or memory savings. The counters exclude the updater, startup dialogs, menu use and shared pages. Sampling can miss brief peaks.
+
+### Controlled checks
+
+The isolated suite exercised menu structure, preference persistence in a test registry value, path filtering, candidate freshness, app exclusions, disabling, current and predicted app protection. An injected I/O counter change cancelled a pending check. With simulated pressure and a separate real idle process, the probe read Windows priority 5, lowered it to 4 after 15 seconds of inactivity and verified restoration to 5 ten seconds later. It checked the cooldown. The probe supplies candidate and window state directly. It does not exercise actual minimized-window discovery. No user's process was modified.
+
+    .\build.ps1 -IsolatedTests
+    .\test.ps1 -IsolatedTests
+    .\tests\desktop.ps1
+    powershell.exe -NoProfile -NonInteractive -File tests\update.ps1
+    .\tests\passive.ps1 -Seconds 150
+
+[Support the project](https://buymeacoffee.com/ezerche)
+
 ## v0.13.0 compact desktop release
 
 The four-minute pre-change baseline used the v0.12 engine with extra aggregate reporting. It saw 22 switches, 12 valid intervals, a learned CPU baseline of 36% and no CPU alerts. One of three next-app predictions was correct. The observed peak private working set was 876 KiB.

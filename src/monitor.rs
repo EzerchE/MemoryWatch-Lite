@@ -752,7 +752,7 @@ unsafe fn run() -> u32 {
     }
     #[cfg(all(qa, tray, bg_probe))]
     if cfg!(bg_probe) {
-        return background::probe(&mut watch.observer.target);
+        return background::probe(&mut watch.observer.target, &mut watch.observer.model);
     }
     #[cfg(all(qa, tray, idle_probe))]
     if cfg!(idle_probe) {
@@ -829,7 +829,7 @@ unsafe fn run() -> u32 {
     }
     let mut name = [0u16; 64];
     let event = if cfg!(qa) {
-        r"Local\MemoryWatchLite.Test.v13"
+        r"Local\MemoryWatchLite.Test.v14"
     } else {
         r"Local\MemoryWatchLite.Public.v1"
     };

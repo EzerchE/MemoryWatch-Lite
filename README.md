@@ -1,4 +1,4 @@
-# MemoryWatch Lite v0.13.0
+# MemoryWatch Lite v0.14.0
 
 A lightweight Windows performance assistant. It learns which apps you switch between, checks memory pressure and can give Windows room to favor active work. Choose portable mode or install for your account. No account, service or browser extension.
 
@@ -10,7 +10,7 @@ Exit any older monitor. Download **MemoryWatchLite.exe** to a writable local fol
 
 - **Portable** runs from the current folder and makes no startup entry. Each manual launch of the downloaded file offers the choice again.
 - **Install for this user** copies the EXE to %LOCALAPPDATA%\MemoryWatchLite Desktop and runs that copy. Tick **Start at Windows sign-in** if desired. The installed copy opens directly.
-- **Settings** contains sign-in, app learning, CPU alerts, memory hints and optional background assistance. In portable mode choose **Install and start at sign-in** to enable startup. Sign-in is persistent. Learning and alert controls apply to this session.
+- **Settings** contains sign-in, app learning, CPU alerts, memory hints, automatic optimization and exclusions. In portable mode choose **Install and start at sign-in** to enable startup. Sign-in is persistent. Learning and alert controls apply to this session.
 - **Status** shows CPU load, memory headroom, switch predictions, About and License. Opening the menu ends any temporary priority hints early.
 - **Remove** by disabling sign-in from the installed copy, choosing **Exit** and deleting that EXE. Setup never overwrites existing files. Only confirmed, recognized older MemoryWatch startup entries can be migrated.
 
@@ -26,11 +26,15 @@ With learning enabled, Live compares system-wide CPU load between foreground swi
 
 The menu shows the learned average and qualifying episodes. Quiet desktops with no app switches may miss a sustained load. A warning is a prompt to check Task Manager, not attribution to an app. No process is changed by an alert.
 
-## Optional background assistance
+## Automatic background optimization
 
-Off by default. Under **Settings**, select **Choose a background app** and switch to a supported app within 30 seconds. Confirm the executable and process ID. Only choose an idle app with no ongoing work. Minimize all of its windows. Supported names include Notepad, Paint, Calculator, Photos, Character Map, SumatraPDF and IrfanView. Eligibility depends on executable name and Windows permissions.
+**Settings → Automatic optimization** is on by default. **Settings → Excluded apps** lets you check any supported app to protect it from background priority changes. Uncheck to allow future evaluation. Other programs, including browsers, IDEs, terminals and services, are outside the automatic list. Exclusion affects optimization. Switch learning has a separate control.
 
-When available RAM falls to 5% of physical capacity (threshold limited to 128–1024 MiB), Live checks the selected instance. It skips the current or predicted next app. After 15 seconds with unchanged CPU and I/O counters it can lower that process's memory priority for ten seconds. Activity, returning to the app or opening the menu requests early restoration. The cooldown is two minutes. Use **Remove** in the tray menu to forget the selection. Selection ends with the session.
+The monitor remembers one recently focused instance per supported executable, for up to 30 minutes. It recognizes standard Windows, WindowsApps and Program Files locations on drive C for Notepad, Paint, Calculator, Photos, Character Map, SumatraPDF and IrfanView. Unrecognized paths and permission failures are skipped. No continuous process scan runs.
+
+At low headroom (5% of RAM, bounded to 128–1024 MiB), a foreground change or Windows memory signal can start an idle check. All visible windows must be minimized. Live protects the active app and predicted next app. It checks process creation time and requires unchanged CPU and I/O counters for 15 seconds. Only one instance can receive a below-normal memory hint at once, for up to ten seconds under normal scheduling, with a two-minute cooldown. Returning to the app, activity, recovery or opening the menu requests restoration. **Status** shows idle checks and applied hints.
+
+Changing the automatic switch or exclusions saves only a bit mask under HKCU\Software\MemoryWatchLite (BackgroundV1), including in portable mode. The selection applies to the current Windows user across launches. Pause learning to stop discovery and clear recent contexts. No activity history is written.
 
 Windows decides which pages to reclaim. Reading them back can cause delays. A forced monitor exit or failed restore can leave priority lowered until the target exits. Use normal Exit. The program never suspends apps, purges working sets or changes your power plan.
 
@@ -38,8 +42,8 @@ Windows decides which pages to reclaim. Reading them back can cause delays. A fo
 
 Up to 24 normalized executable names and their switch patterns stay in RAM. The menu shows the leading next app and its weighted share. The threshold uses observed system-wide drops in available RAM. Background activity can influence it. No window titles, keystrokes, browsing history, telemetry or activity logs. Only manual updates contact GitHub and its download hosts. Support links open your browser only on request.
 
-Unchecking **Automatic memory hints** stops the monitor's own temporary priority changes. Unchecking **Learn app switches** also removes the background selection and clears the session model. Restarting begins fresh.
+Unchecking **Monitor memory hints** stops the monitor's own temporary priority changes. Unchecking **Learn app switches** also stops automatic optimization and clears the session model. Restarting begins fresh.
 
-The 1–2 MiB design target covers private resident memory. [Measurements](https://github.com/EzerchE/MemoryWatch-Lite/blob/v0.13.0/BENCHMARK.md) describe test conditions and limits. [Developer diagnostics](https://github.com/EzerchE/MemoryWatch-Lite/blob/v0.13.0/DIAGNOSTICS.md) remain in the source repository.
+The 1–2 MiB design target covers private resident memory. [Measurements](https://github.com/EzerchE/MemoryWatch-Lite/blob/v0.14.0/BENCHMARK.md) describe test conditions and limits. [Developer diagnostics](https://github.com/EzerchE/MemoryWatch-Lite/blob/v0.14.0/DIAGNOSTICS.md) remain in the source repository.
 
-[Noncommercial license](https://github.com/EzerchE/MemoryWatch-Lite/blob/v0.13.0/LICENSE) · [Support development](https://buymeacoffee.com/ezerche)
+[Noncommercial license](https://github.com/EzerchE/MemoryWatch-Lite/blob/v0.14.0/LICENSE) · [Support development](https://buymeacoffee.com/ezerche)

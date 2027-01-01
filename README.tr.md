@@ -1,6 +1,6 @@
-# MemoryWatch Lite v0.13.0
+# MemoryWatch Lite v0.14.0
 
-Windows için hafif bir performans yardımcısı. Uygulamalar arasındaki geçişlerinizi öğrenir, bellek baskısını izler ve seçtiğiniz boşta kalan uygulamanın bellek önceliğini kısa süreliğine düşürebilir. Amaç, etkin işlerinize kaynak bırakmaktır.
+Windows için hafif bir performans yardımcısı. Uygulamalar arasındaki geçişlerinizi öğrenir, bellek baskısını izler ve desteklenen boşta kalan uygulamaların bellek önceliğini kısa süreliğine düşürebilir. Amaç, etkin işlerinize kaynak bırakmaktır.
 
 [Windows x64 indir](https://github.com/EzerchE/MemoryWatch-Lite/releases/latest/download/MemoryWatchLite.exe) · [Geliştirmeyi destekle](https://buymeacoffee.com/ezerche) · [English](https://github.com/EzerchE/MemoryWatch-Lite)
 
@@ -26,16 +26,20 @@ Doğrulama başarısızsa güncelleme yapılmaz. Yeni sürüm başlatılamazsa v
 
 Menüde ortalamayı ve olağandışı dönem sayısını görebilirsiniz. Uygulama geçişi yoksa yüksek yük fark edilmeyebilir. Uyarı belirli bir uygulamayı suçlamaz ve çalışan işlemleri değiştirmez.
 
-## İsteğe bağlı arka plan desteği
+## Otomatik arka plan optimizasyonu
 
-Başlangıçta kapalıdır. **Choose a background app** seçeneğine tıklayın ve 30 saniye içinde desteklenen uygulamaya geçin. İşlem adını ve kimliğini doğrulayın. Devam eden işi olmayan tek bir uygulamayı seçin ve pencerelerini simge durumuna küçültün. Not Defteri, Paint, Hesap Makinesi, Fotoğraflar, Karakter Eşlem, SumatraPDF ve IrfanView standart işlem adlarıyla desteklenir. Windows izinleri gereklidir.
+**Settings → Automatic optimization** varsayılan olarak açıktır. **Settings → Excluded apps** altında işaretlediğiniz uygulamanın bellek önceliğine dokunulmaz. İşareti kaldırırsanız uygulama tekrar değerlendirilebilir. Tarayıcılar, geliştirme araçları, terminaller, servisler ve destek listesi dışındaki uygulamalar zaten kapsam dışındadır. Hariç tutma yalnızca öncelik değişikliğini engeller. Öğrenme ayrı bir ayardır.
 
-Kullanılabilir bellek fiziksel kapasitenin %5'ine indiğinde (eşik 128–1024 MiB aralığında tutulur) seçilen işlem kontrol edilir. Etkin veya sırada olduğu tahmin edilen uygulama korunur. CPU ve G/Ç sayaçları 15 saniye değişmezse bellek önceliği 10 saniyeliğine düşürülebilir. Etkinlik, uygulamaya dönüş veya menüyü açma erken geri yüklemeyi tetikler. İki dakika boyunca tekrar uygulanmaz. **Remove** ile seçimi kaldırabilirsiniz. Seçim oturum sonunda silinir.
+İzleyici, son 30 dakikada ön plana gelen desteklenen her EXE için en son görülen tek işlem örneğini hatırlar. Not Defteri, Paint, Hesap Makinesi, Fotoğraflar, Karakter Eşlem, SumatraPDF ve IrfanView için C sürücüsündeki tanınan standart konumları denetler. Bilinmeyen konumları atlar. Sürekli işlem taraması yapmaz.
+
+Kullanılabilir RAM %5 eşiğine indiğinde (128–1024 MiB aralığı), uygulama geçişi veya Windows bellek sinyali bir kontrol başlatabilir. Etkin uygulama ve tahmin edilen sonraki uygulama korunur. Tüm görünür pencereler küçültülmüş olmalı, işlem başlangıç zamanı doğrulanmalı ve CPU ile G/Ç sayaçları 15 saniye değişmemelidir. Bir defada tek işlemin bellek önceliği normal koşullarda en fazla 10 saniye düşürülür. Yeniden uygulama için iki dakika beklenir. Etkinlik, uygulamaya dönüş, bellek durumunun düzelmesi veya menüyü açma erken geri yüklemeyi tetikler. **Status** altında kontrol ve uygulama sayıları görünür.
+
+Tercihi değiştirdiğinizde otomatik optimizasyon anahtarı ve istisnalar, taşınabilir mod dahil, Windows hesabınızda HKCU\Software\MemoryWatchLite altındaki BackgroundV1 değerinde saklanır. Kullanım geçmişi diske yazılmaz.
 
 Windows hangi sayfaların RAM'den çıkarılacağına karar verir. Yeniden okuma gecikmeye yol açabilir. Zorla kapatma veya geri yükleme hatasında düşük öncelik hedef uygulama kapanana kadar kalabilir. Normal çıkış için **Exit** kullanın. Program uygulamaları dondurmaz, çalışma kümelerini boşaltmaz ve güç planını değiştirmez.
 
 ## Öğrenme ve gizlilik
 
-En fazla 24 uygulama adı ve geçiş alışkanlıkları yalnızca RAM'de tutulur. Pencere başlıkları, tuşlar ve adresler okunmaz. Telemetri ve etkinlik günlüğü yoktur. **Automatic memory hints** seçimini kaldırmak izleyicinin kendi öncelik değişikliklerini kapatır. **Learn app switches** seçimini kaldırmak öğrenmeyi durdurur, uygulama seçimini kaldırır ve geçmişi siler. Yeniden başlatıldığında öğrenme sıfırdan başlar.
+En fazla 24 uygulama adı ve geçiş alışkanlıkları yalnızca RAM'de tutulur. Pencere başlıkları, tuşlar ve adresler okunmaz. Telemetri ve etkinlik günlüğü yoktur. **Monitor memory hints** seçimini kaldırmak izleyicinin kendi öncelik değişikliklerini kapatır. **Learn app switches** seçimini kaldırmak öğrenmeyi durdurur, otomatik optimizasyonu durdurur ve geçmişi siler. Yeniden başlatıldığında öğrenme sıfırdan başlar.
 
-[Ölçümler](https://github.com/EzerchE/MemoryWatch-Lite/blob/v0.13.0/BENCHMARK.md) · [Geliştirici araçları](https://github.com/EzerchE/MemoryWatch-Lite/blob/v0.13.0/DIAGNOSTICS.tr.md) · [Ticari olmayan kullanım lisansı](https://github.com/EzerchE/MemoryWatch-Lite/blob/v0.13.0/LICENSE) · [Kahve ısmarla](https://buymeacoffee.com/ezerche)
+[Ölçümler](https://github.com/EzerchE/MemoryWatch-Lite/blob/v0.14.0/BENCHMARK.md) · [Geliştirici araçları](https://github.com/EzerchE/MemoryWatch-Lite/blob/v0.14.0/DIAGNOSTICS.tr.md) · [Ticari olmayan kullanım lisansı](https://github.com/EzerchE/MemoryWatch-Lite/blob/v0.14.0/LICENSE) · [Kahve ısmarla](https://buymeacoffee.com/ezerche)

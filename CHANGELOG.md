@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.14.0
+
+- Replaced manual background selection with automatic discovery of supported foreground instances. Enabled by default.
+- Added persistent **Automatic optimization** and **Excluded apps** settings. Check an app to keep its priority unchanged.
+- Added counts for idle checks and background hints. Retained the single executable and signed updates.
+- [Support development](https://buymeacoffee.com/ezerche)
+
 ## 0.13.0
 
 - Download one executable. The first dialog offers portable mode, per-user installation and optional Windows sign-in.

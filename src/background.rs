@@ -1,36 +1,300 @@
-//! One explicitly selected process instance, never a persistent name rule.
+// Only recently observed foreground instances can become candidates.
 use super::*;
 use tray::wide;
 #[link(name = "user32", kind = "raw-dylib")]
 extern "system" {
     fn GetForegroundWindow() -> H;
-    fn GetWindowThreadProcessId(w: H, p: *mut u32) -> u32;
+    fn GetWindowThreadProcessId(w: H, id: *mut u32) -> u32;
     fn IsIconic(w: H) -> i32;
     fn IsWindowVisible(w: H) -> i32;
     fn EnumWindows(cb: unsafe extern "system" fn(H, H) -> i32, data: H) -> i32;
 }
 unsafe fn pid(w: H) -> u32 {
-    let mut p = 0;
-    GetWindowThreadProcessId(w, &mut p);
-    p
+    let mut id = 0;
+    GetWindowThreadProcessId(w, &mut id);
+    id
 }
 unsafe extern "system" fn hidden(w: H, p: H) -> i32 {
     (IsWindowVisible(w) == 0 || pid(w) != p as u32 || IsIconic(w) != 0) as i32
 }
-fn allowed(name: &str) -> bool {
-    matches!(
-        name,
-        "notepad"
-            | "mspaint"
-            | "paint"
-            | "calculatorapp"
-            | "win32calc"
-            | "photos"
-            | "sumatrapdf"
-            | "i_view64"
-            | "i_view32"
-            | "charmap"
-    )
+// Stable persisted bit positions. Append only. Unknown executables are never eligible.
+const APPS: [(&str, &str); 10] = [
+    ("notepad", "Notepad"),
+    ("mspaint", "Paint (mspaint)"),
+    ("paint", "Paint"),
+    ("calculatorapp", "Calculator"),
+    ("win32calc", "Classic Calculator"),
+    ("photos", "Photos"),
+    ("sumatrapdf", "SumatraPDF"),
+    ("i_view64", "IrfanView 64"),
+    ("i_view32", "IrfanView 32"),
+    ("charmap", "Character Map"),
+];
+const OFF: u32 = 1 << 31;
+const ALL: u32 = (1 << APPS.len()) - 1;
+const FIRST: i32 = 400;
+fn index(name: &str) -> Option<usize> {
+    APPS.iter().position(|a| a.0 == name)
+}
+fn valid_location(i: usize, path: &[u16]) -> bool {
+    if !stem(path).is_some_and(|k| label(&k) == APPS[i].0) {
+        return false;
+    }
+    let pkg = match i {
+        0 => r"C:\Program Files\WindowsApps\Microsoft.WindowsNotepad_",
+        1 | 2 => r"C:\Program Files\WindowsApps\Microsoft.Paint_",
+        3 => r"C:\Program Files\WindowsApps\Microsoft.WindowsCalculator_",
+        5 => r"C:\Program Files\WindowsApps\Microsoft.Windows.Photos_",
+        _ => "",
+    };
+    if !pkg.is_empty() && starts(path, pkg) {
+        return true;
+    }
+    match i {
+        0 => eq(path, r"C:\Windows\System32\notepad.exe") || eq(path, r"C:\Windows\notepad.exe"),
+        1 => eq(path, r"C:\Windows\System32\mspaint.exe"),
+        4 => eq(path, r"C:\Windows\System32\win32calc.exe"),
+        6 => {
+            eq(path, r"C:\Program Files\SumatraPDF\SumatraPDF.exe")
+                || eq(path, r"C:\Program Files (x86)\SumatraPDF\SumatraPDF.exe")
+        }
+        7 => eq(path, r"C:\Program Files\IrfanView\i_view64.exe"),
+        8 => eq(path, r"C:\Program Files (x86)\IrfanView\i_view32.exe"),
+        9 => eq(path, r"C:\Windows\System32\charmap.exe"),
+        _ => false,
+    }
+}
+#[inline(never)]
+unsafe fn identity(h: H, i: usize) -> Option<u64> {
+    let mut path = [0; 512];
+    let mut len = 512;
+    if QueryFullProcessImageNameW(h, 0, path.as_mut_ptr(), &mut len) == 0
+        || !valid_location(i, &path[..len as usize])
+    {
+        return None;
+    }
+    Some(times(h)?.0)
+}
+#[derive(Clone, Copy, Default)]
+struct Seen {
+    window: H,
+    id: u32,
+    born: u64,
+    at: u64,
+}
+impl Seen {
+    unsafe fn minimized(self) -> bool {
+        let fg = GetForegroundWindow();
+        fg != 0
+            && pid(fg) != 0
+            && pid(fg) != self.id
+            && pid(self.window) == self.id
+            && IsIconic(self.window) != 0
+            && IsWindowVisible(self.window) != 0
+            && EnumWindows(hidden, self.id as H) != 0
+    }
+    fn fresh(self, now: u64) -> bool {
+        self.id != 0 && (15000..=1800000).contains(&now.saturating_sub(self.at))
+    }
+}
+pub struct Target {
+    seen: [Seen; APPS.len()],
+    prefs: u32,
+    lease: Lease,
+    slot: usize,
+    cursor: usize,
+    observed: u32,
+    checks: u32,
+}
+impl Target {
+    pub fn load(&mut self) {
+        self.prefs = unsafe { setup::prefs(None) }
+            .filter(|p| p & !(ALL | OFF) == 0)
+            .unwrap_or(OFF | ALL);
+    }
+    pub fn enabled(&self) -> bool {
+        self.prefs & OFF == 0 && !self.lease.failed
+    }
+    fn accepts(&self, i: usize) -> bool {
+        self.enabled() && self.prefs & (1 << i) == 0
+    }
+    pub fn restored(&self) -> bool {
+        self.lease.until == 0
+    }
+    pub fn deadline(&self) -> Option<u64> {
+        (self.lease.next != 0).then_some(self.lease.next)
+    }
+    pub fn counts(&self) -> (u32, u32, u32) {
+        (self.observed, self.checks, self.lease.count)
+    }
+    pub unsafe fn menu(&self, m: H, sub: H, active: bool) {
+        tray::AppendMenuW(
+            m,
+            if !active || self.lease.failed {
+                1
+            } else if self.enabled() {
+                8
+            } else {
+                0
+            },
+            7,
+            wide::<64>("Automatic optimization").as_ptr(),
+        );
+        for (i, (_, title)) in APPS.iter().enumerate() {
+            tray::AppendMenuW(
+                sub,
+                if self.prefs & (1 << i) != 0 { 8 } else { 0 },
+                FIRST as usize + i,
+                wide::<64>(title).as_ptr(),
+            );
+        }
+        tray::AppendMenuW(m, 16, sub as usize, wide::<48>("Excluded apps").as_ptr());
+    }
+    #[cfg(all(qa, setup_probe))]
+    pub unsafe fn test_settings() -> bool {
+        let mut t: Target = zeroed();
+        t.load();
+        if !t.enabled() || !t.accepts(0) {
+            return false;
+        }
+        t.change(0, FIRST);
+        t.change(0, FIRST + 9);
+        let mut restored: Target = zeroed();
+        restored.load();
+        if restored.accepts(0) || restored.accepts(9) || !restored.accepts(1) {
+            return false;
+        }
+        restored.change(0, 7);
+        t.load();
+        if t.enabled() || t.accepts(1) {
+            return false;
+        }
+        t.change(0, 7);
+        restored.load();
+        restored.enabled() && !restored.accepts(0) && !restored.accepts(9)
+    }
+    pub unsafe fn change(&mut self, w: H, item: i32) {
+        let bit = if item == 7 {
+            OFF
+        } else if (FIRST..FIRST + APPS.len() as i32).contains(&item) {
+            1 << (item - FIRST)
+        } else {
+            return;
+        };
+        self.clear();
+        self.prefs ^= bit;
+        if setup::prefs(Some(self.prefs)) != Some(self.prefs) {
+            self.prefs |= OFF;
+            setup::message(
+                w,
+                "Could not save exclusions. Background optimization is off for this session.",
+                false,
+            );
+        }
+    }
+    pub unsafe fn consider(&mut self, window: H, id: u32, name: [u8; 64]) {
+        let Some(i) = index(label(&name)) else {
+            return;
+        };
+        if !self.accepts(i) || window != GetForegroundWindow() || pid(window) != id {
+            return;
+        }
+        self.seen[i] = Seen::default();
+        let h = OpenProcess(0x1000, 0, id);
+        if h == 0 {
+            return;
+        }
+        if let Some(born) = identity(h, i) {
+            self.seen[i] = Seen {
+                window,
+                id,
+                born,
+                at: GetTickCount64(),
+            };
+            self.observed = self.observed.saturating_add(1);
+        }
+        CloseHandle(h);
+    }
+    pub unsafe fn restore(&mut self) {
+        self.lease.restore();
+        if self.lease.handle != 0
+            && (self.restored() || WaitForSingleObject(self.lease.handle, 0) == 0)
+        {
+            CloseHandle(self.lease.handle);
+            self.lease.handle = 0;
+            self.lease.next = 0;
+            self.lease.until = 0;
+        }
+    }
+    pub unsafe fn clear(&mut self) {
+        self.restore();
+        self.seen.fill(Seen::default());
+    }
+    fn eligible(&self, i: usize, now: u64, model: &habits::Model) -> bool {
+        if !self.accepts(i) || !self.seen[i].fresh(now) {
+            return false;
+        }
+        let mut key = [0; 64];
+        let b = APPS[i].0.as_bytes();
+        key[..b.len()].copy_from_slice(b);
+        !model.protected(&key, now)
+    }
+    pub unsafe fn tick(&mut self, model: &habits::Model) {
+        if !self.enabled() {
+            self.restore();
+            return;
+        }
+        let now = GetTickCount64();
+        if self.lease.handle == 0 {
+            if now < self.lease.cooldown
+                || !self.seen.iter().any(|s| s.id != 0)
+                || !Lease::tight(performance::transition())
+            {
+                return;
+            }
+            for offset in 0..APPS.len() {
+                let i = (self.cursor + offset) % APPS.len();
+                if !self.eligible(i, now, model) {
+                    continue;
+                }
+                let app = self.seen[i];
+                if !app.minimized() {
+                    continue;
+                }
+                let rights = if cfg!(qa) { 0x101400 } else { 0x101600 };
+                let h = OpenProcess(rights, 0, app.id);
+                if h == 0 {
+                    continue;
+                }
+                if identity(h, i) != Some(app.born) || priority(h) != Some(5) {
+                    CloseHandle(h);
+                    continue;
+                }
+                self.slot = i;
+                self.cursor = (i + 1) % APPS.len();
+                self.lease.handle = h;
+                self.checks = self.checks.saturating_add(1);
+                break;
+            }
+        }
+        if self.lease.handle == 0 {
+            return;
+        }
+        let app = self.seen[self.slot];
+        if !self.eligible(self.slot, now, model)
+            || WaitForSingleObject(self.lease.handle, 0) != 258
+            || !Lease::tight(performance::transition())
+            || !app.minimized()
+            || times(self.lease.handle).map(|x| x.0) != Some(app.born)
+        {
+            self.restore();
+            return;
+        }
+        self.lease.step(now);
+        if self.lease.next == 0 {
+            self.restore();
+        }
+    }
 }
 unsafe fn priority(h: H) -> Option<u32> {
     let mut v = 0;
@@ -43,112 +307,17 @@ unsafe fn activity(h: H) -> Option<[u64; 4]> {
     }
     Some([times(h)?.1, io[0], io[1], io[2]])
 }
-pub struct Target {
+
+struct Lease {
     handle: H,
-    window: H,
-    id: u32,
-    name: [u8; 64],
     next: u64,
     until: u64,
     cooldown: u64,
     baseline: [u64; 4],
-    armed: u64,
     failed: bool,
     count: u32,
 }
-impl Target {
-    pub fn restored(&self) -> bool {
-        self.until == 0
-    }
-    pub fn deadline(&self) -> Option<u64> {
-        (self.next != 0).then_some(self.next)
-    }
-    pub unsafe fn menu(&self, m: H) {
-        let mut buf = [0; 160];
-        let mut text = Text {
-            buf: &mut buf,
-            len: 0,
-        };
-        if self.handle != 0 {
-            let _ = write!(
-                text,
-                "{} {} (PID {}) | {} hints",
-                if self.failed {
-                    "Retry restore for"
-                } else {
-                    "Remove"
-                },
-                label(&self.name),
-                self.id,
-                self.count
-            );
-        } else if self.armed > GetTickCount64() {
-            let _ = write!(text, "Cancel background app selection");
-        } else {
-            let _ = write!(text, "Choose a background app...");
-        }
-        tray::AppendMenuW(
-            m,
-            0,
-            7,
-            wide::<160>(core::str::from_utf8(&text.buf[..text.len]).unwrap_or("Background app"))
-                .as_ptr(),
-        );
-    }
-    pub unsafe fn choose(&mut self, w: H) {
-        if self.handle != 0 || self.armed > GetTickCount64() {
-            self.clear();
-            return;
-        }
-        if setup::message(w,"Switch within 30 seconds to a supported viewer or utility such as Notepad, Paint or SumatraPDF. You will be asked to confirm the exact process. Only choose an idle app without ongoing work. Continue?",true){
-            self.armed=GetTickCount64()+30000;
-        }
-    }
-    pub unsafe fn consider(&mut self, window: H, id: u32, name: [u8; 64]) {
-        if self.handle != 0
-            || self.armed <= GetTickCount64()
-            || !allowed(label(&name))
-            || window != GetForegroundWindow()
-        {
-            return;
-        }
-        self.armed = 0;
-        let h = OpenProcess(0x1400 | 0x200 | 0x100000, 0, id);
-        if h == 0 || pid(window) != id || priority(h) != Some(5) {
-            if h != 0 {
-                CloseHandle(h);
-            }
-            setup::message(0, "Cannot safely manage this instance.", false);
-            return;
-        }
-        let mut buf = [0; 370];
-        let mut text = Text {
-            buf: &mut buf,
-            len: 0,
-        };
-        let _=write!(text,"Allow temporary lower memory priority for {}.exe (PID {}) for this session? Only when minimized and idle under memory pressure. This affects the whole process. A forced monitor exit may leave it lowered until that app exits.",label(&name),id);
-        if setup::message(
-            0,
-            core::str::from_utf8(&text.buf[..text.len]).unwrap_or(""),
-            true,
-        ) && pid(window) == id
-            && times(h).is_some()
-        {
-            self.handle = h;
-            self.window = window;
-            self.id = id;
-            self.name = name;
-        } else {
-            CloseHandle(h);
-        }
-    }
-    unsafe fn minimized(&self) -> bool {
-        pid(self.window) == self.id
-            && IsIconic(self.window) != 0
-            && IsWindowVisible(self.window) != 0
-            && pid(GetForegroundWindow()) != self.id
-            && EnumWindows(hidden, self.id as H) != 0
-    }
+impl Lease {
     pub unsafe fn restore(&mut self) {
         self.next = 0;
         if self.until == 0 {
@@ -171,35 +340,6 @@ impl Target {
             }
         }
         self.until = 0;
-    }
-    pub unsafe fn clear(&mut self) {
-        self.restore();
-        if self.handle != 0 {
-            if self.until != 0 && WaitForSingleObject(self.handle, 0) != 0 {
-                return;
-            }
-            CloseHandle(self.handle);
-        }
-        *self = zeroed();
-    }
-    pub unsafe fn tick(&mut self, model: &habits::Model) {
-        if self.handle == 0 {
-            return;
-        }
-        let now = GetTickCount64();
-        if WaitForSingleObject(self.handle, 0) == 0 {
-            self.clear();
-            return;
-        }
-        if self.failed
-            || !self.minimized()
-            || model.protected(&self.name, now)
-            || !Self::tight(performance::transition())
-        {
-            self.restore();
-            return;
-        }
-        self.step(now);
     }
     fn tight(s: performance::Snapshot) -> bool {
         s.total != 0 && s.available <= s.reserve(0)
@@ -240,6 +380,9 @@ impl Target {
             return;
         }
         self.cooldown = now + 120000;
+        if cfg!(qa) && !cfg!(bg_probe) {
+            return;
+        }
         if SetProcessInformation(h, 0, &4, 4) == 0 {
             self.failed = true;
             return;
@@ -258,7 +401,7 @@ impl Target {
 // An isolated, explicitly supplied idle fixture. The test supplies pressure and
 // window state without moving the user's focus or consuming system memory.
 #[cfg(all(qa, bg_probe))]
-pub unsafe fn probe(t: &mut Target) -> u32 {
+pub unsafe fn probe(t: &mut Target, model: &mut habits::Model) -> u32 {
     let mut val = [0u16; 16];
     let n = setup::GetEnvironmentVariableW(
         wide::<32>("MWL_IDLE_FIXTURE").as_ptr(),
@@ -285,32 +428,87 @@ pub unsafe fn probe(t: &mut Target) -> u32 {
     {
         return 62;
     }
+    model.clear();
+    let mut key = [0u8; 64];
+    key[0] = b'x';
+    model.event(key, 20000, 20000, performance::Snapshot::default());
+    t.seen[0] = Seen {
+        window: 1,
+        id,
+        born: 1,
+        at: 1,
+    };
+    if !t.eligible(0, 20000, &model) || t.eligible(0, 2, &model) || t.eligible(0, 2000000, &model) {
+        return 67;
+    }
+    t.prefs = 1;
+    if t.eligible(0, 20000, &model) {
+        return 68;
+    }
+    t.prefs = OFF;
+    if t.eligible(0, 20000, &model) {
+        return 69;
+    }
+    t.prefs = 0;
+    let mut pad = [0; 64];
+    pad[..7].copy_from_slice(b"notepad");
+    for i in 1..=8 {
+        let now = 20000 + i * 1000;
+        model.event(
+            if i % 2 == 1 { pad } else { key },
+            now,
+            now,
+            performance::Snapshot::default(),
+        );
+        if i % 2 == 1 && t.eligible(0, now, &model) {
+            return 70;
+        }
+    }
+    if t.eligible(0, 28000, &model)
+        || !valid_location(0, &wide::<64>(r"C:\Windows\System32\notepad.exe")[..31])
+        || valid_location(
+            0,
+            &wide::<64>(r"X:\untrusted\notepad.exe")[..r"X:\untrusted\notepad.exe".len()],
+        )
+    {
+        return 71;
+    }
+    let t = &mut t.lease;
     t.handle = h;
-    t.id = id;
     let mut s = performance::Snapshot::default();
     s.total = 8000;
     s.available = 500;
-    if Target::tight(s) || allowed("explorer") || !allowed("notepad") {
+    if Lease::tight(s) || index("explorer").is_some() || index("notepad").is_none() {
         return 63;
     }
     s.available = 300;
-    if !Target::tight(s) {
+    if !Lease::tight(s) {
         return 64;
+    }
+    // A changed operation counter must cancel the idle check.
+    t.step(1000);
+    t.baseline[1] = t.baseline[1].wrapping_add(1);
+    t.step(16000);
+    if t.next != 0 || priority(h) != Some(5) || t.count != 0 {
+        return 72;
     }
     let event = CreateEventW(0, 1, 0, core::ptr::null());
     t.step(GetTickCount64());
     WaitForSingleObject(event, 15100);
     t.step(GetTickCount64());
     if t.count != 1 || priority(h) != Some(4) {
-        t.clear();
+        t.restore();
+        CloseHandle(h);
         return 65;
     }
     for _ in 0..5 {
         WaitForSingleObject(event, 2010);
         t.step(GetTickCount64());
     }
-    let ok = t.until == 0 && priority(h) == Some(5) && !t.failed;
-    t.clear();
+    t.step(GetTickCount64());
+    let ok = t.count == 1 && t.next == 0 && t.until == 0 && priority(h) == Some(5) && !t.failed;
+    t.restore();
+    CloseHandle(h);
     CloseHandle(event);
     if ok {
         0
