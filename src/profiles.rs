@@ -14,9 +14,36 @@ struct Lane {
     losses: u8,
     flat: u8,
     last: u8,
+    days: u32,
 }
 
+pub const RETURN_BYTES: usize = (COUNT + DYNAMIC) * 2 * 4;
+const MASK: u32 = (1 << (2 * followup::DAYS)) - 1;
+
 impl Lane {
+    // Two bits per UTC intervention day. Worst matched return wins that day.
+    fn recent(self, now: u32) -> u32 {
+        let gap = (now / 1440).wrapping_sub(self.at / 1440);
+        if gap >= followup::DAYS as u32 { 0 } else { (self.days << (2 * gap)) & MASK }
+    }
+
+    fn returned(&mut self, result: ResultKind) {
+        let code = match result {
+            ResultKind::Better => 1,
+            ResultKind::Flat => 2,
+            ResultKind::Worse => 3,
+            ResultKind::Unknown => return,
+        };
+        self.days = (self.days & !3) | (self.days & 3).max(code);
+    }
+
+    fn evidence(self, now: u32) -> (u32, u32, u32) {
+        let bits = self.recent(now);
+        let lo = bits & 0x55555555;
+        let hi = (bits >> 1) & 0x55555555;
+        ((lo & !hi).count_ones(), (hi & !lo).count_ones(), (hi & lo).count_ones())
+    }
+
     fn live(self, now: u32) -> bool {
         self.at != 0 && now.wrapping_sub(self.at) < MONTH && (1..=4).contains(&self.last)
             && self.wins.max(self.losses).max(self.flat) <= 15
@@ -29,6 +56,7 @@ impl Lane {
             self.losses /= 2;
             self.flat /= 2;
         }
+        self.days = self.recent(now);
         self.at = now;
         self.last = match result {
             ResultKind::Better => { self.wins += 1; 1 }
@@ -46,10 +74,12 @@ impl Lane {
             3 => 360 * (self.losses as u32).clamp(1, 4),
             _ => 30,
         };
+        let (good, flat, bad) = self.evidence(now);
+        let wait = wait.max(if bad > 0 { 1440 } else if flat >= 2 { 240 } else { 0 });
         // Time is stored in whole minutes. Round restart backoff upward.
         if now - self.at <= wait { return None; }
         let net = self.wins.saturating_sub(3 * self.losses + self.flat);
-        Some(if self.last == 1 && net >= 2 { 30 * net.min(4) as u64 } else { 0 })
+        Some(if self.last == 1 && net >= 2 && good >= flat + 2 && bad == 0 { 30 * net.min(4) as u64 } else { 0 })
     }
 }
 
@@ -65,6 +95,35 @@ pub struct Profiles {
 }
 
 impl Profiles {
+    pub fn follow(&mut self, slot: usize, token: [u8;16], cpu: bool, result: ResultKind) {
+        let lanes = if slot < COUNT { &mut self.lanes[slot] } else {
+            let Some(app) = self.installed.iter_mut().find(|a| token != [0;16] && a.token == token)
+                else { return };
+            &mut app.lanes
+        };
+        let lane = &mut lanes[cpu as usize];
+        let now = minute();
+        if lane.live(now) && now - lane.at <= 31 && result != ResultKind::Unknown {
+            lane.returned(result);
+            self.dirty = true;
+        }
+    }
+
+    pub fn save_returns(&self, data: &mut [u8]) {
+        let apps = self.lanes.iter().chain(self.installed.iter().map(|a| &a.lanes));
+        for (lane, row) in apps.flatten().zip(data.chunks_exact_mut(4)) {
+            row.copy_from_slice(&lane.days.to_le_bytes());
+        }
+    }
+
+    pub fn load_returns(&mut self, data: &[u8]) {
+        let apps = self.lanes.iter_mut().chain(self.installed.iter_mut().map(|a| &mut a.lanes));
+        for (lane, row) in apps.flatten().zip(data.chunks_exact(4)) {
+            let days = u32::from_le_bytes(row.try_into().unwrap());
+            if lane.at != 0 && days <= MASK { lane.days = days; }
+        }
+    }
+
     pub fn encode(&self, data: &mut [u8]) {
         for (lane, b) in self.lanes.iter().flatten().zip(data.chunks_exact_mut(8)) {
             b[..4].copy_from_slice(&lane.at.to_le_bytes());
@@ -77,7 +136,7 @@ impl Profiles {
         let now = minute();
         for (i, (lane, b)) in self.lanes.iter_mut().flatten().zip(data.chunks_exact(8)).enumerate() {
             let l = Lane { at: u32::from_le_bytes(b[..4].try_into().unwrap()),
-                wins: b[4], losses: b[5], flat: b[6], last: b[7] };
+                wins: b[4], losses: b[5], flat: b[6], last: b[7], days: 0 };
             if l.live(now) {
                 *lane = l;
                 self.restored |= 1 << (i / 2);
@@ -170,8 +229,26 @@ pub fn tests() -> bool {
     let mut lane = Lane::default();
     let now = 100000;
     lane.update(now, Better);
+    lane.returned(Better);
+    lane.update(now + 30, Better);
+    lane.returned(Better);
+    if lane.bonus(now + 50) != Some(0) { return false; }
+    lane.update(now + 1440, Better);
+    lane.returned(Better);
+    if lane.bonus(now + 1460) != Some(90) { return false; }
+    lane.returned(Flat);
+    lane.returned(Better);
+    lane.returned(Unknown);
+    if lane.evidence(now + 1440) != (1,1,0) { return false; }
+    lane.update(now + 2880, Better);
+    lane.returned(Flat);
+    if lane.bonus(now + 3000).is_some() { return false; }
+    lane.returned(Worse);
+    if lane.bonus(now + 4000).is_some() || lane.recent(now + 16 * 1440) != 0 { return false; }
+    lane = Lane::default();
+    lane.update(now, Better);
     lane.update(now + 60, Better);
-    if lane.bonus(now + 70).is_some() || lane.bonus(now + 90) != Some(60) {return false;}
+    if lane.bonus(now + 70).is_some() || lane.bonus(now + 90) != Some(0) {return false;}
     lane.update(now + 100, Worse);
     if lane.bonus(now + 460).is_some() || lane.bonus(now + 461) != Some(0)
         || lane.live(now + 100 + MONTH) || lane.live(now) {return false;}
@@ -271,7 +348,7 @@ impl Profiles {
             }
             for (lane, row) in app.lanes.iter_mut().zip(b[16..].chunks_exact(8)) {
                 let l = Lane {at: u32::from_le_bytes(row[..4].try_into().unwrap()),
-                    wins: row[4], losses: row[5], flat: row[6], last: row[7]};
+                    wins: row[4], losses: row[5], flat: row[6], last: row[7], days: 0};
                 if l.live(now) && l.wins + l.losses + l.flat <= 15
                     && match l.last {
                         1 => l.wins > 0,
@@ -368,5 +445,5 @@ pub fn dynamic_tests() -> bool {
         }
     }
     p.load_dynamic(&data);
-    p.dynamic_bonus([10;16], true) == Some(60) && p.dynamic_bonus([10;16], false) == Some(0)
+    p.dynamic_bonus([10;16], true) == Some(0) && p.dynamic_bonus([10;16], false) == Some(0)
 }

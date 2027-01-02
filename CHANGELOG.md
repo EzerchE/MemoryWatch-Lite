@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.43.0
+
+- Learn from 14 UTC days of matched returns per app and resource. Require repeated favorable days for a profile bonus and extend retry delays after weak or adverse returns.
+- Display the return check separately from the immediate outcome in English and Turkish.
+- Migrate v0.42 profiles without inferring past daily results. Add 272 bytes to the local history record.
+
 ## 0.42.0
 
 - Adapt dynamic profile capacity to visible RAM and recent usage. Keep active retry holds and migrate compatible v0.41.0 histories.

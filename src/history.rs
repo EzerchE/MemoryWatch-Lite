@@ -34,7 +34,9 @@ const PROFILES: usize = V37 - 4;
 const V40: usize = V37 + background::profiles::BYTES;
 const INSTALLED: usize = V40 - 4;
 const V41: usize = V40 + 256;
-const LEN: usize = V40 + background::profiles::EXTRA_BYTES;
+const V42: usize = V40 + background::profiles::EXTRA_BYTES;
+const RETURNS: usize = V42 - 4;
+const LEN: usize = V42 + background::profiles::RETURN_BYTES;
 fn intact(b: &[u8]) -> bool {
     let n = b.len();
     ((n == LEGACY && b[..4] == *b"MW17")
@@ -42,7 +44,8 @@ fn intact(b: &[u8]) -> bool {
         || (n == V37 && b[..4] == *b"MW37")
         || (n == V40 && b[..4] == *b"MW40")
         || (n == V41 && b[..4] == *b"MW41")
-        || (n == LEN && b[..4] == *b"MW42")
+        || (n == V42 && b[..4] == *b"MW42")
+        || (n == LEN && b[..4] == *b"MW43")
         || (n == OLD && (b[..4] == *b"MW27" || b[..4] == *b"MW30")))
         && checksum(&b[..n - 4]).to_le_bytes() == b[n - 4..]
 }
@@ -369,7 +372,8 @@ impl focus::Observer {
         }
         let ram = ram_mib / 1024;
         let same_device = ram != 0 && ram.to_le_bytes() == b[842..846];
-        let dynamic = b[..4] == *b"MW41" || b[..4] == *b"MW42";
+        let returns = b[..4] == *b"MW43";
+        let dynamic = returns || b[..4] == *b"MW41" || b[..4] == *b"MW42";
         let profiles = b[..4] == *b"MW40" || dynamic;
         let has_boot = b[..4] == *b"MW37" || profiles;
         let power = b[..4] == *b"MW34" || has_boot;
@@ -382,8 +386,9 @@ impl focus::Observer {
                 self.target.profiles.decode(&b[PROFILES..INSTALLED]);
             }
             if dynamic {
-                let end = if b[..4] == *b"MW41" {V41} else {LEN};
+                let end = if b[..4] == *b"MW41" {V41} else {V42};
                 self.target.profiles.load_dynamic(&b[INSTALLED..end - 4]);
+                if returns { self.target.profiles.load_returns(&b[RETURNS..LEN-4]); }
                 self.target.profiles.trim_capacity();
             }
         }
@@ -407,7 +412,7 @@ impl focus::Observer {
         }
         let mut b = [0; LEN];
         h.roll(day());
-        b[..4].copy_from_slice(b"MW42");
+        b[..4].copy_from_slice(b"MW43");
         b[4..8].copy_from_slice(&h.today.to_le_bytes());
         self.model.export(&mut b[8..776]);
         self.target.export(0, &mut b[776..806]);
@@ -425,7 +430,8 @@ impl focus::Observer {
         self.energy.startup.encode(&mut b[BOOT..PROFILES]);
         self.target.profiles.encode(&mut b[PROFILES..INSTALLED]);
         self.target.profiles.trim_capacity();
-        self.target.profiles.save_dynamic(&mut b[INSTALLED..LEN - 4]);
+        self.target.profiles.save_dynamic(&mut b[INSTALLED..RETURNS]);
+        self.target.profiles.save_returns(&mut b[RETURNS..LEN-4]);
         self.target.profiles.dirty = false;
         let check = checksum(&b[..LEN - 4]);
         b[LEN - 4..].copy_from_slice(&check.to_le_bytes());
@@ -531,6 +537,7 @@ pub unsafe fn probe(o: &mut focus::Observer) -> u32 {
         o.energy.fixture(day());
         let Some(token) = background::identity_key::fixture() else {return 131;};
         o.target.profiles.outcome(background::COUNT, token, true, benefit::ResultKind::Worse);
+        o.target.profiles.follow(background::COUNT, token, true, benefit::ResultKind::Worse);
         o.target.profiles.record(0, true, benefit::ResultKind::Worse);
         o.target.profiles.record(2, false, benefit::ResultKind::Flat);
         for _ in 0..3 {
@@ -606,6 +613,18 @@ unsafe fn verify(o: &mut focus::Observer, a: [u8; 64], b: [u8; 64], raw: &mut [u
     o.energy.startup.begin(0);
     o.energy.startup.sample(0, Some(true), None, false, day());
     if o.energy.startup.typical != 30 { return 126; }
+    let mut saved = [0; background::profiles::RETURN_BYTES];
+    o.target.profiles.save_returns(&mut saved);
+    if saved.iter().all(|&v| v == 0) || saved != raw[RETURNS..LEN-4] {return 137;}
+    raw[RETURNS] ^= 1;
+    if intact(raw) {return 138;}
+    raw[..4].copy_from_slice(b"MW42");
+    let prev = checksum(&raw[..RETURNS]);
+    raw[RETURNS..V42].copy_from_slice(&prev.to_le_bytes());
+    if !write_record(&raw[..V42]) || !o.restore_history()
+        || o.target.profiles.dynamic_bonus(token,true).is_some() {return 139;}
+    o.target.profiles.save_returns(&mut saved);
+    if saved.iter().any(|&v| v != 0) {return 140;}
     raw[..4].copy_from_slice(b"MW41");
     let prev = checksum(&raw[..V41-4]);
     raw[V41-4..V41].copy_from_slice(&prev.to_le_bytes());

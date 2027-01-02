@@ -582,7 +582,20 @@ unsafe fn trial_band(dc: H, v: &View, body: H, bold: H) {
     };
     block(dc, 18, y+11, 3, 64, color);
     label(dc, bold, x, y+7, 212, 0x392719, l("Last intervention", "Son müdahale"), 0);
-    label(dc, bold, 380, y+7, 590, color, result, 2);
+    if v.active {
+        if let Some(effect) = a.follow {
+            let (msg, ink) = match effect {
+                Better if a.cpu => (l("Return responsive", "Dönüş sorunsuz"), 0x496900),
+                Better => (l("RAM gain held", "RAM kazancı korundu"), 0x496900),
+                Flat if a.result == Better => (l("RAM rebounded", "RAM tekrar arttı"), 0x935808),
+                Flat => (l("Return unchanged", "Dönüşte fark yok"), 0x705846),
+                Worse => (l("Adverse trial", "Olumsuz deneme"), 0x2b23b1),
+                Unknown => (l("Return unclear", "Dönüş belirsiz"), 0x705846),
+            };
+            label(dc, body, 180, y+7, 389, ink, msg, 1);
+        }
+    }
+    label(dc, bold, 390, y+7, 590, color, result, 2);
     let mut buf = [0; 160];
     let mut t = Text {buf: &mut buf, len: 0};
     let text = |t: &Text| {
@@ -869,6 +882,7 @@ pub unsafe fn test(o: &focus::Observer) -> bool {
     demo.latest.started = 1;
     demo.latest.name[..10].copy_from_slice(b"Reader.exe");
     demo.latest.result = benefit::ResultKind::Better;
+    demo.latest.follow = Some(benefit::ResultKind::Better);
     demo.latest.readings = [98304, 91136];
     VIEW = Some(demo);
     #[link(name = "user32", kind = "raw-dylib")]

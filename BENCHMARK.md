@@ -6,6 +6,20 @@ Compare matched workloads with and without each change on the same hardware, wit
 
 These are evaluation criteria. Live does not time user actions or collect system-wide disk traces.
 
+## v0.43.0 learning from returns
+
+An isolated Rust monitor ran on a live Windows desktop on AC for 120 seconds. The offline sign-in argument simulated startup without a reboot. Three scans matched 239 process observations and the system settled after 32 seconds. The passive trial made no changes to other programs.
+
+| Trial | Mean private resident KiB | Peak sampled KiB | Peak commit KiB | CPU ms |
+|---|---:|---:|---:|---:|
+| Simulated sign-in, 120 s | 1374 | 1628 | 2268 | 359.4 |
+| Visible panel, 50 s within that run | 1554 | 1628 | 2268 | 140.6 |
+| Manual launch, panel closed, 20 s | 1492 | 1492 | 2040 | 15.6 |
+
+CPU averaged 0.30% of one logical processor over 120 seconds. Private resident samples stayed under 2 MiB. Commit is a separate metric and exceeded 2 MiB. The x64 EXE is 232,448 bytes. The first pre-release manifest check exited 22. The retry succeeded in 376 ms with 31.25 ms CPU, 12,988 KiB peak total working set and 2,796 KiB sampled commit in the short-lived updater.
+
+The controlled idle process showed no clear gain and its priority was restored. Tests used a simulated clock for repeated same-day results, multi-day credit, flat and adverse cooldowns and expiry. Separate processes exercised saved daily evidence, checksum rejection and migration from v0.42.0. The 14-day policy was tested with fixtures. This short desktop run cannot establish long-term savings or faster application returns.
+
 ## v0.42.0 adaptive profile capacity and intervention results
 
 A 120-second isolated run on a live Windows desktop on AC used the offline sign-in argument. This simulated sign-in without a reboot. Windows reported 7,975 MiB of RAM, selecting the 6–12 profile range. Three scans matched 233 process observations. The monitor settled after 31 seconds. There was no sustained anomaly, natural background trial or verified speedup.

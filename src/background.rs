@@ -313,6 +313,7 @@ pub struct Latest {
     pub started: u64,
     pub cpu: bool,
     pub running: bool,
+    pub follow: Option<benefit::ResultKind>,
     pub result: benefit::ResultKind,
     pub readings: [u32; 2],
 }
@@ -420,6 +421,10 @@ impl Target {
                     .assess(followup::Baseline::sample(h), t.mode == 1, t.effect, stall);
             a.trial.effect = effect;
             history.record_return(slot);
+            self.profiles.follow(i, t.token, t.mode == 1, effect);
+            if self.latest.started == t.start {
+                self.latest.follow = Some(effect);
+            }
         }
         CloseHandle(h);
         if !active {
