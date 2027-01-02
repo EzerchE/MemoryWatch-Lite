@@ -455,7 +455,7 @@ pub unsafe fn probe(o: &mut focus::Observer) -> u32 {
     a[0] = b'a';
     let mut b = a;
     b[0] = b'b';
-    if !services::test_hosts() || !impact::tests() {
+    if !evidence::tests() || !services::test_hosts() || !impact::tests() {
         return 119;
     }
     let mut raw = [0; LEN];

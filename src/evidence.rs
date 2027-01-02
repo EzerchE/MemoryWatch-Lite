@@ -1,0 +1,224 @@
+//! Read-only, bounded incident attribution. All evidence expires with this process.
+use super::*;
+
+const CAP: usize = 384;
+
+#[derive(Clone, Copy, Default)]
+struct Point {
+    pid: u32,
+    born: u64,
+    cpu: u64,
+    mib: u32,
+    core: u32,
+    growth: u32,
+}
+
+impl Point {
+    fn compare(&mut self, old: Self, ms: u64) -> (u32, u32) {
+        if self.pid != old.pid || self.born == 0 || self.born != old.born
+            || !(15000..=45000).contains(&ms) || self.cpu < old.cpu {
+            return (0, 0);
+        }
+        // GetProcessTimes counts 100 ns units. 100% means one logical CPU.
+        self.core = ((self.cpu - old.cpu) / (ms * 100)).min(100000) as u32;
+        if old.mib != u32::MAX && self.mib != u32::MAX {
+            self.growth = self.mib.saturating_sub(old.mib);
+        }
+        let cpu = self.core.min(old.core);
+        let growth = self.growth.min(old.growth);
+        (if cpu >= 25 {cpu} else {0}, if growth >= 16 {growth} else {0})
+    }
+}
+
+#[derive(Clone, Copy, Default)]
+struct Hit {
+    pid: u32,
+    born: u64,
+    score: u32,
+    name: [u16; 32],
+    kind: u8,
+    at: u64,
+}
+
+impl Hit {
+    fn rank(&mut self, p: Point, score: u32, name: &[u16], now: u64) {
+        if score > self.score {
+            self.pid = p.pid;
+            self.born = p.born;
+            self.score = score;
+            self.at = now;
+            self.name.copy_from_slice(&name[..32]);
+        }
+    }
+    unsafe fn identify(&mut self, list: Option<&services::List>) {
+        if self.score == 0 { return; }
+        let Some(list) = list else { return };
+        let h = OpenProcess(0x1000, 0, self.pid);
+        if h == 0 { return; }
+        let valid = times(h).is_some_and(|(born, _)| born == self.born);
+        CloseHandle(h);
+        if valid { self.kind = list.identity(self.pid, &mut self.name); }
+    }
+    fn describe(&self, t: &mut Text, now: u64, cpu: bool) {
+        if self.score == 0 || now.saturating_sub(self.at) > 600000 {
+            let _ = local_write!(t, "Insufficient evidence", "Yetersiz veri");
+            return;
+        }
+        let kind = match self.kind {
+            1 => loc!("Service", "Hizmet"),
+            2 => loc!("Shared host", "Ortak işlem"),
+            _ => loc!("Process", "İşlem"),
+        };
+        let _ = write!(t, "{} ", kind);
+        for c in core::char::decode_utf16(self.name.iter().copied().take_while(|&v| v != 0)) {
+            let c = c.unwrap_or('?');
+            let _ = write!(t, "{}", if c.is_control() { '?' } else { c });
+        }
+        if !self.name.contains(&0) { let _ = write!(t, "…"); }
+        if cpu {
+            let _ = local_write!(t, " ≥{}% of one core", " ≥%{} tek çekirdek", self.score);
+        } else {
+            let _ = local_write!(t, " +{} MiB or more per interval", " aralık başına en az +{} MiB", self.score);
+        }
+    }
+}
+
+pub struct Monitor {
+    points: [[Point; CAP]; 2],
+    bank: usize,
+    len: usize,
+    last: u64,
+    current: [Hit; 2],
+    opening: [Hit; 2],
+    events: [Hit; 2],
+    active: [bool; 2],
+    pub scans: u32,
+    pub matched: u32,
+}
+
+impl Monitor {
+    pub fn reset(&mut self) {
+        // Only integer fields and booleans. Clear names as soon as learning stops.
+        unsafe { core::ptr::write_bytes(self, 0, 1); }
+    }
+
+    #[inline(never)]
+    unsafe fn collect(&mut self, now: u64) -> [Hit; 2] {
+        let mut best = [Hit::default(); 2];
+        let snap = CreateToolhelp32Snapshot(2, 0);
+        if snap == -1 {
+            self.len = 0;
+            return best;
+        }
+        let dt = now.saturating_sub(self.last);
+        let mut n = 0;
+        let mut e: Entry = zeroed();
+        e.size = size_of::<Entry>() as u32;
+        let mut ok = Process32FirstW(snap, &mut e);
+        let me = GetCurrentProcessId();
+        while ok != 0 && n < CAP {
+            if e.pid > 4 && e.pid != me {
+                let h = OpenProcess(0x1000, 0, e.pid);
+                if h != 0 {
+                    if let Some((born, cpu)) = times(h) {
+                        let mut m: Mem = zeroed();
+                        m.cb = size_of::<Mem>() as u32;
+                        let mib = if K32GetProcessMemoryInfo(h, &mut m, m.cb) != 0 {
+                            (m.private_ws as u64 / M) as u32
+                        } else { u32::MAX };
+                        let mut p = Point { pid: e.pid, born, cpu, mib, ..Default::default() };
+                        if let Some(old) = self.points[self.bank][..self.len].iter()
+                            .find(|v| v.pid == p.pid && v.born == born) {
+                            let (c, g) = p.compare(*old, dt);
+                            self.matched = self.matched.saturating_add(1);
+                            best[0].rank(p, c, &e.name, now);
+                            best[1].rank(p, g, &e.name, now);
+                        }
+                        self.points[1-self.bank][n] = p;
+                        n += 1;
+                    }
+                    CloseHandle(h);
+                }
+            }
+            ok = Process32NextW(snap, &mut e);
+        }
+        CloseHandle(snap);
+        self.bank = 1-self.bank;
+        self.len = n;
+        self.last = now;
+        self.scans += 1;
+        best
+    }
+
+    pub unsafe fn tick(&mut self, now: u64, opening: bool, e: &energy::Energy, pressure: bool) {
+        let flags = [e.load.is_some_and(|v| v >= 85), pressure];
+        let sustained = [e.health.cpu.sustained(), e.health.memory.sustained()];
+        if !opening && !flags[0] && !flags[1] {
+            self.len = 0;
+            self.active = flags;
+            return;
+        }
+        if now.saturating_sub(self.last) > 45000 { self.active = [false; 2]; }
+        let mut hits = self.collect(now);
+        let list = if hits.iter().any(|h| h.score > 0) { services::List::get() } else { None };
+        for i in 0..2 {
+            let h = &mut hits[i];
+            h.identify(list.as_ref());
+            if opening && h.score > self.opening[i].score { self.opening[i] = *h; }
+            if !self.active[i] || !flags[i] { self.current[i] = Hit::default(); }
+            if sustained[i] && h.score > self.current[i].score { self.current[i] = *h; }
+            if sustained[i] { self.events[i] = self.current[i]; }
+        }
+        self.active = flags;
+    }
+
+    pub fn describe(&self, t: &mut Text, now: u64, e: &energy::Energy) {
+        if e.startup.slow {
+            let _ = local_write!(t, "Slow sign-in candidates: ", "Yavaş açılış adayları: ");
+            self.opening[0].describe(t, now, true);
+            let _ = write!(t, " | ");
+            self.opening[1].describe(t, now, false);
+            let _ = writeln!(t);
+        }
+        for (i, count) in [e.health.cpu.episodes, e.health.memory.episodes].iter().enumerate() {
+            if *count == 0 { continue; }
+            let label = if i == 0 {loc!("CPU candidate", "CPU adayı")} else {loc!("RAM candidate", "RAM adayı")};
+            let _ = write!(t, "{}: ", label);
+            self.events[i].describe(t, now, i == 0);
+            let _ = writeln!(t);
+        }
+    }
+}
+
+#[cfg(history_probe)]
+pub fn tests() -> bool {
+    let first = Point { pid: 7, born: 8, mib: 100, ..Default::default() };
+    let mut next = Point { cpu: 45000000, mib: 124, ..first };
+    if next.compare(first, 15000) != (0, 0) { return false; }
+    let mut last = Point { cpu: 82500000, mib: 140, ..first };
+    if last.compare(next, 15000) != (25, 16) { return false; }
+    let mut reused = Point { born: 9, ..last };
+    if reused.compare(next, 15000) != (0, 0) || last.compare(next, 46000) != (0,0) {return false;}
+    let mut missing = Point { mib: u32::MAX, ..first };
+    missing.cpu = next.cpu;
+    if missing.compare(next, 15000) != (0,0) { return false; }
+    let mut hit = Hit::default();
+    let mut name = tray::wide::<32>("viewer.exe");
+    name[31] = 65; // bytes after the terminator must not trigger truncation
+    hit.rank(last, 25, &name, 1000);
+    hit.rank(next, 24, &tray::wide::<32>("other.exe"), 2000);
+    let mut buf = [0; 160];
+    let mut t = Text {buf: &mut buf, len: 0};
+    ui::set(false);
+    hit.describe(&mut t, 1000, true);
+    if &t.buf[..t.len] != "Process viewer.exe ≥25% of one core".as_bytes() {return false}
+    hit.kind = 2;
+    ui::set(true);
+    t.len = 0;
+    hit.describe(&mut t, 2000, false);
+    if !t.buf[..t.len].starts_with("Ortak işlem viewer.exe".as_bytes()) {return false}
+    t.len = 0;
+    hit.describe(&mut t, 601001, false);
+    ui::set(false);
+    &t.buf[..t.len] == b"Yetersiz veri"
+}

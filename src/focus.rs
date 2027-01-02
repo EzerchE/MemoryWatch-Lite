@@ -32,6 +32,7 @@ unsafe extern "system" fn changed(_: H, _: u32, w: H, _: i32, _: i32, _: u32, _:
     }
 }
 pub struct Observer {
+    pub evidence: evidence::Monitor,
     hook: H,
     pub session: u32,
     pub energy: energy::Energy,
@@ -78,6 +79,7 @@ impl Observer {
         self.energy = Default::default();
         self.signals.close();
         self.services.reset();
+        self.evidence.reset();
         self.model.clear();
         self.stalls = Default::default();
     }

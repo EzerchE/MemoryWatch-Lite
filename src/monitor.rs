@@ -131,6 +131,8 @@ mod startup;
 #[cfg(tray)]
 mod focus;
 #[cfg(tray)]
+mod evidence;
+#[cfg(tray)]
 mod followup;
 #[cfg(any(tray, selftest))]
 mod habits;

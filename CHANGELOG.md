@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.38.0
+
+- Show possible process and dedicated-service contributors to slow sign-in, sustained CPU load and memory pressure in English and Turkish.
+- Match PID and creation time, compare two intervals, report shared hosts conservatively and keep evidence local to the session.
+
 ## 0.37.0
 
 - Learn time to sustained low load after automatic launch separately on AC and battery. Show a bilingual warning and compare against the previous median.

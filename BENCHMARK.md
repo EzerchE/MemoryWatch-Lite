@@ -6,6 +6,20 @@ Compare matched workloads with and without each change on the same hardware, wit
 
 These are evaluation criteria. Live does not time user actions or collect system-wide disk traces.
 
+## v0.38.0 process and service evidence
+
+An isolated Windows monitor on battery used the offline sign-in argument on a live desktop for 120 seconds. This simulated automatic launch without a reboot. Eight scans matched 836 process observations across intervals by PID and creation time. These are repeated matches, not unique processes. Load had not settled at the last sample (109 s). There was no learned slow flag, sustained CPU or memory episode, detected freeze or external scheduling action. No real culprit was established. A separate manual trial ran no evidence scans.
+
+| Trial | Mean private resident KiB | Peak sampled KiB | Peak commit KiB | CPU ms |
+|---|---:|---:|---:|---:|
+| Automatic launch path, 120 s | 1605 | 1676 | 2288 | 562.5 |
+| Visible panel, 50 s within that run | 1657 | 1680 | 2288 | 281.3 |
+| Manual, 20 s | 1416 | 1424 | 2036 | 15.6 |
+
+CPU averaged 0.47% of one logical processor during the longer run. Private resident samples met the 1-2 MiB target. Commit exceeded it. Samples cannot exclude transient peaks. The final 210,432-byte release includes a small label truncation fix after timing. A separate transient updater check took 878 ms elapsed and 93.75 ms CPU with 13,096 KiB peak total working set and 2,924 KiB sampled commit.
+
+Controlled tests covered two-interval CPU and memory ranking, reused PIDs, missing memory readings, long gaps, dedicated and shared service identities, bilingual rendering and evidence expiry. Both history probes passed after the label fix. Startup, rollback and update verification passed. The idle comparison was skipped due to unmatched context. No causal attribution or speedup is claimed.
+
 ## v0.37.0 learned time to low load
 
 A 120-second isolated monitor on a live Windows desktop used the offline sign-in argument. This exercises the automatic launch path without rebooting or changing the user's startup entry. On battery the monitor observed settling at 48 seconds. There was no prior baseline in this isolated run. A separate 20-second manual launch collected no startup duration. These measurements do not establish actual Windows boot time or a speedup.

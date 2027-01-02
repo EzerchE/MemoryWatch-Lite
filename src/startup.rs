@@ -23,6 +23,8 @@ pub struct Startup {
 }
 
 impl Startup {
+    #[cfg(tray)]
+    pub fn observing(&self) -> bool { self.start.is_some() }
     pub fn begin(&mut self, now: u64) {
         *self = Self { history: self.history, start: Some(now), last: now, ..Default::default() };
     }

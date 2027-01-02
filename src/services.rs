@@ -71,6 +71,17 @@ impl Drop for List {
     }
 }
 impl List {
+    // 0: process only, 1: one dedicated running service, 2: host only.
+    pub(crate) unsafe fn identity(&self, pid: u32, name: &mut [u16; 32]) -> u8 {
+        let Some(row) = self.rows().iter().find(|r| r.pid == pid && pid != 0) else {return 0};
+        if !self.dedicated(pid) || row.name.is_null() { return 2; }
+        name.fill(0);
+        for (i, c) in name.iter_mut().enumerate() {
+            *c = *row.name.add(i);
+            if *c == 0 { break; }
+        }
+        1
+    }
     pub(crate) fn dedicated(&self, id: u32) -> bool {
         let mut matches = self.rows().iter().filter(|row| row.pid == id);
         id != 0
@@ -159,7 +170,13 @@ pub unsafe fn test_hosts() -> bool {
     if !fixture.dedicated(22) || fixture.dedicated(0) || fixture.dedicated(33) {
         return false;
     }
+    let service = [65u16, 66, 0];
+    rows[0].name = service.as_ptr();
+    let mut name = [0; 32];
+    if fixture.identity(22, &mut name) != 1 || name[..3] != service
+        || fixture.identity(33, &mut name) != 0 {return false;}
     rows[1].pid = 22;
+    if fixture.identity(22, &mut name) != 2 {return false;}
     if fixture.dedicated(22) {
         return false;
     }
