@@ -43,6 +43,9 @@ struct Hit {
 }
 
 impl Hit {
+    fn thermal_id(self,now:u64)->Option<(u32,u64)> {
+        (self.kind==3 && self.at==now && self.pid>4 && self.born!=0 && self.score>=50).then_some((self.pid,self.born))
+    }
     fn rank(&mut self, p: Point, score: u32, name: &[u16], now: u64) {
         if score > self.score {
             self.pid = p.pid;
@@ -107,6 +110,10 @@ fn take_previous(rows:&mut [Point], n:usize, end:&mut usize, current:Point)->Opt
 }
 
 pub struct Monitor {
+    hot: Hit,
+    hot_run: u8,
+    hot_retry: u64,
+    pub hot_matches: u32,
     points: [Point; CAP],
     len: usize,
     last: u64,
@@ -183,7 +190,16 @@ impl Monitor {
         self.meter.sample(now,opening || pressure);
         let flags = [e.load.is_some_and(|v| v >= 85), pressure];
         let sustained = [e.health.cpu.sustained(), e.health.memory.sustained()];
-        if !opening && !flags[0] && !flags[1] {
+        let hot = e.status(now).2 >= 850 || (e.status(now).2 != 0 && e.heat.throttled());
+        self.hot = Hit::default();
+        if !hot || now.saturating_sub(self.last)>45000 { self.hot_run=0; }
+        // At most one extra three-snapshot burst per two minutes after completion.
+        let extra = hot && now >= self.hot_retry;
+        if extra {
+            self.hot_run+=1;
+            if self.hot_run==3 { self.hot_retry=now+120000; self.hot_run=0; }
+        }
+        if !extra && !opening && !flags[0] && !flags[1] {
             self.len = 0;
             self.active = flags;
             return;
@@ -194,12 +210,27 @@ impl Monitor {
         for i in 0..2 {
             let h = &mut hits[i];
             h.identify(list.as_ref());
+            if i==0 && hot && h.score>0 {
+                self.hot=*h;
+                self.hot_matches=self.hot_matches.saturating_add(1);
+            }
             if opening && h.score > self.opening[i].score { self.opening[i] = *h; }
             if !self.active[i] || !flags[i] { self.current[i] = Hit::default(); }
             if sustained[i] && h.score > self.current[i].score { self.current[i] = *h; }
             if sustained[i] { self.events[i] = self.current[i]; }
         }
         self.active = flags;
+    }
+
+    pub fn hot_candidate(&self, now:u64)->Option<(u32,u64)> {
+        self.hot.thermal_id(now)
+    }
+    pub fn describe_hot(&self,t:&mut Text,now:u64) {
+        if self.hot.score!=0 && now.saturating_sub(self.hot.at)<=45000 {
+            let _=local_write!(t,"Possible heat contributor: ","Olası ısı kaynağı: ");
+            self.hot.describe(t,now,true);
+            let _=writeln!(t);
+        }
     }
 
     pub fn opening_candidate(&self, cpu: bool, now: u64) -> (u32,u64,u64) {
@@ -240,6 +271,10 @@ impl Monitor {
 pub fn tests() -> bool {
     if !store_cpu::tests() {return false;}
     let first = Point { pid: 7, born: 8, mib: 100, ..Default::default() };
+    let hot=Hit{kind:3,at:123,pid:7,born:8,score:50,..Default::default()};
+    if hot.thermal_id(123)!=Some((7,8)) || hot.thermal_id(124).is_some()
+        || (Hit{score:49,..hot}).thermal_id(123).is_some()
+        || (0..3).any(|kind|(Hit{kind,..hot}).thermal_id(123).is_some()){return false;}
     let second = Point {pid:8,..first};
     let new = Point {pid:9,..first};
     let mut small = [first, second, Point::default()];

@@ -815,6 +815,8 @@ pub unsafe fn details(o: &focus::Observer) {
     let _=local_write!(t,"CPU kcycles | Context {} / Discovery {} / Service {} / Heat {}\n","CPU bin döngü | Bağlam {} / Keşif {} / Hizmet {} / Isı {}\n",
         d.context_cost.mean,d.discovery_cost.mean,d.service_cost.mean,o.energy.thermal_cost.mean);
     o.energy.devices.describe(&mut t,now);
+    o.evidence.describe_hot(&mut t,now);
+    o.target.describe_cooling(&mut t);
     let h=&o.energy.heat;
     let _=writeln!(t,"{}",if o.energy.status(now).2==0 || h.reason.is_none(){
         loc!("Thermal limit unknown","Isı kısıtlaması bilinmiyor")

@@ -306,6 +306,7 @@ impl Model {
         e: &energy::Energy,
         graph: &impact::Graph,
         evidence: &evidence::Monitor,
+        cool_applied:u32,
         timing:(u32,u32,usize,usize,u64,[u32;6]),
         pairs:(u32,u32),
     ) {
@@ -331,12 +332,15 @@ impl Model {
         write(GetStdHandle(-11i32 as u32), &text.buf[..text.len]);
         text.len=0;
         let (limit,events,hit,fp,miss)=e.heat.metrics();
-        let _=writeln!(text," sensor={} power_events={} cost_context={} cost_discovery={} cost_service={} cost_heat={} cost_saved={} cost_signals={} cost_runs={} temp_cpu={} temp_gpu={} temp_ssd={} temp_board={} hwinfo={} reason_checks={} heat_risk={} heat_limited={} heat_limit={} heat_events={} heat_hits={} heat_false={} heat_missed={} heat_skipped={} heat_filtered={} clock_samples={} clock_min={} clock_max={} heat_compared={} heat_rejected={} heat_censored={} heat_ready={} fallback={}",
+        let _=write!(text," sensor={} power_events={} cost_context={} cost_discovery={} cost_service={} cost_heat={} cost_saved={} cost_signals={} cost_runs={} temp_cpu={} temp_gpu={} temp_ssd={} temp_board={} hwinfo={} reason_checks={} heat_risk={} heat_limited={} heat_limit={} heat_events={} heat_hits={} heat_false={} heat_missed={} heat_skipped={} heat_filtered={} clock_samples={} clock_min={} clock_max={} heat_compared={} heat_rejected={} heat_censored={} heat_ready={} fallback={}",
             e.sensor,e.power_events,stalls.context_cost.mean,stalls.discovery_cost.mean,stalls.service_cost.mean,e.thermal_cost.mean,
             [ &stalls.context_cost,&stalls.discovery_cost,&stalls.service_cost,&e.thermal_cost ].iter().map(|m|m.saved as u64).sum::<u64>(),
             stalls.context_cost.signals,stalls.context_cost.n,
             e.devices.values[0],e.devices.values[1],e.devices.values[2],e.devices.values[3],e.devices.shared_samples,e.heat.checks,e.heat.warnings,e.heat.limited,limit,events,hit,fp,miss,e.heat.skipped,e.heat.filtered,e.clock.valid,e.clock.low,e.clock.high,e.heat.compared,e.heat.rejected,e.heat.censored,e.heat.evidence().3 as u8,if e.sensor==0{e.devices.fallback(GetTickCount64()).map_or(0,|x|x.0+1)}else{0}
         );
+        write(GetStdHandle(-11i32 as u32), &text.buf[..text.len]);
+        text.len=0;
+        let _=writeln!(text," cool_matches={} cool_applied={}",evidence.hot_matches,cool_applied);
         write(GetStdHandle(-11i32 as u32), &text.buf[..text.len]);
     }
 }

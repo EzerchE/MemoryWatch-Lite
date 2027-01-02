@@ -6,6 +6,21 @@ Compare matched workloads with and without each change on the same hardware, wit
 
 These are evaluation criteria. Live does not time user actions or collect system-wide disk traces.
 
+## v0.60.0 Thermal attribution and reversible EcoQoS
+
+Windows desktop on AC, isolated monitor with no permission to adjust user apps. The second run simulated sign-in and displayed the panel for about 75 seconds.
+
+| Run | Mean private resident KiB | Sampled peak KiB | Snapshot peak KiB | Peak sampled commit KiB | CPU ms | Highest Windows zone |
+|---|---:|---:|---:|---:|---:|---:|
+| Manual, 60 s | 1378 | 1508 | 1972 | 2056 | 109.38 | 77 °C |
+| Sign-in, 120 s | 1122 | 1576 | 1880 | 2264 | 453.13 | 72 °C |
+
+The 1–2 MiB target covers private resident memory. Shared pages, commit and short-lived updater processes are separate. The 295 KiB release executable ran one update check in 836 ms with 93.75 ms of CPU time.
+
+The isolated probe set EcoQoS on its own process, rejected a duplicate request, restored automatic control through the shared lease and verified normal CPU priority. Synthetic checks covered the 50% threshold, I/O, stale samples and service identities. With no Windows zone, simulated Core Temp and GPU-Z readings produced no thermal candidates or hints.
+
+Neither desktop run recorded a thermal intervention. No deliberate stress or reboot. These tests establish the rollback primitive and monitoring cost. They leave the full path under natural overheating and the change in temperature, power or responsiveness unmeasured.
+
 ## v0.59.0 Confidence and paired heat decisions
 
 Live Windows desktop on AC, isolated QA monitors. The simulated sign-in included approximately 75 seconds of panel visibility. No reboot, artificial heat load or priority changes to user applications.

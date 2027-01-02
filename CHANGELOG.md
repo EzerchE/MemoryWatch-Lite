@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.60.0
+
+- Attribute sustained CPU demand during Windows thermal events using the existing process table. Display the possible contributor and thermal action in English and Turkish.
+- Allow one short EcoQoS hint for an eligible minimized app with a verified CPU profile. Recheck identity, activity, endpoints and power, then restore through the existing rollback path.
+- Add isolated CPU, I/O, stale evidence, service exclusion and EcoQoS restoration checks. No new driver, persistent history or sensor dependency.
+
 ## 0.59.0
 
 - Measure warning precision with a lower bound and compare early warnings with a one-sample delay before allowing deferral.

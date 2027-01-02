@@ -4,6 +4,8 @@ pub(crate) mod identity_key;
 pub(crate) mod profiles;
 #[path = "recurrence.rs"]
 mod recurrence;
+#[path="cooling.rs"]
+mod cooling;
 #[path="pacing.rs"]
 mod pacing;
 #[path="comparison.rs"]
@@ -326,6 +328,7 @@ pub struct Latest {
 }
 
 pub struct Target {
+    pub cooling: cooling::Cooling,
     pub latest: Latest,
     coach: recurrence::Coach,
     pub profiles: profiles::Profiles,
@@ -740,6 +743,7 @@ impl Target {
             CloseHandle(self.lease.handle);
             self.lease.cpu.class = false;
             self.lease.cpu.eco = false;
+            self.cooling.active = false;
             self.lease.handle = 0;
             self.lease.next = 0;
             self.lease.until = 0;
@@ -818,6 +822,7 @@ impl Target {
             return;
         }
         let now = GetTickCount64();
+        if self.cooling.active { self.cool_tick(now, model); return; }
         let pressure = model.engine.cpu_pressure(now);
         if self.lease.handle == 0 {
             if now < self.lease.cooldown
@@ -1308,7 +1313,7 @@ pub unsafe fn probe(t: &mut Target, model: &mut habits::Model) -> u32 {
             return 134;
         }
     }
-    if !recurrence::tests() || !discovery::tests() {
+    if !cooling::tests(&mut t.lease) || !recurrence::tests() || !discovery::tests() {
         return 131;
     }
     let trusted = wide::<96>(r"C:\Program Files\ImageGlass\ImageGlass.exe");
