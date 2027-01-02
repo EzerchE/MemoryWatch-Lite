@@ -42,7 +42,20 @@ pub enum Change {
     Same,
     Switch,
 }
+// One rolling result window per source app. Never score the updated row.
+#[derive(Clone,Copy,Default)]
+struct Accuracy { bits:u8, n:u8 }
+impl Accuracy {
+    fn add(&mut self, correct:bool) {
+        self.bits = (self.bits << 1) | correct as u8;
+        self.n = (self.n + 1).min(8);
+    }
+    fn weak(self) -> bool {
+        self.n >= 4 && self.bits.count_ones()*2 < self.n as u32
+    }
+}
 pub struct Model {
+    accuracy: [Accuracy; N],
     forecast: forecast::Forecast,
     pub engine: performance::Engine,
     patterns: [performance::Pattern; N],
@@ -68,6 +81,7 @@ impl Model {
         self.ids.fill(0);
         self.recent.fill(0);
         self.counts.fill(Packed::default());
+        self.accuracy.fill(Accuracy::default());
         self.break_chain();
         self.changes = 0;
         self.forecasts = 0;
@@ -98,6 +112,7 @@ impl Model {
                 .unwrap()
         });
         self.forecast.forget(i);
+        self.accuracy[i] = Accuracy::default();
         self.patterns[i] = Default::default();
         self.ids[i] = id;
         self.names[i] = key;
@@ -134,7 +149,11 @@ impl Model {
             }
         }
     }
-    pub(super) fn predict(&self) -> Option<(usize, u32, u32)> {
+    pub(super) fn predict(&self) -> Option<(usize,u32,u32)> {
+        if self.accuracy[self.current.checked_sub(1)?].weak() {return None;}
+        self.candidate()
+    }
+    fn candidate(&self) -> Option<(usize, u32, u32)> {
         if self.previous == 0 {
             return None;
         }
@@ -160,7 +179,7 @@ impl Model {
             || now.saturating_sub(self.last_wall) > GAP
             || self.names[self.current - 1] == *name
             || self
-                .predict()
+                .candidate()
                 .is_some_and(|(i, _, _)| self.names[i] == *name)
     }
     pub fn expected(&self, now: u64) -> Option<u32> {
@@ -202,17 +221,26 @@ impl Model {
         self.engine.context.focus(label(&key), wall);
         self.engine.sample(s, wall, slot);
         // Score BEFORE eviction and before updating any count.
-        if let Some((guess, _, _)) = self.predict() {
-            self.forecasts += 1;
-            self.hits += (self.names[guess] == key) as u32;
-            self.baseline += (self.previous != 0 && self.names[self.previous - 1] == key) as u32;
+        let mut decay = false;
+        if let Some((guess, _, _)) = self.candidate() {
+            let correct = self.names[guess] == key;
+            let record = &mut self.accuracy[self.current - 1];
+            if !record.weak() {
+                self.forecasts += 1;
+                self.hits += correct as u32;
+                self.baseline += (self.previous != 0 && self.names[self.previous - 1] == key) as u32;
+            }
+            // Shadow scoring lets a suppressed prediction recover without
+            // removing protection from the potential next app.
+            record.add(correct);
+            decay = !correct && record.weak();
         }
         let next = self.index(key);
         self.forecast.switch(self.current,next,wall);
         if self.current != 0 {
             let begin = forecast::clock();
             let mut row = self.counts[self.current - 1].decode();
-            if row.iter().map(|&v| v as u32).sum::<u32>() >= 32 {
+            if decay || row.iter().map(|&v| v as u32).sum::<u32>() >= 32 {
                 for v in row.iter_mut() {
                     *v /= 2;
                 }
@@ -233,6 +261,10 @@ impl Model {
     }
     #[cfg(tray)]
     pub fn summary(&self, line: &mut Text, wall: u64) {
+        if self.current != 0 && self.accuracy[self.current-1].weak() {
+            let _ = write!(line, "{}",loc!("Relearning app switches","Uygulama geçişleri yeniden öğreniliyor"));
+            return;
+        }
         if wall.saturating_sub(self.last_wall) <= GAP {
             if let Some((index, n, total)) = self.predict() {
                 let _ = local_write!(
@@ -286,13 +318,13 @@ impl Model {
         };
         let _ = writeln!(
             text,
-            "switches={} predictions={} hits={} previous_app_hits={} model_bytes={} intervals={} applied={} restored={} fault={} cpu_baseline={} cpu_alerts={} seen={} checks={} applied_bg={} tempo={} probes={} stalls={} services={} hosts={} measured={} shared={} linked={} with_links={} commit_mib={} cpu_ms={} context_samples={} ram_forecasts={} guarded={} disk_samples={} disk_forecasts={} build_samples={} disk_checked={} disk_hits={} scans={} minimized={} supported={} learned={} energy_samples={} dc={} rates={} mean_mw={} zones={} max_deci_c={} monitor_eco={} reduced={} link_checks={} link_samples={} link_events={} net_checks={} net_paths={} net_bridges={} net_signals={} vpn_seen={} vpn_busy={} remote_tcp={} routed={} remote_busy={} remote_hits={} energy_adapted={} ac_profile={} dc_profile={} health_samples={} startup_samples={} cpu_events={} memory_events={} settle_seconds={} settled={} slow={} evidence_scans={} matched_processes={} codec_samples={} codec_ns={} return_probes={} last_reply_ms={}",
+            "switches={} predictions={} hits={} previous_app_hits={} model_bytes={} intervals={} applied={} restored={} fault={} cpu_baseline={} cpu_alerts={} seen={} checks={} applied_bg={} tempo={} probes={} stalls={} services={} hosts={} measured={} shared={} linked={} with_links={} commit_mib={} cpu_ms={} context_samples={} ram_forecasts={} guarded={} disk_samples={} disk_forecasts={} build_samples={} disk_checked={} disk_hits={} scans={} minimized={} supported={} learned={} energy_samples={} dc={} rates={} mean_mw={} zones={} max_deci_c={} monitor_eco={} reduced={} link_checks={} link_samples={} link_events={} net_checks={} net_paths={} net_bridges={} net_signals={} vpn_seen={} vpn_busy={} remote_tcp={} routed={} remote_busy={} remote_hits={} energy_adapted={} ac_profile={} dc_profile={} health_samples={} startup_samples={} cpu_events={} memory_events={} settle_seconds={} settled={} slow={} evidence_scans={} matched_processes={} codec_samples={} codec_ns={} return_probes={} last_reply_ms={} store_reads={} store_pairs={} store_sum_tenths={} store_peak_kib={}",
             self.changes,
             self.forecasts,
             self.hits,
             self.baseline,
             size_of::<Model>(),
-            self.engine.intervals,h.applied,h.restored,h.fault as u8,self.engine.alerts.baseline().unwrap_or(101),self.engine.alerts.count,bg.0,bg.1,bg.2,tempo,stalls.checks,stalls.episodes,svc.running,svc.hosts,svc.measured,svc.shared,svc.linked,svc.protected,svc.commit,svc.cpu_ms,self.engine.context.samples,self.engine.context.forecasts,self.engine.context.guarded,self.engine.context.disk_reads,self.engine.context.disk_risks,self.engine.context.builds,self.engine.context.evaluated,self.engine.context.confirmed,scan.0,scan.1,scan.2,scan.3,e.samples,e.on_battery,e.rates,e.watts_sum/e.rates.max(1) as u64,e.zones,e.max_zone,e.eco_samples,e.reduced,graph.checks,graph.pairs,graph.linked,graph.scans,graph.routes,graph.bridges,graph.vetoes,graph.traffic.vpn_seen,graph.traffic.vpn_busy,graph.traffic.sessions,graph.traffic.routed,graph.traffic.remote_busy,graph.remote_hits,e.adapted,e.status(GetTickCount64()).6,e.status(GetTickCount64()).7,e.health.observations,e.health.samples,e.health.cpu.episodes,e.health.memory.episodes,e.startup.elapsed,e.startup.settled as u8,e.startup.slow as u8,evidence.scans,evidence.matched,self.forecast.samples,self.forecast.codec_ns,self.forecast.returns,self.forecast.last_ms
+            self.engine.intervals,h.applied,h.restored,h.fault as u8,self.engine.alerts.baseline().unwrap_or(101),self.engine.alerts.count,bg.0,bg.1,bg.2,tempo,stalls.checks,stalls.episodes,svc.running,svc.hosts,svc.measured,svc.shared,svc.linked,svc.protected,svc.commit,svc.cpu_ms,self.engine.context.samples,self.engine.context.forecasts,self.engine.context.guarded,self.engine.context.disk_reads,self.engine.context.disk_risks,self.engine.context.builds,self.engine.context.evaluated,self.engine.context.confirmed,scan.0,scan.1,scan.2,scan.3,e.samples,e.on_battery,e.rates,e.watts_sum/e.rates.max(1) as u64,e.zones,e.max_zone,e.eco_samples,e.reduced,graph.checks,graph.pairs,graph.linked,graph.scans,graph.routes,graph.bridges,graph.vetoes,graph.traffic.vpn_seen,graph.traffic.vpn_busy,graph.traffic.sessions,graph.traffic.routed,graph.traffic.remote_busy,graph.remote_hits,e.adapted,e.status(GetTickCount64()).6,e.status(GetTickCount64()).7,e.health.observations,e.health.samples,e.health.cpu.episodes,e.health.memory.episodes,e.startup.elapsed,e.startup.settled as u8,e.startup.slow as u8,evidence.scans,evidence.matched,self.forecast.samples,self.forecast.codec_ns,self.forecast.returns,self.forecast.last_ms,evidence.meter.reads,evidence.meter.pairs,evidence.meter.sum,evidence.meter.peak_kib
         );
         write(GetStdHandle(-11i32 as u32), &text.buf[..text.len]);
     }
@@ -388,6 +420,14 @@ pub fn tests() -> bool {
     if model.predict() != Some((1, 4, 4)) {
         return false;
     }
+    let src = model.current-1;
+    for _ in 0..3 {model.accuracy[src].add(false);}
+    if model.predict().is_none() {return false;}
+    model.accuracy[src].add(false);
+    if model.predict().is_some() || model.candidate().is_none() || model.expected(model.last_wall).is_some() {return false;}
+    for _ in 0..8 {model.accuracy[src].add(true);}
+    if model.predict().is_none() || model.accuracy[src].bits!=255 {return false;}
+    model.accuracy[src]=Accuracy::default();
     add(&mut model, 3);
     if model.forecasts != 1 || model.hits != 0 {
         return false;

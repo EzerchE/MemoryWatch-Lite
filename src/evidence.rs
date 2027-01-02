@@ -1,5 +1,7 @@
 //! Read-only, bounded incident attribution. All evidence expires with this process.
 use super::*;
+#[path="store_cpu.rs"]
+mod store_cpu;
 
 const CAP: usize = 384;
 
@@ -98,6 +100,7 @@ pub struct Monitor {
     events: [Hit; 2],
     active: [bool; 2],
     compression: Option<(u64,u32)>,
+    pub(crate) meter: store_cpu::Meter,
     pub scans: u32,
     pub matched: u32,
 }
@@ -163,6 +166,7 @@ impl Monitor {
     }
 
     pub unsafe fn tick(&mut self, now: u64, opening: bool, e: &energy::Energy, pressure: bool) {
+        self.meter.sample(now,opening || pressure);
         let flags = [e.load.is_some_and(|v| v >= 85), pressure];
         let sustained = [e.health.cpu.sustained(), e.health.memory.sustained()];
         if !opening && !flags[0] && !flags[1] {
@@ -193,7 +197,7 @@ impl Monitor {
 
     // Only a fresh top interval with a verified non-service identity may rank a trial.
     pub fn compression_cpu(&self, now:u64) -> Option<u32> {
-        self.compression.filter(|(at,_)| now.wrapping_sub(*at)<=45000).map(|(_,cpu)|cpu)
+        self.meter.current(now).or_else(|| self.compression.filter(|(at,_)| now.wrapping_sub(*at)<=45000).map(|(_,cpu)|cpu.saturating_mul(10)))
     }
     pub fn candidate(&self, cpu: bool, now: u64) -> Option<(u32, u64)> {
         let h = self.events[(!cpu) as usize];
@@ -220,6 +224,7 @@ impl Monitor {
 
 #[cfg(history_probe)]
 pub fn tests() -> bool {
+    if !store_cpu::tests() {return false;}
     let first = Point { pid: 7, born: 8, mib: 100, ..Default::default() };
     let mut low = Point {cpu: 15000000, ..first};
     if low.compare(first,15000).0 != 0 || low.core != 10 {return false;}

@@ -31,12 +31,13 @@ impl Resume {
         let n = self.probes as u16;
         self.latency = ((n - 1) * self.latency + ms) / n;
     }
-    fn protect(self, now: u64, costly: bool, falling: bool) -> bool {
+    fn protect(self, now: u64, costly: bool, falling: bool, error:u8) -> bool {
         if self.left == 0 {return false;}
         let elapsed = self.elapsed(now);
         if elapsed > 1_800_000 {return false;}
         let slow = self.probes >= 2 && self.latency >= 48;
         let margin = if costly || slow {120_000} else if falling {60_000} else {35_000};
+        let margin = (margin + error as u64 * 1000).min(120_000);
         (slow && (costly || falling)) || (self.visits >= 2 &&
             elapsed.abs_diff(self.interval as u64) <= margin)
     }
@@ -56,6 +57,8 @@ pub(super) fn clock() -> i64 {
 #[derive(Default)]
 pub(super) struct Forecast {
     apps: [Resume; N],
+    // Smoothed absolute pre-update prediction error in seconds.
+    errors: [u8; N],
     pending: (H,u32,u64),
     frequency: i64,
     pub(super) codec_ns: u32,
@@ -73,12 +76,19 @@ impl Forecast {
         self.high = 0;
         self.until = 0;
     }
-    pub(super) fn forget(&mut self, i: usize) { self.apps[i] = Resume::default(); }
+    pub(super) fn forget(&mut self, i: usize) { self.apps[i] = Resume::default(); self.errors[i] = 0; }
     pub(super) fn switch(&mut self, from: usize, to: usize, now: u64) {
         self.pending = (0,0,0);
         if from != 0 {
             self.apps[from-1].depart(now);
-            if self.apps[to].back(now) { self.pending.2 = now; }
+            let old = self.apps[to];
+            if self.apps[to].back(now) {
+                if old.visits >= 2 {
+                    let error = (old.elapsed(now).abs_diff(old.interval as u64)/1000).min(120);
+                    self.errors[to] = ((3*self.errors[to] as u64 + error + 2)/4) as u8;
+                }
+                self.pending.2 = now;
+            }
         }
     }
     pub(super) fn timing(&mut self, start: i64, end: i64, now: u64) {
@@ -117,12 +127,21 @@ impl Model {
         let falling = self.expected(now).is_some_and(|drop|drop>=32);
         if costly && falling {return true;}
         self.names.iter().position(|x|x==name)
-            .is_some_and(|i| self.forecast.apps[i].protect(now,costly,falling))
+            .is_some_and(|i| self.forecast.apps[i].protect(now,costly,falling,self.forecast.errors[i]))
     }
 
     #[cfg(tray)]
     pub fn forecast_details(&self, t:&mut Text) {
         let f = &self.forecast;
+        if self.current != 0 {
+            let score=self.accuracy[self.current-1];
+            if score.n != 0 {
+                let _ = local_write!(t,"Recent next-app hits {}/{}\n","Son geçiş isabeti {}/{}\n",score.bits.count_ones(),score.n);
+            }
+            if f.apps[self.current-1].visits>=3 {
+                let _ = local_write!(t,"Return timing error {} s\n","Dönüş zamanı hatası {} sn\n",f.errors[self.current-1]);
+            }
+        }
         if f.samples > 0 {
             let _ = local_write!(t,"Model update {} ns | Return probes {}", "Model güncelleme {} ns | Dönüş ölçümü {}", f.codec_ns, f.returns);
             if f.last_stall {
@@ -145,11 +164,17 @@ pub(super) fn tests(model: &mut Model) -> bool {
         if !a.back(start+180000) {return false;}
     }
     a.depart(401000);
-    if !a.protect(555000,false,false) || a.protect(500000,false,true)
-        || !a.protect(500000,true,false) || a.protect(2300000,true,true) {return false;}
+    if !a.protect(555000,false,false,0) || a.protect(500000,false,true,0)
+        || !a.protect(500000,true,false,0) || a.protect(2300000,true,true,0) {return false;}
+    if a.protect(530000,false,false,0) || !a.protect(530000,false,false,30) {return false;}
+    f.apps[0] = a;
+    f.switch(2,0,701000);
+    if f.errors[0]!=30 {return false;}
+    f.forget(0);
+    if f.errors[0]!=0 {return false;}
     a.sample(50);
     a.sample(54);
-    if !a.protect(410000,false,true) || a.protect(410000,false,false) {return false;}
+    if !a.protect(410000,false,true,0) || a.protect(410000,false,false,0) {return false;}
     f.frequency=1_000_000;
     f.timing(10,60,1000);
     if f.until!=0 {return false;}

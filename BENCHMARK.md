@@ -6,6 +6,25 @@ Compare matched workloads with and without each change on the same hardware, wit
 
 These are evaluation criteria. Live does not time user actions or collect system-wide disk traces.
 
+## v0.48.0 Windows compression load and prediction feedback
+
+The isolated monitor ran on a live Windows desktop on AC. The offline sign-in argument simulated startup without a reboot. Three scans matched 228 process observations. A first panel run produced measurements but failed the final observation check. The reason was not captured. The repeat passed and is reported below. No priority changes to other applications were permitted during this passive test.
+
+| Trial | Mean private resident KiB | Peak sampled KiB | Peak commit KiB | CPU ms |
+|---|---:|---:|---:|---:|
+| Simulated sign-in, 120 s | 1559 | 1652 | 2268 | 343.75 |
+| Visible panel, 50 s within that run | 1617 | 1652 | 2268 | 218.75 |
+| Simulated sign-in, panel closed, 45 s | 1462 | 1508 | 2072 | 78.13 |
+| Manual launch, panel closed, 20 s | 1417 | 1428 | 2060 | 46.88 |
+
+CPU averaged 0.29% of one logical processor over 120 seconds. Resident samples stayed under 2 MiB. Commit exceeded 2 MiB. The x64 EXE is 250,880 bytes. The separate short-lived updater check took 830 ms with 46.88 ms CPU, 13,008 KiB peak total working set and 2,828 KiB sampled commit.
+
+The model occupied 3,048 bytes. Two switches and one return probe did not yield a scored next-app prediction. Long-term accuracy remains unmeasured. In addition to ten-second measurements, the test build samples its own private working set before releasing each snapshot. The maximum including those in-call observations was 2,040 KiB (1.99 MiB). These are sampled values, not guaranteed limits.
+
+During the 120-second repeat there were five snapshot reads and three valid CPU intervals averaging 2.07% of one logical processor. The separate 45-second test recorded three reads and two intervals averaging 3.20%. An independent Windows performance counter averaged 2.66% of one logical processor over 31.18 seconds in a separate cross-check. The monitor averaged 2.55% over two overlapping valid intervals in that cross-check. The time boundaries and weighting differ. The Rust monitor does not import external readings. CPU percentages refer to the compression process as a whole. No global memory settings were changed.
+
+In a separate 35.29-second controlled process test the raw and trend-adjusted RAM drops were both 28 KiB. The monitor classified this as flat and restored priority. Synthetic cases covered malformed snapshot data, stale and mismatched identities, zero load, the 10% threshold, prediction suppression and recovery, and widened margins after timing errors. These tests do not demonstrate faster returns, reduced Windows compression CPU or long-term RAM savings.
+
 ## v0.47.0 predictive memory and return protection
 
 The isolated monitor ran on a live Windows desktop on AC. The offline sign-in argument simulated startup without a reboot. Three scans matched 253 process observations. Startup settled after 34 seconds. No priority changes to other applications were permitted during this passive test.

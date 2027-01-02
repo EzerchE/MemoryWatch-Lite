@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.48.0
+
+- Sample Windows compression process CPU with short-lived, size-limited process accounting snapshots. Keep the existing direct reading as a fallback.
+- Calibrate next-app predictions using up to eight prior results per source app. Retain safety protections while relearning.
+- Adjust return protection using observed timing errors and show both measures in English and Turkish.
+
 ## 0.47.0
 
 - Learn return intervals and first window reply times for up to 24 apps per session. Defer memory priority changes around predicted returns.

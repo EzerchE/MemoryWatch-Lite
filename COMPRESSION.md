@@ -1,4 +1,14 @@
-# Memory compression in MemoryWatch Lite v0.47
+# Memory compression in MemoryWatch Lite v0.48
+
+## Windows counter and prediction accuracy
+
+The x64 Rust monitor dynamically resolves [NtQuerySystemInformation](https://learn.microsoft.com/en-us/windows/win32/api/winternl/nf-winternl-ntquerysysteminformation) and requests SystemProcessInformation. It walks bounded entries looking for the exact Memory Compression name in session zero. CPU is the change in kernel plus user time divided by elapsed time for a matching PID and creation time. One logical CPU at full utilization is 100%. A missing pair is unknown. This is process activity, not a count of compressed pages or an attribution to a particular app.
+
+The native layout is version-sensitive. Invalid lengths, ambiguous matches, failed queries and incompatible records are rejected. The previous direct CPU reading is the fallback. A temporary allocation is capped at 768 KiB. The monitor checks that its measured private working set plus the rounded request fits within 2,040 KiB before allocating. Other pages can still become resident during a call. This is a budget check, not a hard limit. No snapshot is written to disk. The buffer is released before other diagnostic scans. Sampling targets 30 seconds normally and 15 seconds during opening or memory pressure, subject to existing wakeups.
+
+Each application has an eight-bit rolling hit history. After four results a hit rate below 50% suppresses the prediction for planning. A miss in that state decays the transition row by half before the new transition is added. The candidate remains protected and is scored silently to permit recovery. Accuracy windows reset on model eviction or restart. The normal transition history retains its existing persistence rules.
+
+For a return with at least two prior visits, the prediction error is calculated before learning the new interval. Absolute error in seconds is capped at 120 and blended with a one-quarter weight. This widens existing protective margins without allowing a longer margin than 120 seconds.
 
 ## Predictive memory guards
 
