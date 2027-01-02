@@ -6,6 +6,21 @@ Compare matched workloads with and without each change on the same hardware, wit
 
 These are evaluation criteria. Live does not time user actions or collect system-wide disk traces.
 
+## v0.56.0 Live sensors and heat forecast
+
+Isolated Rust QA monitors on a live Windows desktop on AC. The first run simulated sign-in with the panel visible from about 23 to 98 seconds. No restart, imposed stress or priority changes to user apps. Private resident samples were taken every ten seconds and during compression process snapshots.
+
+| Trial | Mean private resident KiB | Sampled peak KiB | Peak inside snapshots KiB | Peak sampled commit KiB | CPU ms | Window probes | Switches |
+|---|---:|---:|---:|---:|---:|---:|---:|
+| Sign-in, 120 s | 1144 | 1456 | 1880 | 2292 | 265.63 | 59 | 7 |
+| Manual, 60 s | 1377 | 1504 | 1924 | 2080 | 93.75 | 31 | 6 |
+
+CPU averaged 0.22% and 0.16% of one logical processor. No window timeouts were observed. The 1–2 MiB target covers private resident memory only. Sampling can miss transient peaks. These sequential workloads cannot establish causal savings or panel overhead. The separate matched idle comparison was flat.
+
+Windows returned 8 and 4 valid throttle reason samples. Peak zone readings were 62 and 57 °C. Final system SSD values were 43 and 44 °C. No risk forecast or thermal limit occurred. There were no distinct CPU, GPU or board readings on this desktop. Actual warning lead time, prediction accuracy under heat and battery behavior remain unmeasured.
+
+Synthetic tests exercised the rising trend, electrical versus thermal limits, zone switches, sampling gaps, stale and truncated sensor data and invalid indexes. A separate 10-second private Windows mapping with synthetic SM2 v2 records supplied all four component groups without a CSV file. No live HWiNFO producer or second computer was available. The memory measurements exclude external providers.
+
 ## v0.55.0 Component temperatures
 
 Isolated Rust QA builds on the same live AC desktop. The simulated sign-in trial included the panel from approximately 23 to 98 seconds. The manual run used no panel. No reboot, stress load or priority change to user apps. Sampling was every ten seconds with additional readings during compression process snapshots.

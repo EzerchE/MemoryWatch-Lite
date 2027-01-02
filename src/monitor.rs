@@ -157,6 +157,10 @@ mod signals;
 #[cfg(tray)]
 mod sensors;
 #[cfg(tray)]
+mod hwinfo;
+#[cfg(tray)]
+mod heat;
+#[cfg(tray)]
 mod stall;
 #[cfg(tray)]
 mod tray;

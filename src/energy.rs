@@ -33,25 +33,33 @@ pub unsafe fn test_zone()->u16 {
 // Validate lengths and alignment before consuming the next record. Only explicit labels identify a component.
 #[cfg(selftest)]
 fn decode(b:&[u32],standard:bool)->Option<u32>{ decode_tags(b,standard,&mut [0;4]) }
-fn decode_tags(b: &[u32],standard:bool,_tags:&mut [u16;4]) -> Option<u32> {
-    if b.len() < 18
-        || b[0] as usize != b.len() * 4
-        || b[1] != 1
-        || b[12] != 0
-        || b[13] != 4
-        || b[14] != b[0] - 48
-        || b[16] != b[14] - 16
+#[cfg(selftest)]
+fn decode_tags(b:&[u32],standard:bool,tags:&mut [u16;4])->Option<u32>{
+    decode_all(b,standard,tags).map(|x|x.0)
+}
+fn decode_all(b:&[u32],standard:bool,tags:&mut [u16;4])->Option<(u32,u32,Option<u32>)>{
+    if b.len()<18 || b[0] as usize!=b.len()*4 || !(1..=2).contains(&b[1]) || b[14]%4!=0{return None}
+    let end=12+b[14] as usize/4;
+    if b[1]==1 && end!=b.len(){return None}
+    let (t,key)=block(b.get(12..end)?,standard,tags,false)?;
+    let reason=if b[1]==2 {block(&b[end..],false,&mut [0;4],true).map(|x|x.0)}else{None};
+    Some((t,key,reason))
+}
+fn block(b:&[u32],standard:bool,_tags:&mut [u16;4],reason:bool)->Option<(u32,u32)>{
+    let mut key=0;
+
+    if b.len()<6 || b[0]!=0 || b[1]!=4 || b[2] as usize!=b.len()*4
+        || b[4]!=b[2]-16 || b[5]==0
     {
         return None;
     }
-    let mut i = 18;
+    let mut i = 6;
     let mut high = 0;
-    for _ in 0..b[17] {
+    for _ in 0..b[5] {
         let size = *b.get(i)?;
         if size < 8 || size % 8 != 0 {
             return None;
         }
-        #[cfg(tray)]
         let start=i+2;
         i += (size / 4) as usize;
         if *b.get(i)? != 4 {
@@ -68,7 +76,16 @@ fn decode_tags(b: &[u32],standard:bool,_tags:&mut [u16;4]) -> Option<u32> {
         } else if !standard && (2733..=4032).contains(&raw) {
             raw-2732
         } else {0};
-        high=high.max(value);
+        if reason {
+            if raw>3{return None}
+            high|=raw;
+            i+=(bytes/4) as usize;
+            continue;
+        }
+        if value>high {
+            key=b[start..i].iter().fold(5381u32,|h,x|h.wrapping_mul(33)^x);
+            high=value;
+        }
         #[cfg(tray)]
         if value!=0 {
             let name=&b[start..i];
@@ -76,11 +93,11 @@ fn decode_tags(b: &[u32],standard:bool,_tags:&mut [u16;4]) -> Option<u32> {
         }
         i += (bytes / 4) as usize;
     }
-    (i == b.len() && high != 0).then_some(high)
+    (i==b.len() && (reason||high!=0)).then_some((high,key))
 }
 #[cfg(tray)]
 #[inline(never)]
-unsafe fn zone(standard:bool,tags:&mut [u16;4]) -> u32 {
+unsafe fn zone(standard:bool,tags:&mut [u16;4],meta:&mut (u32,Option<u32>)) -> u32 {
     #[cfg(qa)]
     match test_zone() {
         1 if !standard=>return 0,
@@ -100,6 +117,12 @@ unsafe fn zone(standard:bool,tags:&mut [u16;4]) -> u32 {
     let mut ptr=buf.as_mut_ptr().cast::<u32>();
     let mut cap=2048;
     let mut status=if PerfAddCounters(q,id.as_mut_ptr(),48)==0 && id[4]==0 {
+        // Counter 2 reports thermal (bit 0) and electrical (bit 1) limits.
+        // Register separately so devices lacking this counter still report temperature.
+        let mut reason=id;
+        reason[6]=2;
+        reason[9]=0;
+        PerfAddCounters(q,reason.as_mut_ptr(),48);
         PerfQueryCounterData(q,ptr,cap,&mut used)
     } else {1};
     // PERF returns ERROR_NOT_ENOUGH_MEMORY and the required byte count.
@@ -115,8 +138,8 @@ unsafe fn zone(standard:bool,tags:&mut [u16;4]) -> u32 {
     PerfCloseQueryHandle(q);
     let value=if status==0 && used<=cap && used%8==0 {
         let mut found=[0;4];
-        decode_tags(core::slice::from_raw_parts(ptr,used as usize/4),standard,&mut found)
-            .map(|v|{*tags=found;v}).unwrap_or(0)
+        decode_all(core::slice::from_raw_parts(ptr,used as usize/4),standard,&mut found)
+            .map(|(v,k,r)|{*tags=found;*meta=(k,r);v}).unwrap_or(0)
     } else {0};
     if !extra.is_null() {VirtualFree(extra as usize,0,0x8000);}
     value
@@ -194,6 +217,8 @@ pub struct Energy {
     pub sensor:u8,
     #[cfg(tray)]
     pub devices:sensors::Devices,
+    #[cfg(tray)]
+    pub heat:heat::Heat,
     #[cfg(tray)]
     pub thermal_cost:cost::Meter,
     #[cfg(tray)]
@@ -502,6 +527,7 @@ impl Energy {
         self.missing_until=0;
         self.reprobe=true;
         self.devices=Default::default();
+        self.heat.reset();
         self.thermal_cost.reset();
         true
     }
@@ -521,13 +547,14 @@ impl Energy {
             b = [0; 8]
         }
         self.devices.zones=[0;4];
+        let mut meta=(0,None);
         let temp = if now >= self.missing_until {
             let start=cost::clock();
             let mut standard=!core::mem::take(&mut self.reprobe) && self.sensor==2;
-            let mut t=zone(standard,&mut self.devices.zones);
+            let mut t=zone(standard,&mut self.devices.zones,&mut meta);
             if t==0 {
                 standard=!standard;
-                t=zone(standard,&mut self.devices.zones);
+                t=zone(standard,&mut self.devices.zones,&mut meta);
             }
             self.thermal_cost.record(start,t!=0);
             self.sensor=if t==0 {0} else if standard {2} else {1};
@@ -552,7 +579,10 @@ impl Energy {
             self.changed = true;
         }
         self.prev = s;
+        if (r.ac,r.dc)!=(self.reading.ac,self.reading.dc) || (!r.ac && !r.dc) {self.heat.reset();}
+        self.heat.sample(now,meta.0 ^ ((self.sensor as u32)<<30),temp,self.load,meta.1);
         self.record(r, now, idle);
+        if self.heat.risk || self.heat.throttled(){self.cause=3;self.cool=0;}
         self.apply(enabled && self.eco());
         self.eco_samples += self.owned as u32;
         self.reduced += (self.saving() || self.mode == 1) as u32;

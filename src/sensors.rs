@@ -334,8 +334,10 @@ pub struct Devices {
     sources: [u8; 4],
     direct: Temps,
     extra: Temps,
+    shared: Temps,
+    pub shared_samples:u32,
     pid: u32,
-    next: [u64; 3],
+    next: [u64; 4],
     last: u64,
 }
 impl Devices {
@@ -347,6 +349,12 @@ impl Devices {
                 self.direct[i + 1] = v;
                 self.next[i] = now + if v == 0 { 300000 } else { 60000 };
             }
+        }
+        if now >= self.next[3] {
+            self.shared=hwinfo::sample().unwrap_or_default();
+            let live=self.shared!=[0;4];
+            self.shared_samples+=live as u32;
+            self.next[3]=now+if live {15000} else {60000};
         }
         if self.pid != pid || now >= self.next[2] {
             self.pid = pid;
@@ -360,7 +368,7 @@ impl Devices {
         for i in 0..4 {
             self.values[i] = self.zones[i];
             self.sources[i] = 0;
-            for (s, v) in [(1, self.direct[i]), (2, self.extra[i])] {
+            for (s, v) in [(1, self.direct[i]), (3, self.shared[i]), (2, self.extra[i])] {
                 if v > self.values[i] {
                     self.values[i] = v;
                     self.sources[i] = s
@@ -379,6 +387,7 @@ impl Devices {
                 let _ = write!(t, "— ");
             } else {
                 let src = match self.sources[i] {
+                    3 => "HWiNFO",
                     2 => "LHM",
                     1 => "Win",
                     _ => loc!("zone", "bölge"),

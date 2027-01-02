@@ -197,7 +197,7 @@ unsafe fn snapshot(o: &focus::Observer, pressure: bool) -> View {
         Row::new(
             if temp == 0 {
                 1
-            } else if temp >= 850 {
+            } else if temp >= 850 || e.heat.throttled() {
                 3
             } else if hot {
                 2
@@ -210,6 +210,12 @@ unsafe fn snapshot(o: &focus::Observer, pressure: bool) -> View {
                     "Windows zone unavailable. Retrying automatically.",
                     "Windows ısı bölgesi yok. Yeniden deneyeceğim.",
                 )
+            } else if e.heat.throttled() {
+                l("Windows reports thermal throttling. Checks reduced.",
+                  "Windows ısı kısıtlaması bildirdi. Kontroller azaldı.")
+            } else if e.heat.risk {
+                l("Heat risk within 1 min. Checks reduced.",
+                  "1 dk içinde ısınma riski. Kontroller azaldı.")
             } else if hot {
                 l(
                     "Reduced monitoring frequency while the device cools.",
@@ -800,6 +806,14 @@ pub unsafe fn details(o: &focus::Observer) {
     let _=local_write!(t,"CPU kcycles | Context {} / Discovery {} / Service {} / Heat {}\n","CPU bin döngü | Bağlam {} / Keşif {} / Hizmet {} / Isı {}\n",
         d.context_cost.mean,d.discovery_cost.mean,d.service_cost.mean,o.energy.thermal_cost.mean);
     o.energy.devices.describe(&mut t,now);
+    let h=&o.energy.heat;
+    let _=writeln!(t,"{}",if o.energy.status(now).2==0 || h.reason.is_none(){
+        loc!("Thermal limit unknown","Isı kısıtlaması bilinmiyor")
+    }else if h.throttled(){
+        loc!("Windows thermal limit active","Windows ısı kısıtlaması etkin")
+    }else if h.reason==Some(2){
+        loc!("Electrical limit","Elektrik akımı sınırlı")
+    }else{loc!("No thermal throttling reported","Isı kısıtlaması bildirilmedi")});
     o.target.comparison.describe(&mut t);
     o.target.timing.describe(now,&mut t);
     o.model.forecast_details(&mut t);

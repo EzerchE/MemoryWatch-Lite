@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.56.0
+
+- Read optional HWiNFO SM2 component temperatures without CSV files.
+- Report Windows thermal throttling separately from electrical current limits and unavailable data.
+- Forecast a rising heat risk from consecutive Windows zone samples and CPU load. Reuse the monitor's existing heat guard.
+
 ## 0.55.0
 
 - Show the hottest detected CPU, GPU, SSD and board I/O reading per group with a source label in Details.

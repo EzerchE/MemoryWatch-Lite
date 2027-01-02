@@ -1,14 +1,21 @@
-# MemoryWatch Lite v0.55.0
+# MemoryWatch Lite v0.56.0
 
 MemoryWatch Lite, prizde ve pilde çalışma alışkanlıklarınızı ayrı öğrenen hafif bir Windows yardımcısıdır. Rust ile geliştirilen uygulama, sakin dönemlerde kendi iş yükünü azaltır ve yoğun kullanımda geçici arka plan ayarlarını geri almayı dener.
 
 [Windows x64 indir](https://github.com/EzerchE/MemoryWatch-Lite/releases/latest/download/MemoryWatchLite.exe) · [Geliştirmeyi destekle](https://buymeacoffee.com/ezerche) · [English](https://github.com/EzerchE/MemoryWatch-Lite)
+
+## Isınma riski ve canlı sensörler
+
+**Durum** ekranında ısınma riski ile Windows’un bildirdiği etkin ısı kısıtlaması ayrı gösterilir. Tahmin, en sıcak Windows bölgesinin bir dakika içinde uygulamanın 85 °C koruma eşiğine ulaşıp ulaşmayacağını hesaplar. Donanımın kendi sınırları cihaza göre değişir. **Ayrıntılar** bölümünde Windows’un ısı veya elektrik akımı kısıtlaması bildirip bildirmediğini ve verinin kullanılabilirliğini görebilirsiniz.
+
+Risk oluştuğunda izleyici kendi kontrollerini seyrekleştirir. Fan eğrileri, işlemci sınırları ve Windows güç planı değişmez. Bir ısı bölgesi birden fazla bileşeni kapsayabilir. Bu tahmin hangi işlemcinin veya ekran kartının yavaşladığını belirleyemez.
 
 ## Bileşen sıcaklıkları
 
 **Durum → Ayrıntılar** bölümünde CPU, GPU, SSD ve anakart G/Ç sensörleri için en yüksek geçerli sıcaklığı ve kaynağını görebilirsiniz. **—** güvenilir veri alınamadığını gösterir. TZ01 gibi belirsiz bölgeler ayrı kalır. Anakart grubunda işlemci soketi veya voltaj regülatörü de bulunabilir.
 
 - **Win** ekran sürücüsünden ve Windows’un kurulu olduğu SSD’den veri alır. **bölge** yalnızca bileşen adı açıkça belirtilmişse görünür.
+- **HWiNFO** günlük dosyası gerektirmez. HWiNFO kullanıyorsanız ayarlarından **Shared Memory Support** seçeneğini açın. İzleyici yerel [SM2 arayüzünü](https://www.hwinfo.com/forum/threads/shared-memory-interface-v2.1032/) otomatik algılar. Windows ölçümleri için HWiNFO gerekmez. Ek uygulama kendi kaynaklarını tüketir.
 - **LHM** isteğe bağlıdır. [LibreHardwareMonitor](https://github.com/LibreHardwareMonitor/LibreHardwareMonitor/releases/tag/v0.9.6) aynı oturumda çalışıyorsa ve günlük kayıt açıksa uygulama yerel sabit diskte EXE’nin yanındaki bugüne ait numarasız CSV dosyasına bakar. Kayıt aralığını bir dakikanın altında tutun. Numaralı oturum kayıtları desteklenmez. Günlük tutmak ek disk yazımı gerektirir ve diğer uygulama ayrıca kaynak tüketir.
 - MemoryWatch Lite kayıt başlatmaz, sensör sürücüsü kurmaz ve web sunucusu açmaz. Bu değerler bilgi amaçlıdır. Isı koruması Windows ısı bölgelerine göre çalışır. [Teknik ayrıntılar](COMPRESSION.md#component-readings)
 
@@ -196,7 +203,7 @@ Eski sürüm açıksa menüsünden çıkın. **MemoryWatchLite.exe** dosyasını
 
 Kurulu kopya için **Oturum açıldığında başlat** açıksa **Oturum açıldığında otomatik güncelle** varsayılan olarak açıktır. Eski sürümün tanınan başlangıç kaydı v0.20 ilk kez çalışınca güncellenir. Sonraki oturum açılışında MemoryWatch başladıktan yaklaşık 90 saniye sonra GitHub bir kez kontrol edilir. Daha yeni ve doğrulanmış bir sürüm varsa ek onay olmadan yüklenir. Yalnızca MemoryWatch yeniden başlar. **Ayarlar → Oturum açıldığında otomatik güncelle** ile kapatabilirsiniz. Windows başlangıcını kapatıp yeniden açmak otomatik güncellemeyi yeniden etkinleştirir.
 
-Taşınabilir kullanımda ve elle açılışta otomatik kontrol yapılmaz. **Güncellemeleri denetle ve yükle** elle kontrol eder. v0.12 ve öncesinden bir kez elle geçin. Eski sürüm v0.55.0’a geçerken kendi güncelleyicisini kullanır. Bundan sonra aynı EXE kısa süreli bir Rust işlemi olarak Windows WinHTTP ve CNG ile GitHub bildirimini, imzayı, SHA-256 özetini ve EXE sürümünü doğrular. Güncel sürümde yalnızca küçük bildirim indirilir. Otomatik kontrol sessizdir. Çevrimdışıysanız bir sonraki oturumda tekrar denenir. Uygulama güncellemek için PowerShell çalıştırmaz.
+Taşınabilir kullanımda ve elle açılışta otomatik kontrol yapılmaz. **Güncellemeleri denetle ve yükle** elle kontrol eder. v0.12 ve öncesinden bir kez elle geçin. Eski sürüm v0.56.0’a geçerken kendi güncelleyicisini kullanır. Bundan sonra aynı EXE kısa süreli bir Rust işlemi olarak Windows WinHTTP ve CNG ile GitHub bildirimini, imzayı, SHA-256 özetini ve EXE sürümünü doğrular. Güncel sürümde yalnızca küçük bildirim indirilir. Otomatik kontrol sessizdir. Çevrimdışıysanız bir sonraki oturumda tekrar denenir. Uygulama güncellemek için PowerShell çalıştırmaz.
 
 Doğrulama başarısızsa güncelleme yapılmaz. Yeni sürüm başlatılamazsa veya açılışta kapanırsa yardımcı işlem eski sürüme dönmeyi dener. Açılış doğrulanamazsa yedek EXE'nin yanında kalır. Elle geri yüklemeden önce Live'ı kapatın. Sürekli çalışan güncelleme servisi veya zamanlanmış görev yoktur.
 
@@ -314,4 +321,4 @@ Windows hangi sayfaların RAM'den çıkarılacağına karar verir. Yeniden okuma
 
 İlk gözlemde, geçişler, disk veya enerji öğrenmesi sürerken yaklaşık beş dakikada bir ve normal çıkışta değişiklikler kaydedilir. Son kayıttan itibaren geçen her tam hafta için geçiş ağırlıkları yükleme sırasında yarıya iner. 30 günlük veya daha eski kayıtlar yüklenmez. Tahminler uygulama bu oturumda tekrar görüldüğünde kullanılabilir. Öğrenmeyi kapatmak geçmişi siler, izlemeyi ve otomatik optimizasyonu siz tekrar açana kadar durdurur. **İzleyicinin bellek önceliğini ayarla** yalnızca izleyicinin kendi bellek önceliğini yönetir. v0.33.0 geçmişi korunur. Enerji profilleri ilk kez v0.34.0 ile kaydedilir. Doğrudan kullanım geçmişi ve uyumlu alışkanlık kayıtları korunur. İlişki çiftleri ve işlem kimlikleri diske yazılmaz.
 
-[Ölçümler](https://github.com/EzerchE/MemoryWatch-Lite/blob/v0.55.0/BENCHMARK.md) · [Geliştirici araçları](https://github.com/EzerchE/MemoryWatch-Lite/blob/v0.55.0/DIAGNOSTICS.tr.md) · [Ticari olmayan kullanım lisansı](https://github.com/EzerchE/MemoryWatch-Lite/blob/v0.55.0/LICENSE) · [Türkçe lisans çevirisi](LICENSE.tr.txt) · [Kahve ısmarla](https://buymeacoffee.com/ezerche)
+[Ölçümler](https://github.com/EzerchE/MemoryWatch-Lite/blob/v0.56.0/BENCHMARK.md) · [Geliştirici araçları](https://github.com/EzerchE/MemoryWatch-Lite/blob/v0.56.0/DIAGNOSTICS.tr.md) · [Ticari olmayan kullanım lisansı](https://github.com/EzerchE/MemoryWatch-Lite/blob/v0.56.0/LICENSE) · [Türkçe lisans çevirisi](LICENSE.tr.txt) · [Kahve ısmarla](https://buymeacoffee.com/ezerche)
