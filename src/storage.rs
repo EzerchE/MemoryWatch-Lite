@@ -1,4 +1,4 @@
-//! Session-only read latency and demand paging estimates. No disk benchmark.
+//! Checkpointed read latency and demand paging estimates. No disk benchmark.
 use super::*;
 
 // SystemPerformanceInformation, x64. Unstable native layout, read only
@@ -38,17 +38,38 @@ pub(super) struct Cost {
     typical_cost:u32,
     count:u32,
     hot:u8,
+    restored:u8,
     #[cfg(qa)]
     delayed:u32,
 }
 
 impl Cost {
-    pub(super) fn sample(&mut self, now:u64, disk:Option<(u64,u32)>) {
+    pub(super) fn save(&self,b:&mut [u8]) {
+        b[..4].copy_from_slice(&self.typical_us.to_le_bytes());
+        b[4..8].copy_from_slice(&self.typical_cost.to_le_bytes());
+        b[8..].copy_from_slice(&self.count.min(8).to_le_bytes());
+    }
+    pub(super) fn load(&mut self,b:&[u8],age:u32) {
+        *self=Self::default();
+        let read=|n| u32::from_le_bytes(b[n..n+4].try_into().unwrap());
+        let (us,cost,count)=(read(0),read(4),read(8));
+        if age>=14 || !(1..=1_000_000).contains(&us) || cost>100_000 || !(1..=8).contains(&count) {return;}
+        self.count=count>>(age/7);
+        self.restored=self.count as u8;
+        self.typical_us=us;
+        self.typical_cost=cost;
+    }
+    pub(super) fn expensive(&self,now:u64)->Option<bool> {
+        (self.at!=0 && now.wrapping_sub(self.at)<=5000 && self.count>=4)
+            .then_some(self.cost>=20 && self.cost>=self.typical_cost.saturating_mul(2))
+    }
+    pub(super) fn sample(&mut self, now:u64, disk:Option<(u64,u32)>)->bool {
         let point=disk.and_then(|(ticks,reads)| {
             let (pages,ios)=unsafe{paging()}?;
             Some(Raw{time:now,ticks,reads,pages,ios})
         });
         self.observe(point.unwrap_or_default());
+        self.at!=0
     }
 
     fn observe(&mut self, b:Raw) {
@@ -90,6 +111,9 @@ impl Cost {
         if self.hot>=2 && self.fresh(now) {(10+self.cost/4).min(60) as u64} else {0}
     }
     pub(super) fn describe(&self,now:u64,t:&mut Text) {
+        if self.restored!=0 {
+            let _=write!(t,"{}",loc!("Disk profile loaded\n","Disk profili yüklendi\n"));
+        }
         if self.fresh(now) {
             let _=local_write!(t,"Volume read {} us (usual {}) | {} pages/s\nPaging estimate {} ms/s | RAM wait +{} s\n","Birim okuma {} µs (olağan {}) | {} sayfa/sn\nSayfalama tahmini {} ms/sn | RAM bekleme +{} sn\n",self.latency,self.typical_us,self.pages,self.cost,self.wait(now));
         } else {
@@ -98,7 +122,7 @@ impl Cost {
     }
     #[cfg(qa)]
     pub(super) fn metrics(&self)->[u32;6] {
-        [self.count,self.latency,self.typical_us,self.pages,self.cost,self.delayed]
+        [self.count.saturating_sub(self.restored as u32),self.latency,self.typical_us,self.pages,self.cost,self.delayed]
     }
 }
 #[cfg(bg_probe)]
@@ -124,6 +148,15 @@ pub(super) fn tests()->bool {
     r.time+=5000;
     c.observe(r);
     if step(&mut c,&mut r,5000,400)!=0 || step(&mut c,&mut r,5000,400)!=60 {return false;}
+    let mut bytes=[0;12];
+    c.save(&mut bytes);
+    let mut loaded=Cost::default();
+    loaded.load(&bytes,0);
+    if loaded.typical_us!=c.typical_us || loaded.wait(r.time)!=0 || loaded.restored==0 {return false;}
+    loaded.load(&bytes,14);
+    if loaded.count!=0 {return false;}
+    loaded.load(&[255;12],0);
+    if loaded.count!=0 {return false;}
     c.observe(Raw::default());
     c.wait(r.time)==0
 }

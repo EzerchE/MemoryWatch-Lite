@@ -360,12 +360,12 @@ pub fn tests() -> bool {
     model.observe(app(2),2000,2000);
     model.observe(app(1),8000,8000);
     model.bind_return(8,9);
-    model.probe_return(8,10,8100,60,false);
+    model.probe_return(8,10,8100,60,false,None);
     if model.forecast.returns != 0 {return false;}
     model.observe(app(2),9000,9000);
     model.bind_return(7,8);
-    model.probe_return(7,8,9100,42,false);
-    model.probe_return(7,8,9200,50,false);
+    model.probe_return(7,8,9100,42,false,None);
+    model.probe_return(7,8,9200,50,false,None);
     if model.forecast.returns != 1 || model.forecast.last_ms != 42 {return false;}
     model.clear();
     // A gains headroom, B loses 200 MiB. At A, anticipate B's dip,

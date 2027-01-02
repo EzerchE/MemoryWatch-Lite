@@ -49,7 +49,10 @@ pub struct Timing {
     valid:bool,
 }
 impl Timing {
-    pub fn storage(&mut self,now:u64,disk:Option<(u64,u32)>) {self.io.sample(now,disk);}
+    pub fn storage(&mut self,now:u64,disk:Option<(u64,u32)>)->bool {self.io.sample(now,disk)}
+    pub fn paging(&self,now:u64)->Option<bool> {self.io.expensive(now)}
+    pub fn save_disk(&self,b:&mut [u8]) {self.io.save(b)}
+    pub fn load_disk(&mut self,b:&[u8],age:u32) {self.io.load(b,age)}
     pub fn refresh(&mut self,now:u64,store:Option<u32>) {
         self.sampled=now;
         self.store=store.unwrap_or_default();

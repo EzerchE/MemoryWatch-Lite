@@ -6,6 +6,22 @@ Compare matched workloads with and without each change on the same hardware, wit
 
 These are evaluation criteria. Live does not time user actions or collect system-wide disk traces.
 
+## v0.51.0 persistent storage and return profiles
+
+An isolated QA monitor ran on a live Windows desktop. A simulated sign-in ran without rebooting. One self priority change was restored. No other application priority was changed. The test kept live history separate from the installed monitor.
+
+| Trial | Mean private resident KiB | Peak sampled KiB | Peak sampled commit KiB | CPU ms |
+|---|---:|---:|---:|---:|
+| Simulated sign-in, 120 s | 900 | 1432 | 2280 | 406.25 |
+| Visible panel subset, seven samples at 30–90 s | 926 | 1108 | 2280 | included above |
+| Manual launch, panel closed, 30 s | 1440 | 1460 | 2036 | 31.25 |
+
+The long run used 0.34% of one logical CPU. Its largest private resident sample inside temporary measurement calls was 1,856 KiB. The short run measured 1,860 KiB inside those calls. The working set fluctuated considerably. Commit exceeded 2 MiB. The app model grew from 3,048 to 3,056 bytes. The production EXE is 257,024 bytes. One transient update check took 796 ms and 62.50 ms CPU, with a peak total working set of 13,060 KiB and maximum sampled commit of 2,876 KiB.
+
+During the long run, four of 25 valid I/O intervals met the added wait condition. The last valid read latency was 971 microseconds compared with a learned 569 microseconds. Eleven foreground switches produced two return probes and no scored next-app predictions. These observations do not establish that an app was faster to resume.
+
+A separate two-process integration test wrote and restored a seeded baseline and slow returns. It checked that no departure survived restart, that the extended guard activated after a new departure and expired outside the window, that corrupted data failed validation and that older formats remained readable. Controlled priority rollback passed. The first idle comparison had unmatched windows. The second comparison measured a 196 KiB adjusted drop, classified as flat. No whole-system speedup is inferred.
+
 ## v0.50.0 storage and paging
 
 An isolated Rust monitor ran on a live Windows desktop with an NVMe SSD. The offline sign-in flag simulated startup without a reboot. The test allowed the monitor to change its own priority once and restore it. No other applications received priority changes. Nine foreground switches were observed.

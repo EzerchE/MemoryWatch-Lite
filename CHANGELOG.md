@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.51.0
+
+- Restore disk latency, paging cost and per-app return summaries from the existing local history.
+- Protect likely working-set reuse after repeated slow returns during costly paging. Fast returns reduce confidence.
+- Add 204 bytes to the checkpoint, with older record migration, age checks, slot eviction and pause/reset coverage.
+
 ## 0.50.0
 
 - Learn typical Windows volume read latency and system paging read cost in memory during each session.

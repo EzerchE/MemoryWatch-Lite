@@ -1,4 +1,12 @@
-# Memory compression in MemoryWatch Lite v0.50
+# Memory compression in MemoryWatch Lite v0.51
+
+## Durable baselines and return protection
+
+The MW51 checkpoint extends MW45 by 12 bytes of disk averages and weight plus 24 eight-byte return rows. Each row follows an existing hashed app slot and stores mean absence in whole seconds, reply latency, visit and probe weights, timing error and a two-bit reuse score. Eviction clears the row. No file list, page addresses, process IDs, active delay or pending return is restored. Checkpoint age, not time since each individual observation, controls decay. A matching RAM bucket is a compatibility check and cannot detect a drive replacement.
+
+A validated return within five seconds earns one point (maximum three) when a stall or reply of at least 48 ms coincides with a paging estimate no older than five seconds, with at least four weighted observations, at least 20 ms/s and twice the updated baseline. A fast return subtracts one. This association cannot establish which application generated the I/O. Two points, two visits, two probes and a current departure are required. Within 180 seconds either side of the expected return, up to 30 minutes away, this rule vetoes or ends a memory priority trial. Other protections remain independent. The model protects the app working set as a whole. Windows chooses individual pages.
+
+Old checkpoints retain their existing fields. A seven-day save gap halves weights and scores. A gap of 14 days drops these additional summaries. Session-only state includes raw counters, hot streaks and foreground context. Normal history clearing applies.
 
 ## Read latency and paging cost
 
@@ -8,7 +16,7 @@ The optional x64 [native performance counters](https://processhacker.sourceforge
 
 Estimated cost in ms/s equals average volume read time in microseconds multiplied by page read operations and divided by interval milliseconds. This approximates aggregate service demand. Concurrent reads can overlap. Mapped files contribute, paging may occur on another volume and average reads may differ from fault reads. The result cannot establish user-visible stall time or attribute costs to one process.
 
-After four valid intervals, each new sample is compared against two session averages before updating them with weight 1/8 and bounded outlier contributions. A high interval requires at least four page reads per second and 20 ms/s estimated demand, plus either double the usual latency with a 1 ms floor or triple the usual demand with a 60 ms/s floor. Two consecutive high intervals add 10 seconds plus one second per 4 ms/s, capped at 60 seconds, to the RAM idle threshold only. This guard never grants permission to intervene. The learned values are volatile and reset on restart.
+After four valid intervals, each new sample is compared against two learned averages before updating them with weight 1/8 and bounded outlier contributions. A high interval requires at least four page reads per second and 20 ms/s estimated demand, plus either double the usual latency with a 1 ms floor or triple the usual demand with a 60 ms/s floor. Two consecutive high intervals add 10 seconds plus one second per 4 ms/s, capped at 60 seconds, to the RAM idle threshold only. This guard never grants permission to intervene. Only fresh intervals can contribute to a high streak after restart.
 
 ## Dynamic intervention timing
 
@@ -45,7 +53,7 @@ For a return with at least two prior visits, the prediction error is calculated 
 
 ## Predictive memory guards
 
-A memory priority trial still requires actual low headroom. The new session model can only veto an eligible trial or request restoration. It does not modify Windows compression, read other applications’ data or prefetch pages.
+A memory priority trial still requires actual low headroom. The return model can only veto an eligible trial or request restoration. It does not modify Windows compression, read other applications’ data or prefetch pages.
 
 | Observation | How it changes the decision |
 |---|---|

@@ -36,7 +36,10 @@ const INSTALLED: usize = V40 - 4;
 const V41: usize = V40 + 256;
 const V42: usize = V40 + background::profiles::EXTRA_BYTES;
 const RETURNS: usize = V42 - 4;
-const LEN: usize = V42 + background::profiles::RETURN_BYTES;
+const V45: usize = V42 + background::profiles::RETURN_BYTES;
+const DISK: usize = V45 - 4;
+const REUSE: usize = DISK + 12;
+const LEN: usize = REUSE + 24 * 8 + 4;
 fn intact(b: &[u8]) -> bool {
     let n = b.len();
     ((n == LEGACY && b[..4] == *b"MW17")
@@ -45,7 +48,8 @@ fn intact(b: &[u8]) -> bool {
         || (n == V40 && b[..4] == *b"MW40")
         || (n == V41 && b[..4] == *b"MW41")
         || (n == V42 && b[..4] == *b"MW42")
-        || (n == LEN && (b[..4] == *b"MW43" || b[..4] == *b"MW45"))
+        || (n == LEN && b[..4] == *b"MW51")
+        || (n == V45 && (b[..4] == *b"MW43" || b[..4] == *b"MW45"))
         || (n == OLD && (b[..4] == *b"MW27" || b[..4] == *b"MW30")))
         && checksum(&b[..n - 4]).to_le_bytes() == b[n - 4..]
 }
@@ -337,6 +341,7 @@ impl focus::Observer {
     pub unsafe fn restore_history(&mut self) -> bool {
         let mut b = [0; LEN];
         self.history = History::default();
+        self.target.timing.load_disk(&[0;12],0);
         self.target.profiles = Default::default();
         let ram_mib = performance::transition().total;
         self.target.profiles.configure(ram_mib);
@@ -372,7 +377,12 @@ impl focus::Observer {
         }
         let ram = ram_mib / 1024;
         let same_device = ram != 0 && ram.to_le_bytes() == b[842..846];
-        let trusted = b[..4] == *b"MW45";
+        let recent = b[..4] == *b"MW51";
+        let trusted = recent || b[..4] == *b"MW45";
+        if recent && same_device {
+            self.target.timing.load_disk(&b[DISK..REUSE],age);
+            self.model.load_reuse(&b[REUSE..LEN-4],age);
+        }
         let returns = trusted || b[..4] == *b"MW43";
         let dynamic = returns || b[..4] == *b"MW41" || b[..4] == *b"MW42";
         let profiles = b[..4] == *b"MW40" || dynamic;
@@ -389,7 +399,7 @@ impl focus::Observer {
             if dynamic {
                 let end = if b[..4] == *b"MW41" {V41} else {V42};
                 self.target.profiles.load_dynamic(&b[INSTALLED..end - 4]);
-                if returns { self.target.profiles.load_returns(&b[RETURNS..LEN-4], trusted); }
+                if returns { self.target.profiles.load_returns(&b[RETURNS..DISK], trusted); }
                 self.target.profiles.trim_capacity();
             }
         }
@@ -413,7 +423,7 @@ impl focus::Observer {
         }
         let mut b = [0; LEN];
         h.roll(day());
-        b[..4].copy_from_slice(b"MW45");
+        b[..4].copy_from_slice(b"MW51");
         b[4..8].copy_from_slice(&h.today.to_le_bytes());
         self.model.export(&mut b[8..776]);
         self.target.export(0, &mut b[776..806]);
@@ -432,7 +442,9 @@ impl focus::Observer {
         self.target.profiles.encode(&mut b[PROFILES..INSTALLED]);
         self.target.profiles.trim_capacity();
         self.target.profiles.save_dynamic(&mut b[INSTALLED..RETURNS]);
-        self.target.profiles.save_returns(&mut b[RETURNS..LEN-4]);
+        self.target.profiles.save_returns(&mut b[RETURNS..DISK]);
+        self.target.timing.save_disk(&mut b[DISK..REUSE]);
+        self.model.save_reuse(&mut b[REUSE..LEN-4]);
         self.target.profiles.dirty = false;
         let check = checksum(&b[..LEN - 4]);
         b[LEN - 4..].copy_from_slice(&check.to_le_bytes());
@@ -497,6 +509,7 @@ pub unsafe fn probe(o: &mut focus::Observer) -> u32 {
         if read(&mut raw) != Ok(0) {
             return 101;
         }
+        o.target.timing.load_disk(&[244,1,0,0,30,0,0,0,8,0,0,0],0);
         for i in 1..=14 {
             o.model.event(
                 if i % 2 == 0 { b } else { a },
@@ -504,6 +517,8 @@ pub unsafe fn probe(o: &mut focus::Observer) -> u32 {
                 i * 2000,
                 Default::default(),
             );
+            o.model.bind_return(1,2);
+            o.model.probe_return(1,2,i*2000+100,80,false,Some(true));
         }
         let h = &mut o.history;
         for d in day() - 6..=day() {
@@ -576,6 +591,12 @@ unsafe fn verify(o: &mut focus::Observer, a: [u8; 64], b: [u8; 64], raw: &mut [u
     {
         return 106;
     }
+    let mut disk=[0;12];
+    o.target.timing.save_disk(&mut disk);
+    let mut apps=[0;192];
+    o.model.save_reuse(&mut apps);
+    if disk!=[244,1,0,0,30,0,0,0,8,0,0,0] || apps[..8]!=[2,0,80,0,4,4,0,3] ||
+        o.model.defer_memory(&a,1000,false) {return 142;}
     let mut tail = [0; 24];
     o.target.export(10, &mut tail);
     if tail != [2; 24] {
@@ -586,6 +607,7 @@ unsafe fn verify(o: &mut focus::Observer, a: [u8; 64], b: [u8; 64], raw: &mut [u
         return 107;
     }
     o.model.event(b, 2000, 2000, Default::default());
+    if !o.model.defer_memory(&a,152000,false) || o.model.defer_memory(&a,220000,false) {return 143;}
     if o.model.predict().is_none() {
         return 108;
     }
@@ -616,10 +638,21 @@ unsafe fn verify(o: &mut focus::Observer, a: [u8; 64], b: [u8; 64], raw: &mut [u
     if o.energy.startup.typical != 30 { return 126; }
     let mut saved = [0; background::profiles::RETURN_BYTES];
     o.target.profiles.save_returns(&mut saved);
-    if saved.iter().all(|&v| v == 0) || saved != raw[RETURNS..LEN-4] {return 137;}
+    if saved.iter().all(|&v| v == 0) || saved != raw[RETURNS..DISK] {return 137;}
+    raw[REUSE]^=1;
+    if intact(raw) {return 144;}
+    let full=raw;
+    let raw=&mut full[..V45];
+    raw[..4].copy_from_slice(b"MW45");
+    let prev=checksum(&raw[..DISK]);
+    raw[DISK..].copy_from_slice(&prev.to_le_bytes());
+    if !write_record(raw) || !o.restore_history() {return 145;}
+    o.target.timing.save_disk(&mut disk);
+    o.model.save_reuse(&mut apps);
+    if disk!=[0;12] || apps!=[0;192] {return 146;}
     raw[..4].copy_from_slice(b"MW43");
-    let prev = checksum(&raw[..LEN-4]);
-    raw[LEN-4..].copy_from_slice(&prev.to_le_bytes());
+    let prev = checksum(&raw[..DISK]);
+    raw[DISK..].copy_from_slice(&prev.to_le_bytes());
     if !write_record(raw) || !o.restore_history()
         || o.target.profiles.dynamic_bonus(token,true).is_some() {return 141;}
     raw[RETURNS] ^= 1;
@@ -707,7 +740,7 @@ unsafe fn verify(o: &mut focus::Observer, a: [u8; 64], b: [u8; 64], raw: &mut [u
     {
         return 111;
     }
-    if !o.pause() || o.restore_history() || read(raw) != Ok(1) {
+    if !o.pause() || o.restore_history() || read(full) != Ok(1) {
         return 112;
     }
     if executable(&wide::<64>(r#""C:\Programs Here\steam.exe" -silent"#)).is_none()
