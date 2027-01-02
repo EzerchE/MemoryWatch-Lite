@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.52.0
+
+- Compare normal and temporarily reduced memory priority on matched application returns.
+- Use window reply time, process reads and faults to learn when to keep normal priority on AC or battery.
+- Store up to four local comparisons and display the latest matched timings in English and Turkish.
+
 ## 0.51.0
 
 - Restore disk latency, paging cost and per-app return summaries from the existing local history.

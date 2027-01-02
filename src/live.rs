@@ -220,6 +220,7 @@ unsafe fn run_live(quit: H, observer: &mut focus::Observer) -> u32 {
                 &observer.graph,
                 &observer.evidence,
                 observer.target.timing.metrics(),
+                (observer.target.comparison.pairs,observer.target.comparison.skipped),
             );
         }
         #[allow(unused_mut)]

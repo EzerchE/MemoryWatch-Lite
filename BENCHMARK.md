@@ -6,6 +6,24 @@ Compare matched workloads with and without each change on the same hardware, wit
 
 These are evaluation criteria. Live does not time user actions or collect system-wide disk traces.
 
+## v0.52.0 memory priority comparisons
+
+An isolated Rust monitor ran on a live Windows desktop with a simulated sign-in. No reboot or user app priority changes were needed. The installed monitor and its history were left alone.
+
+| Trial | Mean private resident KiB | Peak sampled KiB | Peak sampled commit KiB | CPU ms |
+|---|---:|---:|---:|---:|
+| Simulated sign-in, 120 s | 1083 | 1416 | 2252 | 375.00 |
+| Visible panel subset, seven samples at 30–90 s | 1019 | 1328 | 2252 | included above |
+| Manual launch, panel closed, 30 s | 1412 | 1420 | 2012 | 31.25 |
+
+CPU use averaged 0.31% of one logical processor over 120 seconds. Peak private resident readings inside temporary compression snapshots were 1,852 KiB and 1,816 KiB respectively. Commit exceeded 2 MiB. The 1–2 MiB target applies to monitor private resident memory. The EXE is 265,728 bytes. One separate transient updater check used 46.88 ms CPU over 785 ms with 12,980 KiB peak total working set and 2,784 KiB maximum sampled commit.
+
+Five foreground switches and 28 valid I/O intervals in the long run yielded no validated return probes. No priority pair was scored in either passive run. Passive QA disallows changes to other applications. These measurements establish resource use, not a speedup.
+
+The desktop fixture verified temporary priority reduction and restoration. Its first short RAM comparison had unmatched windows. The repeat found a 48 KiB adjusted drop, classified as flat. A separate run of tests/keep.ps1 verified that the idle test process stayed at priority 5 during the ten-second control with no reduction counted. These exercises test both paths separately. They cannot establish a matched user return.
+
+Synthetic Rust tests exercised comparable and rejected pairs, response and I/O limits, power and app isolation, neutral and adverse outcomes, single-use references and protection expiry. Separate history processes verified saved protection and migration from MW51 without importing fictitious comparisons.
+
 ## v0.51.0 persistent storage and return profiles
 
 An isolated QA monitor ran on a live Windows desktop. A simulated sign-in ran without rebooting. One self priority change was restored. No other application priority was changed. The test kept live history separate from the installed monitor.

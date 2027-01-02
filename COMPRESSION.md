@@ -1,4 +1,14 @@
-# Memory compression in MemoryWatch Lite v0.51
+# Memory compression in MemoryWatch Lite v0.52
+
+## Comparing memory priority on return
+
+The Rust monitor uses existing eligible windows. It first needs a completed, verified memory reduction from priority 5 to 4, a valid short-window result and successful restoration. It then measures the first validated window reply on return. A later eligible window for the same built-in app or installation token on the same power source can keep priority 5 throughout the ten-second observation. It runs the same quiet checks without a priority write. This comparison never relaxes the original eligibility, safety, profile or trial gates.
+
+Only one return is pending at a time. A new intervention, context break or identity mismatch can discard a pending observation. The monitor checks the window, process ID and creation time for each return. It rejects stalls, replies outside the five-second probe window, unknown paging context, changed power at return, missing counters and counter deltas outside the stored range. The two observations must match on paging cost class at window end. Starting private working set and seconds from window end to foreground must each agree within 25% of the smaller value. Available RAM at window end must agree within 128 MiB and probe timing within one second.
+
+A kept-priority reply must improve by at least 16 ms with at most 256 KiB of added process reads and 64 additional page faults since window end. A reply slower by at least 16 ms is adverse. Other matched outcomes are neutral. Reads include cached and non-disk I/O. Faults include soft faults. Neither counter directly measures physical SSD reads. The window reply is a responsiveness proxy. Fixed ordering, application activity and varying cache state limit causal conclusions.
+
+Four 41-byte MW52 records hold a key, power source, minute stamp, reduced-priority sample, kept reply, outcome and win streak. A completed mismatch drops its reference. A match consumes the reference and cannot be scored twice. A win defers further memory reductions for one day, then seven days on successive wins. Neutral and adverse results clear the streak. Rows expire after fourteen days. Active protection is excluded from capacity eviction. Pending process and window identities never enter history. MW51 and older compatible checkpoints migrate without comparison evidence.
 
 ## Durable baselines and return protection
 

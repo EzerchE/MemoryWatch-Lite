@@ -6,6 +6,8 @@ pub(crate) mod profiles;
 mod recurrence;
 #[path="pacing.rs"]
 mod pacing;
+#[path="comparison.rs"]
+mod comparison;
 #[path = "discovery.rs"]
 mod discovery;
 #[path = "dynamic.rs"]
@@ -339,6 +341,7 @@ pub struct Target {
     safe_until: u64,
     store_busy_until: u64,
     pub timing: pacing::Timing,
+    pub comparison: comparison::Comparisons,
     next_trial: u64,
     safe_power: u8,
     used: u8,
@@ -653,10 +656,12 @@ impl Target {
             if matches!(event, habits::Change::Start) {
                 self.reset_discovery();
             }
+            if matches!(event,habits::Change::Start) {self.comparison.cancel();}
             self.policy.transition(event, now);
         }
     }
     pub fn interrupt(&mut self) {
+        self.comparison.cancel();
         self.reset_discovery();
         self.policy.reset_context();
     }
@@ -681,6 +686,7 @@ impl Target {
                 born,
                 at: GetTickCount64(),
             };
+            self.comparison.back(self.seen[i]);
             let a = &mut self.policy.apps[i];
             if (old.window, old.id, old.born) == (window, id, born) {
                 a.back(self.seen[i].at)
@@ -747,6 +753,7 @@ impl Target {
         self.safe_until = 0;
         self.store_busy_until = 0;
         self.timing = Default::default();
+        self.comparison=Default::default();
         self.profiles = Default::default();
         self.opening = Default::default();
         self.outcomes = 0;
@@ -866,6 +873,8 @@ impl Target {
                 let token = if i < COUNT { [0;16] } else {
                     identity_key::token(h, app.born, &self.extra[i-COUNT].name).unwrap_or_default()
                 };
+                let (blocked,keep)=if cpu {(false,false)} else {self.comparison.policy(i,token,context.power)};
+                if blocked { CloseHandle(h); continue; }
                 let prior = self.profiles.permit(i, token, cpu, context.power, self.can_learn(now, context.power));
                 let Some(prior_bonus) = prior else {
                     CloseHandle(h);
@@ -890,6 +899,7 @@ impl Target {
                 self.lease.power = context.power;
                 self.lease.token = token;
                 self.lease.cpu_mode = cpu;
+                self.lease.keep=keep;
                 self.lease.light_cpu = cpu && i >= COUNT;
                 self.lease.load = performance::transition();
                 self.slot = i;
@@ -981,7 +991,16 @@ impl Target {
             self.lease.cooldown = now + 120000;
             return;
         }
+        let active=self.lease.until!=0;
         self.lease.step(now);
+        if !active && self.lease.until!=0 {
+            self.comparison.cancel();
+            self.lease.pair_mib=self.lease.pair.reference().kib/1024;
+        }
+        if active && self.lease.until==0 && !self.lease.cpu_mode && !self.lease.failed
+            && self.lease.effect!=benefit::ResultKind::Unknown {
+            self.capture_return(now,app);
+        }
         if self.lease.count != before {
             if self.lease.calibrating {
                 self.charge_trial(now);
@@ -1091,6 +1110,8 @@ impl CpuLease {
     }
 }
 struct Lease {
+    keep:bool,
+    pair_mib:u32,
     calibrating: bool,
     power: u8,
     control: bool,
@@ -1116,6 +1137,11 @@ struct Lease {
 impl Lease {
     pub unsafe fn restore(&mut self) {
         self.next = 0;
+        if self.keep {
+            // The control never changed priority. Never undo another client's change.
+            self.until=0;
+            return;
+        }
         if self.cpu_mode {
             self.cpu.undo(self.handle);
             if self.cpu.held() {
@@ -1166,7 +1192,7 @@ impl Lease {
                 && if self.cpu_mode {
                     self.cpu.intact(h)
                 } else {
-                    priority(h) == Some(4)
+                    priority(h) == Some(if self.keep {5} else {4})
                 };
             if now >= self.until || !intact {
                 if intact {
@@ -1229,6 +1255,12 @@ impl Lease {
             self.pair.mark(h);
             self.count += 1;
             self.next = now + 2000;
+            return;
+        }
+        if self.keep {
+            self.until=now+10000;
+            self.pair.mark(h);
+            self.next=now+2000;
             return;
         }
         if SetProcessInformation(h, 0, &4, 4) == 0 {
@@ -1313,7 +1345,7 @@ pub unsafe fn probe(t: &mut Target, model: &mut habits::Model) -> u32 {
             return 141;
         }
     }
-    if !pacing::tests() || !benefit::tests() || !followup::tests() {
+    if !comparison::tests() || !pacing::tests() || !benefit::tests() || !followup::tests() {
         return 136;
     }
     for (mode, effect, delay, expected) in [
@@ -1562,6 +1594,8 @@ pub unsafe fn probe(t: &mut Target, model: &mut habits::Model) -> u32 {
     t.light_cpu = false;
     t.count = 0;
     t.cooldown = 0;
+    let mut flag=[0;2];
+    t.keep=setup::GetEnvironmentVariableW(wide::<32>("MWL_KEEP_PROBE").as_ptr(),flag.as_mut_ptr(),2)==1 && flag[0]==49;
     let event = CreateEventW(0, 1, 0, core::ptr::null());
     t.step(GetTickCount64());
     WaitForSingleObject(event, 15100);
@@ -1569,6 +1603,19 @@ pub unsafe fn probe(t: &mut Target, model: &mut habits::Model) -> u32 {
     if t.count != 0 || priority(h) != Some(5) || !t.control { t.restore(); return 153; }
     WaitForSingleObject(event, 10050);
     t.step(GetTickCount64());
+    if t.keep {
+        let mut ok=t.until!=0 && priority(h)==Some(5);
+        for _ in 0..5 {
+            WaitForSingleObject(event,2010);
+            t.step(GetTickCount64());
+            ok &= priority(h)==Some(5) && t.count==0;
+        }
+        ok &= t.until==0 && !t.failed;
+        t.restore();
+        CloseHandle(h);
+        CloseHandle(event);
+        return if ok {0} else {161};
+    }
     if t.count != 1 || priority(h) != Some(4) {
         t.restore();
         CloseHandle(h);
