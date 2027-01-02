@@ -104,6 +104,10 @@ impl Target {
             };
         }
     }
+    pub(super) fn group_member(&self, i: usize, now: u64) -> bool {
+        let a = self.seen[i];
+        self.families.protects(a.id, a.born, now)
+    }
     pub(super) fn active_work(&self, i: usize, now: u64) -> bool {
         self.loads[i].protected(self.seen[i], now)
     }

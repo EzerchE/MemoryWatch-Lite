@@ -815,6 +815,7 @@ pub unsafe fn details(o: &focus::Observer) {
     let _=local_write!(t,"CPU kcycles | Context {} / Discovery {} / Service {} / Heat {}\n","CPU bin döngü | Bağlam {} / Keşif {} / Hizmet {} / Isı {}\n",
         d.context_cost.mean,d.discovery_cost.mean,d.service_cost.mean,o.energy.thermal_cost.mean);
     o.target.balance.describe(&mut t,now,o.target.enabled());
+    o.target.families.describe(&mut t,now);
     o.evidence.contributors(&mut t,now);
     o.energy.devices.describe(&mut t,now);
     o.evidence.describe_hot(&mut t,now);

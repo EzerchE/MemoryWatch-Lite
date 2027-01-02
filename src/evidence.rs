@@ -2,6 +2,8 @@
 use super::*;
 #[path="store_cpu.rs"]
 mod store_cpu;
+#[path="families.rs"]
+pub(crate) mod families;
 
 const CAP: usize = 384;
 
@@ -15,6 +17,7 @@ struct Point {
     growth: u32,
     reads:u64,
     trend:background::attribution::Trend,
+    link:families::Link,
 }
 
 impl Point {
@@ -145,7 +148,7 @@ impl Monitor {
     }
 
     #[inline(never)]
-    unsafe fn collect(&mut self, now: u64, target:&mut background::Target) -> [Hit; 2] {
+    unsafe fn collect(&mut self, now: u64, target:&mut background::Target,session:u32) -> [Hit; 2] {
         self.compression = None;
         let mut best = [Hit::default(); 2];
         let snap = CreateToolhelp32Snapshot(2, 0);
@@ -172,12 +175,14 @@ impl Monitor {
                         } else { u32::MAX };
                         let mut io=[0u64;6];
                         let reads=if GetProcessIoCounters(h,io.as_mut_ptr())!=0{io[3]}else{u64::MAX};
-                        let mut p = Point { pid: e.pid, born, cpu, mib,reads, ..Default::default() };
+                        let link=families::Link::read(h,e.pid,e.parent,session);
+                        let mut p = Point { pid: e.pid, born, cpu, mib,reads,link, ..Default::default() };
                         if let Some(old) = take_previous(&mut self.points,n,&mut end,p) {
                             let (c, g) = p.compare(old, dt);
                             if born!=0 && cpu>=old.cpu && (15000..=45000).contains(&dt){
                                 p.trend=old.trend;
                                 let bytes=if reads==u64::MAX{None}else{reads.checked_sub(old.reads)};
+                                p.link.interval(cpu-old.cpu,bytes);
                                 let gpu=target.balance.share(e.pid);
                                 let values=p.trend.advance(dt,p.core,gpu,bytes,mib);
                                 target.observe_load(e.pid,born,values,now);
@@ -212,13 +217,14 @@ impl Monitor {
             ok = Process32NextW(snap, &mut e);
         }
         CloseHandle(snap);
+        target.families.scan(&mut self.points[..n],&target.balance,now,dt);
         self.len = n;
         self.last = now;
         self.scans += 1;
         best
     }
 
-    pub unsafe fn tick(&mut self, now: u64, opening: bool, e: &energy::Energy, pressure: bool,target:&mut background::Target) {
+    pub unsafe fn tick(&mut self, now: u64, opening: bool, e: &energy::Energy, pressure: bool,target:&mut background::Target,session:u32) {
         self.leaders=[Hit::default();4];
         self.meter.sample(now,opening || pressure);
         let flags = [e.load.is_some_and(|v| v >= 85), pressure];
@@ -232,13 +238,13 @@ impl Monitor {
             self.hot_run+=1;
             if self.hot_run==3 { self.hot_retry=now+120000; self.hot_run=0; }
         }
-        if !extra && !opening && !flags[0] && !flags[1] && !target.balance.needs_evidence() {
+        if !extra && !opening && !flags[0] && !flags[1] && !target.balance.needs_evidence() && !target.families.needs_scan(now) {
             self.len = 0;
             self.active = flags;
             return;
         }
         if now.saturating_sub(self.last) > 45000 { self.active = [false; 2]; }
-        let mut hits = self.collect(now,target);
+        let mut hits = self.collect(now,target,session);
         let list = if hits.iter().chain(&self.leaders).any(|h| h.score > 0) { services::List::get() } else { None };
         for h in &mut self.leaders {h.identify(list.as_ref());}
         for i in 0..2 {

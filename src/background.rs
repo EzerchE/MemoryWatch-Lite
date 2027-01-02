@@ -7,7 +7,7 @@ mod recurrence;
 #[path="cooling.rs"]
 mod cooling;
 #[path="balance.rs"]
-mod balance;
+pub(crate) mod balance;
 #[path="attribution.rs"]
 pub(crate) mod attribution;
 #[path="pacing.rs"]
@@ -333,6 +333,7 @@ pub struct Latest {
 
 pub struct Target {
     pub balance:balance::Balance,
+    pub families:evidence::families::Families,
     loads:[attribution::Evidence;SLOTS],
     pub cooling: cooling::Cooling,
     pub latest: Latest,
@@ -671,6 +672,7 @@ impl Target {
     }
     pub fn interrupt(&mut self) {
         self.balance.reset();
+        self.families.focus_changed(0);
         self.loads.fill(Default::default());
         self.cooling.feedback.interrupt();
         self.comparison.cancel();
@@ -764,6 +766,7 @@ impl Target {
     pub unsafe fn clear(&mut self) {
         self.restore();
         self.balance.reset();
+        self.families.reset();
         self.loads.fill(Default::default());
         self.cooling.feedback=Default::default();
         self.cooling.applied=0;
@@ -790,6 +793,7 @@ impl Target {
             return false;
         }
         if !self.accepts(i)
+            || self.group_member(i,now) || self.families.slow(now)
             || self.active_work(i,now)
             || !self.survey.allows(i, now)
             || !self.seen[i].fresh(now)
@@ -839,7 +843,7 @@ impl Target {
             return;
         }
         let now = GetTickCount64();
-        if self.balance.protect(now){self.restore();return;}
+        if self.balance.protect(now) || self.families.slow(now){self.restore();return;}
         if self.cooling.active { self.cool_tick(now, model); return; }
         let pressure = model.engine.cpu_pressure(now) || self.balance.cpu(now);
         if self.lease.handle == 0 {
@@ -914,7 +918,10 @@ impl Target {
                 }
                 if offset>=SLOTS && prior_bonus==0 {CloseHandle(h);continue;}
                 let base=discovery::score(age,mib,!self.survey.discovered(i))+bonus;
-                let score=self.utility(i,cpu,prior_bonus,base,now);
+                let mut score=self.utility(i,cpu,prior_bonus,base,now);
+                if pressure && tight && prior_bonus!=0 {
+                    score+=prior_bonus*10*self.families.bias(now,cpu);
+                }
                 if self.lease.handle != 0 {
                     if score <= best {
                         CloseHandle(h);
@@ -1338,7 +1345,7 @@ pub unsafe fn probe(t: &mut Target, model: &mut habits::Model) -> u32 {
             return 134;
         }
     }
-    if !attribution::tests() || !balance::tests() || !energy::gpu::tests(&mut t.balance.gpu){return 161;}
+    if !evidence::families::tests(&mut t.families) || !attribution::tests() || !balance::tests() || !energy::gpu::tests(&mut t.balance.gpu){return 161;}
     if !cooling::tests(&mut t.lease) || !recurrence::tests() || !discovery::tests() {
         return 131;
     }

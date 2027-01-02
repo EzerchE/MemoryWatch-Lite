@@ -6,6 +6,26 @@ Compare matched workloads with and without each change on the same hardware, wit
 
 These are evaluation criteria. Live does not time user actions or collect system-wide disk traces.
 
+## v0.65.0 Multi-process applications and responsiveness
+
+Live Windows desktop on AC, read-only QA observer. The second run simulated sign-in and showed the panel for about 75 seconds. No reboot, synthetic heat load or priority changes to user applications.
+
+| Run | Mean private resident KiB | Sampled peak KiB | Process snapshot peak KiB | GPU query peak KiB | Peak sampled commit KiB | CPU ms |
+|---|---:|---:|---:|---:|---:|---:|
+| Manual, 60 s | 1394 | 1556 | 1896 | 1660 | 2200 | 62.50 |
+| Sign-in, 120 s | 946 | 1472 | 1888 | 1640 | 2460 | 625.00 |
+
+| Run | Scans | Group observations | Largest process count | Largest group MiB | Foreground observations | Observations with GPU data |
+|---|---:|---:|---:|---:|---:|---:|
+| Manual | 0 | 0 | 0 | 0 | 0 | 0 |
+| Sign-in | 8 | 56 | 23 | 1090 | 8 | 49 |
+
+A group can appear in multiple snapshots. The process count and memory maxima can come from different groups. The test exports aggregate counters only. Memory sums include observed private resident MiB rounded down per process. CPU uses one logical processor as 100%. GPU engine times are summed within each engine, then the highest total is selected. Read I/O can include cached or network reads.
+
+The manual run required no group scan. The first panel attempt failed its visibility/paint gate (exit 34, peak process snapshot 1944 KiB). The unchanged repeat passed and is reported in the tables. It recorded 919 matched process intervals, RAM and disk pressure at different times, one app-change pause and one foreground stall. The cause of the stall is unknown. This verifies live collection and cost under the observed workload. It does not establish a speedup or causal reduction in stalls. The 1–2 MiB budget applies to private resident memory. Shared pages, commit and temporary update processes are separate. The 319 KiB release executable completed one update check in 967 ms with 78.12 ms CPU time.
+
+Rust fixtures covered same-image parent chains, WebView2 attachment, separate instances, newer parents, cycles, missing image identity, duplicate PID with different creation time, expiry, foreground bias and slow-response recovery. Four synthetic processes contributed 400 MiB, 80% of one logical CPU and 2000 KiB/s. A separate GPU fixture combined 40% and 50% on one engine and 60% on another for a 90% peak. The isolated EcoQoS and rollback checks passed. An unrelated idle memory comparison was skipped due to unmatched context. Its normal-priority control passed.
+
 ## v0.64.0 Process attribution and action selection
 
 Windows desktop on AC with an isolated QA observer. The second run simulated sign-in with the panel shown for about 75 seconds. The observer could read application counters and could not change user app priorities.

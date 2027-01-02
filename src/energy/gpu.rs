@@ -6,7 +6,7 @@ struct Point {
     key: u64,
     ticks: u64,
     pid: u32,
-    percent: u8,
+    percent: u16,
 }
 pub(crate) struct Gpu {
     points: [Point; 256],
@@ -63,7 +63,28 @@ impl Gpu {
         self.points[..self.len]
             .iter()
             .filter(|p| p.pid == pid)
-            .map(|p| p.percent)
+            .map(|p| (p.percent / 100) as u8)
+            .max()
+    }
+    #[inline(never)]
+    pub(crate) fn group(&self, belongs: impl Fn(u32) -> bool) -> Option<u8> {
+        let mut nodes = [Node::default(); 64];
+        let mut n = 0;
+        for p in &self.points[..self.len] {
+            if !belongs(p.pid) {
+                continue;
+            }
+            let j = nodes[..n].iter().position(|x| x.key == p.key).unwrap_or(n);
+            let x = nodes.get_mut(j)?;
+            if j == n {
+                x.key = p.key;
+                n += 1;
+            }
+            x.busy += p.percent as u64;
+        }
+        nodes[..n]
+            .iter()
+            .map(|x| (x.busy / 100).min(100) as u8)
             .max()
     }
     pub fn reset(&mut self) {
@@ -129,7 +150,7 @@ impl Gpu {
                         count += 1;
                     }
                     if (15000..=45000).contains(&ms) {
-                        percent = (delta / (ms * 100)).min(100) as u8;
+                        percent = (delta / ms).min(10000) as u16;
                     }
                     node.busy = node.busy.checked_add(delta)?;
                     matched += 1;
@@ -252,7 +273,10 @@ pub(crate) fn tests(g: &mut Gpu) -> bool {
         && g.share(1) == Some(40)
         && g.share(2) == Some(50)
         && g.share(3) == Some(60)
-        && g.share(4) == None;
+        && g.share(4) == None
+        && g.group(|_| true) == Some(90)
+        && g.group(|pid| pid != 2) == Some(60)
+        && g.group(|pid| pid == 4).is_none();
     put(&mut b, 72, u32::MAX);
     let bad = g.decode(&b, 15000).is_none();
     g.reset();

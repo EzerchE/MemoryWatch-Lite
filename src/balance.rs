@@ -43,6 +43,9 @@ impl Balance {
     pub fn needs_evidence(&self) -> bool {
         self.prev != 0
     }
+    pub fn group_gpu(&self, belongs: impl Fn(u32) -> bool) -> Option<u8> {
+        self.graphics.and_then(|_| self.gpu.group(belongs))
+    }
     pub fn share(&self, id: u32) -> Option<u8> {
         self.graphics.and_then(|_| self.gpu.share(id))
     }
@@ -139,7 +142,13 @@ impl Target {
         if guard || (busy && self.lease.calibrating && self.lease.handle != 0) {
             self.restore();
         }
-        e.finish(self.enabled(), busy);
+    }
+    pub unsafe fn finish_balance(&mut self, e: &mut energy::Energy, now: u64) {
+        let slow = self.families.slow(now);
+        if self.lease.handle != 0 && (slow || self.group_member(self.slot, now)) {
+            self.restore();
+        }
+        e.finish(self.enabled(), self.balance.constrained(now) || slow);
     }
 }
 

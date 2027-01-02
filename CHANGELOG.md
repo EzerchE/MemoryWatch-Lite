@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.65.0
+
+- Group related processes during live scans using session, parent, creation time and executable identity. Follow WebView2 ancestry to the host where possible.
+- Report group CPU, busiest GPU engine, private resident RAM and read activity. Protect group members and use foreground demand to rank verified actions on other apps.
+- Pause optional discovery and interventions for slow, resource-intensive foreground groups. Test recovery, independent instances, invalid ancestry and cross-engine accounting.
+
 ## 0.64.0
 
 - Track recent CPU, GPU, private resident memory and read I/O by process during incident scans. Show leading contributors in English and Turkish.
