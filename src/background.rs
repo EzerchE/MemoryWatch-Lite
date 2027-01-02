@@ -1,3 +1,5 @@
+#[path = "recurrence.rs"]
+mod recurrence;
 #[path = "discovery.rs"]
 mod discovery;
 #[path = "dynamic.rs"]
@@ -301,6 +303,7 @@ impl Policy {
     }
 }
 pub struct Target {
+    coach: recurrence::Coach,
     pub network_until: u64,
     pub workload_until: u64,
     survey: discovery::Survey,
@@ -429,6 +432,7 @@ impl Target {
         }
     }
     pub fn load(&mut self) {
+        self.coach = Default::default();
         self.prefs = unsafe { setup::prefs(None) }
             .filter(|p| p & !(ALL | OFF | dynamic::GROUP) == 0)
             .unwrap_or(OFF | ALL);
@@ -619,6 +623,7 @@ impl Target {
     }
     pub unsafe fn restore(&mut self) {
         self.lease.restore();
+        self.coach.cancel();
         let t = &mut self.policy.apps[self.slot].trial;
         if self.lease.pending {
             self.lease.pending = false;
@@ -641,6 +646,7 @@ impl Target {
                 Unknown => 3,
             }];
             *n = n.saturating_add(1);
+            self.coach.finish(effect, GetTickCount64());
             t.effect = effect;
         }
         if self.lease.handle != 0
@@ -657,6 +663,7 @@ impl Target {
     pub unsafe fn clear(&mut self) {
         self.restore();
         self.survey = Default::default();
+        self.coach = Default::default();
         self.outcomes = 0;
         self.results = [0; 4];
         self.lease.pair = Default::default();
@@ -751,7 +758,11 @@ impl Target {
                 let a = &self.policy.apps[i];
                 let guard = a.guard(self.policy.tempo) + 30000 * a.risk[cpu as usize] as u64;
                 let age = now.saturating_sub(a.away).saturating_sub(guard) / 1000;
-                let score = discovery::score(age, mib, !self.survey.discovered(i));
+                let Some(bonus) = self.coach.rank(app, cpu, now) else {
+                    CloseHandle(h);
+                    continue;
+                };
+                let score = discovery::score(age, mib, !self.survey.discovered(i)) + bonus;
                 if self.lease.handle != 0 {
                     if score <= best {
                         CloseHandle(h);
@@ -760,6 +771,7 @@ impl Target {
                     CloseHandle(self.lease.handle);
                 }
                 best = score;
+                self.coach.choose(app, cpu, bonus);
                 self.lease.cpu_mode = cpu;
                 self.lease.light_cpu = cpu && i >= COUNT;
                 self.lease.load = performance::transition();
@@ -775,7 +787,8 @@ impl Target {
             return;
         }
         let app = self.seen[self.slot];
-        if !self.eligible(self.slot, now, model)
+        if (self.coach.selected() && !matches!(self.coach.rank(app, self.lease.cpu_mode, now), Some(1..)))
+            || !self.eligible(self.slot, now, model)
             || WaitForSingleObject(self.lease.handle, 0) != 258
             || (if self.lease.cpu_mode {
                 !self.cpu_allowed(self.slot, now, pressure)
@@ -819,7 +832,7 @@ impl Target {
             return;
         }
         // A failed local endpoint check is never evidence of inactivity.
-        if self.slot >= COUNT
+        if (self.slot >= COUNT || self.coach.guarded())
             && self.lease.next != 0
             && now >= self.lease.next
             && !endpoints::offline(app.id)
@@ -830,6 +843,7 @@ impl Target {
         }
         self.lease.step(now);
         if self.lease.count != before {
+            self.coach.applied();
             self.lease.pending = true;
             self.policy.apps[self.slot].trial = Trial {
                 start: now,
@@ -1097,7 +1111,7 @@ pub unsafe fn probe(t: &mut Target, model: &mut habits::Model) -> u32 {
             return 134;
         }
     }
-    if !discovery::tests() {
+    if !recurrence::tests() || !discovery::tests() {
         return 131;
     }
     let trusted = wide::<96>(r"C:\Program Files\ImageGlass\ImageGlass.exe");

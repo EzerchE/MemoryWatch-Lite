@@ -694,6 +694,7 @@ pub unsafe fn details(o: &focus::Observer) {
         o.energy.startup.describe(&mut t);
         line!();
     }
+    o.target.describe_incidents(&mut t);
     o.evidence.describe(&mut t, now, &o.energy);
     o.energy.describe(&mut t, now);
     line!();

@@ -6,6 +6,20 @@ Compare matched workloads with and without each change on the same hardware, wit
 
 These are evaluation criteria. Live does not time user actions or collect system-wide disk traces.
 
+## v0.39.0 learning from recurring load
+
+An isolated Rust monitor ran on a live Windows desktop on battery for 120 seconds using the offline sign-in argument. It settled after 30 seconds, observed 10 switches and matched 242 process observations across three evidence scans. No sustained CPU or memory episode, confirmed stall or eligible repeat trial occurred. External actions were disabled in passive observation. This does not demonstrate a speedup or a change in battery life.
+
+| Trial | Mean private resident KiB | Peak sampled KiB | Peak commit KiB | CPU ms |
+|---|---:|---:|---:|---:|
+| Simulated sign-in, 120 s | 1562 | 1656 | 2280 | 390.6 |
+| Visible panel, 50 s within that run | 1618 | 1656 | 2280 | 203.1 |
+| Manual launch, 20 s | 1421 | 1424 | 1948 | 15.6 |
+
+Mean CPU was 0.33% of one logical processor in the longer trial. Private resident samples met the 1-2 MiB target. Peak commit exceeded it. The x64 EXE is 214,528 bytes. Its separate updater check took 858 ms elapsed and 93.75 ms CPU, with 12,988 KiB peak total working set and 2,804 KiB sampled commit.
+
+Controlled checks covered duplicate episodes, PID reuse, CPU versus memory separation, time limits, ranking credit and backoff after better, flat, worse and unknown outcomes. An isolated idle app exercised actual priority changes, early cancellation, external overrides and rollback. Its paired comparison was flat. The policy replay and Windows rollback test are separate from the live observation.
+
 ## v0.38.0 process and service evidence
 
 An isolated Windows monitor on battery used the offline sign-in argument on a live desktop for 120 seconds. This simulated automatic launch without a reboot. Eight scans matched 836 process observations across intervals by PID and creation time. These are repeated matches, not unique processes. Load had not settled at the last sample (109 s). There was no learned slow flag, sustained CPU or memory episode, detected freeze or external scheduling action. No real culprit was established. A separate manual trial ran no evidence scans.

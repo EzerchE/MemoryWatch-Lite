@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.39.0
+
+- Rank eligible background trials using separate recurring CPU and memory events, verified process identities and fresh non-service evidence.
+- Require offline endpoint checks for repeat trials. Learn from paired outcomes, pause retries after weak or harmful results and show session totals in both languages.
+
 ## 0.38.0
 
 - Show possible process and dedicated-service contributors to slow sign-in, sustained CPU load and memory pressure in English and Turkish.

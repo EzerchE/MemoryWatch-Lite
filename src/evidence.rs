@@ -57,7 +57,12 @@ impl Hit {
         if h == 0 { return; }
         let valid = times(h).is_some_and(|(born, _)| born == self.born);
         CloseHandle(h);
-        if valid { self.kind = list.identity(self.pid, &mut self.name); }
+        if valid {
+            self.kind = match list.identity(self.pid, &mut self.name) {
+                0 => 3, // verified process, distinct from an unavailable service list
+                other => other,
+            };
+        }
     }
     fn describe(&self, t: &mut Text, now: u64, cpu: bool) {
         if self.score == 0 || now.saturating_sub(self.at) > 600000 {
@@ -170,6 +175,12 @@ impl Monitor {
             if sustained[i] { self.events[i] = self.current[i]; }
         }
         self.active = flags;
+    }
+
+    // Only a fresh top interval with a verified non-service identity may rank a trial.
+    pub fn candidate(&self, cpu: bool, now: u64) -> Option<(u32, u64)> {
+        let h = self.events[(!cpu) as usize];
+        (h.kind == 3 && h.score != 0 && h.at == now).then_some((h.pid, h.born))
     }
 
     pub fn describe(&self, t: &mut Text, now: u64, e: &energy::Energy) {
