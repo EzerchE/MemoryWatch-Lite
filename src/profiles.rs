@@ -15,6 +15,7 @@ struct Lane {
     flat: u8,
     last: u8,
     days: u32,
+    proof: u8, // power source in bits 0..1, latest matched success in bit 2
 }
 
 pub const RETURN_BYTES: usize = (COUNT + DYNAMIC) * 2 * 4;
@@ -22,6 +23,34 @@ const MASK: u32 = (1 << (2 * followup::DAYS)) - 1;
 
 impl Lane {
     // Two bits per UTC intervention day. Worst matched return wins that day.
+    fn without_wins(bits: u32) -> u32 {
+        let high = bits & 0xaaaa_aaaa;
+        high | ((high >> 1) & bits)
+    }
+
+    fn confirm(&mut self, result: ResultKind, power: u8) {
+        if result == ResultKind::Better {
+            if !(1..=2).contains(&power) || self.last != 1 { return; }
+            if self.proof & 3 != power { self.days = Self::without_wins(self.days); }
+            self.proof = power | 4;
+        } else {
+            self.proof &= 3;
+        }
+        self.returned(result);
+    }
+
+    fn permit(self, now: u32, power: u8, trial: bool) -> Option<u64> {
+        if !(1..=2).contains(&power) { return None; }
+        let rank = self.bonus(now)?;
+        if self.live(now) {
+            let (_, flat, bad) = self.evidence(now);
+            if bad != 0 { return None; }
+            if rank > 0 && flat == 0 && self.proof == (power | 4) { return Some(rank); }
+            if self.at / 1440 == now / 1440 { return None; }
+        }
+        trial.then_some(0)
+    }
+
     fn recent(self, now: u32) -> u32 {
         let gap = (now / 1440).wrapping_sub(self.at / 1440);
         if gap >= followup::DAYS as u32 { 0 } else { (self.days << (2 * gap)) & MASK }
@@ -56,6 +85,7 @@ impl Lane {
             self.losses /= 2;
             self.flat /= 2;
         }
+        self.proof &= 3;
         self.days = self.recent(now);
         self.at = now;
         self.last = match result {
@@ -95,7 +125,23 @@ pub struct Profiles {
 }
 
 impl Profiles {
-    pub fn follow(&mut self, slot: usize, token: [u8;16], cpu: bool, result: ResultKind) {
+    // Zero is a user-enabled calibration, positive ranks require verified returns.
+    pub fn permit(&self, slot: usize, token: [u8;16], cpu: bool, power: u8, trial: bool) -> Option<u64> {
+        let now = minute();
+        let lane = if slot < COUNT {
+            self.lanes[slot][cpu as usize]
+        } else if token == [0;16] { return None; }
+        else if let Some(app) = self.installed.iter().find(|a| a.token == token) {
+            app.lanes[cpu as usize]
+        } else {
+            if !trial {return None;}
+            self.available_slot(now)?;
+            Lane::default()
+        };
+        lane.permit(now, power, trial)
+    }
+
+    pub fn follow(&mut self, slot: usize, token: [u8;16], cpu: bool, result: ResultKind, power: u8) {
         let lanes = if slot < COUNT { &mut self.lanes[slot] } else {
             let Some(app) = self.installed.iter_mut().find(|a| token != [0;16] && a.token == token)
                 else { return };
@@ -104,7 +150,7 @@ impl Profiles {
         let lane = &mut lanes[cpu as usize];
         let now = minute();
         if lane.live(now) && now - lane.at <= 31 && result != ResultKind::Unknown {
-            lane.returned(result);
+            lane.confirm(result, power);
             self.dirty = true;
         }
     }
@@ -112,15 +158,24 @@ impl Profiles {
     pub fn save_returns(&self, data: &mut [u8]) {
         let apps = self.lanes.iter().chain(self.installed.iter().map(|a| &a.lanes));
         for (lane, row) in apps.flatten().zip(data.chunks_exact_mut(4)) {
-            row.copy_from_slice(&lane.days.to_le_bytes());
+            row.copy_from_slice(&(lane.days | (lane.proof as u32) << 28).to_le_bytes());
         }
     }
 
-    pub fn load_returns(&mut self, data: &[u8]) {
+    pub fn load_returns(&mut self, data: &[u8], trusted: bool) {
         let apps = self.lanes.iter_mut().chain(self.installed.iter_mut().map(|a| &mut a.lanes));
         for (lane, row) in apps.flatten().zip(data.chunks_exact(4)) {
             let days = u32::from_le_bytes(row.try_into().unwrap());
-            if lane.at != 0 && days <= MASK { lane.days = days; }
+            if lane.at == 0 { continue; }
+            let proof = (days >> 28) as u8;
+            if trusted && matches!(proof, 0..=2 | 5 | 6) {
+                lane.days = days & MASK;
+                lane.proof = proof;
+            } else {
+                // MW43 covers two comparison methods and has no power tag.
+                lane.days = Lane::without_wins(days & MASK);
+                lane.proof = 0;
+            }
         }
     }
 
@@ -136,7 +191,7 @@ impl Profiles {
         let now = minute();
         for (i, (lane, b)) in self.lanes.iter_mut().flatten().zip(data.chunks_exact(8)).enumerate() {
             let l = Lane { at: u32::from_le_bytes(b[..4].try_into().unwrap()),
-                wins: b[4], losses: b[5], flat: b[6], last: b[7], days: 0 };
+                wins: b[4], losses: b[5], flat: b[6], last: b[7], days: 0, proof: 0 };
             if l.live(now) {
                 *lane = l;
                 self.restored |= 1 << (i / 2);
@@ -151,6 +206,7 @@ impl Profiles {
         self.dirty = true;
     }
 
+    #[cfg(history_probe)]
     pub fn bonus(&self, i: usize, cpu: bool) -> Option<u64> {
         if i >= COUNT {return Some(0);}
         self.lanes[i][cpu as usize].bonus(minute())
@@ -228,6 +284,30 @@ pub fn tests() -> bool {
     use ResultKind::*;
     let mut lane = Lane::default();
     let now = 100000;
+    if lane.permit(now,2,false).is_some() || lane.permit(now,2,true) != Some(0)
+        || lane.permit(now,0,true).is_some() {return false;}
+    for d in 0..2 {
+        let at = now + d*1440;
+        lane.update(at, Better);
+        lane.confirm(Better,2);
+        if d == 0 && lane.permit(at+20,2,true).is_some() {return false;}
+    }
+    let at = now + 1500;
+    if lane.permit(at,2,false) != Some(60) || lane.permit(at,1,false).is_some()
+        || lane.permit(at+14*1440,2,false).is_some() {return false;}
+    let confirmed = lane;
+    for result in [Better, Unknown, Flat, Worse] {
+        lane = confirmed;
+        lane.update(at,result);
+        if lane.permit(at+1600,2,false).is_some() {return false;}
+    }
+    lane = confirmed;
+    lane.update(at, Better);
+    lane.confirm(Better,1);
+    if lane.evidence(at) != (1,0,0) || lane.permit(at+20,1,false).is_some() {return false;}
+    lane.confirm(Worse,1);
+    if lane.permit(at+1600,1,true).is_some() {return false;}
+    lane = Lane::default();
     lane.update(now, Better);
     lane.returned(Better);
     lane.update(now + 30, Better);
@@ -348,7 +428,7 @@ impl Profiles {
             }
             for (lane, row) in app.lanes.iter_mut().zip(b[16..].chunks_exact(8)) {
                 let l = Lane {at: u32::from_le_bytes(row[..4].try_into().unwrap()),
-                    wins: row[4], losses: row[5], flat: row[6], last: row[7], days: 0};
+                    wins: row[4], losses: row[5], flat: row[6], last: row[7], days: 0, proof: 0};
                 if l.live(now) && l.wins + l.losses + l.flat <= 15
                     && match l.last {
                         1 => l.wins > 0,
@@ -366,6 +446,7 @@ impl Profiles {
         }
     }
 
+    #[cfg(history_probe)]
     pub fn dynamic_bonus(&self, token: [u8;16], cpu: bool) -> Option<u64> {
         if token == [0;16] { return None; }
         let now = minute();
@@ -398,8 +479,35 @@ impl Profiles {
 
 #[cfg(history_probe)]
 #[inline(never)]
+fn proof_roundtrip() -> bool {
+    use ResultKind::*;
+    let mut p = Profiles::default();
+    let mut data = [0; EXTRA_BYTES];
+    let now = minute();
+    let mut daily = [0; RETURN_BYTES];
+    let mut l = Lane::default();
+    for age in [1500,60] {
+        l.update(now-age,Better);
+        l.confirm(Better,2);
+    }
+    p.installed[0] = Installed {token:[20;16],lanes:[l, Lane::default()]};
+    p.save_dynamic(&mut data);
+    p.save_returns(&mut daily);
+    p.load_dynamic(&data);
+    p.load_returns(&daily,true);
+    if p.permit(COUNT,[20;16],false,2,false) != Some(60)
+        || p.permit(COUNT,[20;16],true,2,false).is_some()
+        || p.permit(COUNT,[21;16],false,2,false).is_some()
+        || p.permit(COUNT,[0;16],false,2,true).is_some() {return false;}
+    p.load_returns(&daily,false);
+    p.permit(COUNT,[20;16],false,2,false).is_none()
+}
+
+#[cfg(history_probe)]
+#[inline(never)]
 pub fn dynamic_tests() -> bool {
     use ResultKind::*;
+    if !proof_roundtrip() {return false;}
     let mut p = Profiles::default();
     let mut data = [0; EXTRA_BYTES];
     let now = minute();

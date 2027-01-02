@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.45.0
+
+- Require repeated matched gains and successful returns on the current power source before automatically changing another app’s priority.
+- Provide an opt-in budget of six reversible trials per process session. Preserve pressure checks, exclusions, cooldowns and rollback.
+- Reuse the local history size. Discard unverified legacy positive days while preserving adverse evidence.
+
 ## 0.44.0
 
 - Observe 10 seconds without intervention after idle qualification. Recheck eligibility before the temporary change and compare the next 10 seconds.

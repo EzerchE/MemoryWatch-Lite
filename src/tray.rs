@@ -372,8 +372,8 @@ impl Tray {
             18=>observer.services.show(w),
             19=>update::admin_report(w,observer.services.measured,observer.services.hosts),
             500..=505|510..=515=>observer.history.trim(w,item),
-            7|400..=418|430..=437=>{observer.target.change(w,item);if !observer.target.enabled(){observer.energy.apply(false);}},
-            8=>{if setup::message(w,loc!("Adaptive Windows assistant. Remembers separate plugged-in and battery usage profiles locally. Compares matched 10-second windows with and without intervention and learns from 14 days of returns. Status > Details shows the last trial and its return outcome when measured. Protects VPN and remote workloads. Checks indirect use and sustained cost before suggesting startup changes. Adapts CPU and memory priority under pressure. Adapts to battery and heat. Native Rust updates at sign-in. Optional sustained service load analysis. See Settings to opt out. Noncommercial use.\n\nSupport development at buymeacoffee.com/ezerche?","Windows için uyarlanabilir performans yardımcısı. Kayıtlı priz ve pil profillerine göre enerji ve tepki süresini dengeler. Müdahalesiz ve müdahaleli 10 saniyeyi karşılaştırır ve 14 günlük dönüşlerden öğrenir. Durum > Ayrıntılar son müdahaleyi ve ölçülebildiğinde dönüş sonucunu gösterir. VPN ve uzak erişimi korur. Başlangıç önerilerinde dolaylı kullanımı ve sürekli yükü değerlendirir. Ayarlar üzerinden kapatılabilir. Ticari kullanıma izin verilmez.\n\nGeliştirmeyi buymeacoffee.com/ezerche adresinden desteklemek ister misiniz?"),true){setup::support(w);}},
+            7|400..=419|430..=437=>{observer.target.change(w,item);if !observer.target.enabled(){observer.energy.apply(false);}},
+            8=>{if setup::message(w,loc!("Adaptive Windows assistant. Remembers separate plugged-in and battery usage profiles locally. Automatic changes require two days of verified gains on the current power source. Optional trials in Settings collect evidence. Status > Details shows the last trial and its return outcome when measured. Protects VPN and remote workloads. Checks indirect use and sustained cost before suggesting startup changes. Adapts CPU and memory priority under pressure. Adapts to battery and heat. Native Rust updates at sign-in. Optional sustained service load analysis. See Settings to opt out. Noncommercial use.\n\nSupport development at buymeacoffee.com/ezerche?","Windows için uyarlanabilir performans yardımcısı. Kayıtlı priz ve pil profillerine göre enerji ve tepki süresini dengeler. Otomatik müdahale için aynı güç kaynağında iki gün doğrulanmış fayda gerekir. Ayarlar’dan isteğe bağlı denemelere izin verebilirsiniz. Durum > Ayrıntılar son müdahaleyi ve ölçülebildiğinde dönüş sonucunu gösterir. VPN ve uzak erişimi korur. Başlangıç önerilerinde dolaylı kullanımı ve sürekli yükü değerlendirir. Ayarlar üzerinden kapatılabilir. Ticari kullanıma izin verilmez.\n\nGeliştirmeyi buymeacoffee.com/ezerche adresinden desteklemek ister misiniz?"),true){setup::support(w);}},
             _=>{}
         }
         let exit = item == 1 || self.handoff;
@@ -636,7 +636,8 @@ pub unsafe fn test_menu() -> bool {
         && GetMenuItemID(settings, 6) == 7
         && GetMenuItemCount(GetSubMenu(settings, 7)) == 19
         && GetMenuItemID(GetSubMenu(settings, 7), 18) == 418
-        && GetSubMenu(settings, 8) != 0;
+        && GetMenuItemID(settings, 8) == 419
+        && GetSubMenu(settings, 9) != 0;
     DestroyMenu(root);
     ok
 }

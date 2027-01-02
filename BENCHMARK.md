@@ -6,6 +6,22 @@ Compare matched workloads with and without each change on the same hardware, wit
 
 These are evaluation criteria. Live does not time user actions or collect system-wide disk traces.
 
+## v0.45.0 verified background optimization
+
+An isolated Rust monitor ran on a live Windows desktop on AC for 120 seconds. The offline sign-in argument simulated startup without a reboot. Five scans matched 375 process observations. The system settled after 32 seconds. There were nine app switches and one memory hint applied to the monitor itself and restored. The passive trial made no changes to other programs.
+
+| Trial | Mean private resident KiB | Peak sampled KiB | Peak commit KiB | CPU ms |
+|---|---:|---:|---:|---:|
+| Simulated sign-in, 120 s | 1056 | 1696 | 2288 | 312.5 |
+| Visible panel, 50 s within that run | 978 | 1624 | 2288 | 234.4 |
+| Manual launch, panel closed, 20 s | 1414 | 1420 | 2032 | 0 recorded |
+
+CPU averaged 0.26% of one logical processor over 120 seconds. Private resident samples stayed under 2 MiB. Commit is a separate metric and exceeded 2 MiB. The x64 EXE is 240,640 bytes. The lower resident readings in the second half do not establish a saving. A separate short-lived updater check took 831 ms with 46.88 ms CPU, 13,048 KiB peak total working set and 2,884 KiB sampled commit.
+
+The first controlled Windows idle process trial restored priority but the measurement windows did not match. A second 35-second run also returned inconclusive (137) after restoration. Neither observation earned credit. This fixture exercises the priority mechanism directly, independently from automatic eligibility.
+
+Simulated histories exercised the default refusal, positive evidence on two distinct days, stale history, a missing return, negative outcomes, changes in power source and separation by app and resource. Tests also covered migration, persistence, menu state and the session limit. The passive desktop run did not apply changes to other apps. The trial budget was not enabled on the installed monitor. This short observation cannot validate multi-day benefits or a real-world speedup.
+
 ## v0.44.0 matched performance comparisons
 
 An isolated Rust monitor ran on a live Windows desktop on AC for 120 seconds. The offline sign-in argument simulated startup without a reboot. Four scans matched 237 process observations and the system settled after 32 seconds. The passive trial made no changes to other programs.

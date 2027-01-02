@@ -74,6 +74,8 @@ impl Row {
 struct View {
     latest: background::Latest,
     slots: (usize, usize),
+    trials: u8,
+    auto_enabled: bool,
     restored: bool,
     failed: bool,
     tr: bool,
@@ -391,6 +393,8 @@ unsafe fn snapshot(o: &focus::Observer, pressure: bool) -> View {
     View {
         latest: o.target.latest,
         slots: o.target.profiles.occupancy(),
+        trials: o.target.trials(),
+        auto_enabled: o.target.enabled(),
         tr,
         active,
         rows,
@@ -655,6 +659,13 @@ unsafe fn trial_band(dc: H, v: &View, body: H, bold: H) {
     label(dc, body, x, y+53, 598, 0x665345, core::str::from_utf8(&t.buf[..t.len]).unwrap_or(""), 0);
     t.len = 0;
     let _ = write!(t, "{}  {}/{}", l("Dynamic profiles", "Dinamik profiller"), v.slots.0, v.slots.1);
+    if v.active && v.auto_enabled {
+        if v.trials > 0 {
+            let _ = write!(t,"   ·   {} {}",l("Trials left", "Kalan deneme"),v.trials);
+        } else {
+            let _ = write!(t,"   ·   {}",l("Verified only", "Yalnız doğrulanmış"));
+        }
+    }
     label(dc, body, 18, 494, 408, 0x68594c, core::str::from_utf8(&t.buf[..t.len]).unwrap_or(""), 0);
 }
 unsafe extern "system" fn proc(w: H, m: u32, a: usize, b: isize) -> isize {

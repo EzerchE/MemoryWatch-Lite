@@ -45,7 +45,7 @@ fn intact(b: &[u8]) -> bool {
         || (n == V40 && b[..4] == *b"MW40")
         || (n == V41 && b[..4] == *b"MW41")
         || (n == V42 && b[..4] == *b"MW42")
-        || (n == LEN && b[..4] == *b"MW43")
+        || (n == LEN && (b[..4] == *b"MW43" || b[..4] == *b"MW45"))
         || (n == OLD && (b[..4] == *b"MW27" || b[..4] == *b"MW30")))
         && checksum(&b[..n - 4]).to_le_bytes() == b[n - 4..]
 }
@@ -372,7 +372,8 @@ impl focus::Observer {
         }
         let ram = ram_mib / 1024;
         let same_device = ram != 0 && ram.to_le_bytes() == b[842..846];
-        let returns = b[..4] == *b"MW43";
+        let trusted = b[..4] == *b"MW45";
+        let returns = trusted || b[..4] == *b"MW43";
         let dynamic = returns || b[..4] == *b"MW41" || b[..4] == *b"MW42";
         let profiles = b[..4] == *b"MW40" || dynamic;
         let has_boot = b[..4] == *b"MW37" || profiles;
@@ -388,7 +389,7 @@ impl focus::Observer {
             if dynamic {
                 let end = if b[..4] == *b"MW41" {V41} else {V42};
                 self.target.profiles.load_dynamic(&b[INSTALLED..end - 4]);
-                if returns { self.target.profiles.load_returns(&b[RETURNS..LEN-4]); }
+                if returns { self.target.profiles.load_returns(&b[RETURNS..LEN-4], trusted); }
                 self.target.profiles.trim_capacity();
             }
         }
@@ -412,7 +413,7 @@ impl focus::Observer {
         }
         let mut b = [0; LEN];
         h.roll(day());
-        b[..4].copy_from_slice(b"MW43");
+        b[..4].copy_from_slice(b"MW45");
         b[4..8].copy_from_slice(&h.today.to_le_bytes());
         self.model.export(&mut b[8..776]);
         self.target.export(0, &mut b[776..806]);
@@ -537,7 +538,7 @@ pub unsafe fn probe(o: &mut focus::Observer) -> u32 {
         o.energy.fixture(day());
         let Some(token) = background::identity_key::fixture() else {return 131;};
         o.target.profiles.outcome(background::COUNT, token, true, benefit::ResultKind::Worse);
-        o.target.profiles.follow(background::COUNT, token, true, benefit::ResultKind::Worse);
+        o.target.profiles.follow(background::COUNT, token, true, benefit::ResultKind::Worse, 2);
         o.target.profiles.record(0, true, benefit::ResultKind::Worse);
         o.target.profiles.record(2, false, benefit::ResultKind::Flat);
         for _ in 0..3 {
@@ -616,6 +617,11 @@ unsafe fn verify(o: &mut focus::Observer, a: [u8; 64], b: [u8; 64], raw: &mut [u
     let mut saved = [0; background::profiles::RETURN_BYTES];
     o.target.profiles.save_returns(&mut saved);
     if saved.iter().all(|&v| v == 0) || saved != raw[RETURNS..LEN-4] {return 137;}
+    raw[..4].copy_from_slice(b"MW43");
+    let prev = checksum(&raw[..LEN-4]);
+    raw[LEN-4..].copy_from_slice(&prev.to_le_bytes());
+    if !write_record(raw) || !o.restore_history()
+        || o.target.profiles.dynamic_bonus(token,true).is_some() {return 141;}
     raw[RETURNS] ^= 1;
     if intact(raw) {return 138;}
     raw[..4].copy_from_slice(b"MW42");

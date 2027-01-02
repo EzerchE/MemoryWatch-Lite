@@ -332,6 +332,8 @@ pub struct Target {
     seen: [Seen; SLOTS],
     extra: [dynamic::Candidate; dynamic::EXTRA],
     prefs: u32,
+    calibration: bool,
+    used: u8,
     lease: Lease,
     slot: usize,
     cursor: usize,
@@ -422,7 +424,7 @@ impl Target {
                     .assess(followup::Baseline::sample(h), t.mode == 1, t.effect, stall);
             a.trial.effect = effect;
             history.record_return(slot);
-            self.profiles.follow(i, t.token, t.mode == 1, effect);
+            self.profiles.follow(i, t.token, t.mode == 1, effect, t.reference.power);
             if self.latest.started == t.start {
                 self.latest.follow = Some(effect);
             }
@@ -491,6 +493,9 @@ impl Target {
     pub fn deadline(&self) -> Option<u64> {
         (self.lease.next != 0).then_some(self.lease.next)
     }
+    pub fn trials(&self) -> u8 {
+        if self.calibration && self.enabled() { 6u8.saturating_sub(self.used) } else { 0 }
+    }
     pub fn counts(&self) -> (u32, u32, u32) {
         (self.observed, self.checks, self.lease.count)
     }
@@ -535,6 +540,10 @@ impl Target {
             sub as usize,
             wide::<48>(loc!("Excluded apps", "Hariç tutulan uygulamalar")).as_ptr(),
         );
+        tray::AppendMenuW(m,
+            if !active || !self.enabled() || self.used >= 6 { 1 }
+            else if self.calibration { 8 } else { 0 },
+            419, wide::<64>(loc!("Allow up to 6 trials this session", "Bu oturumda en fazla 6 denemeye izin ver")).as_ptr());
     }
     #[cfg(all(qa, setup_probe))]
     pub unsafe fn test_settings() -> bool {
@@ -545,6 +554,15 @@ impl Target {
         if !t.enabled() || !t.accepts(0) {
             return false;
         }
+        if t.trials() != 0 {return false;}
+        t.change(0,419);
+        if t.trials() != 6 {return false;}
+        t.used = 5;
+        t.change(0,419);
+        t.change(0,419);
+        if t.trials() != 1 {return false;}
+        t.used = 6;
+        if t.trials() != 0 {return false;}
         t.change(0, FIRST);
         t.change(0, FIRST + 9);
         t.change(0, FIRST + 12);
@@ -573,6 +591,11 @@ impl Target {
         restored.enabled() && !restored.accepts(0) && !restored.accepts(9) && !restored.accepts(12)
     }
     pub unsafe fn change(&mut self, w: H, item: i32) {
+        if item == 419 {
+            self.restore();
+            self.calibration = self.enabled() && self.used < 6 && !self.calibration;
+            return;
+        }
         if (430..438).contains(&item) {
             let j = (item - 430) as usize;
             if self.extra[j].id != 0 {
@@ -596,6 +619,7 @@ impl Target {
         self.restore();
         self.interrupt();
         self.seen.fill(Seen::default());
+        if bit == OFF { self.calibration = false; }
         self.prefs ^= bit;
         if setup::prefs(Some(self.prefs)) != Some(self.prefs) {
             self.prefs |= OFF;
@@ -705,6 +729,7 @@ impl Target {
         self.survey = Default::default();
         self.coach = Default::default();
         self.latest = Default::default();
+        self.calibration = false;
         self.profiles = Default::default();
         self.opening = Default::default();
         self.outcomes = 0;
@@ -761,7 +786,8 @@ impl Target {
             {
                 return;
             }
-            let tight = Lease::tight(performance::transition());
+            let context = performance::read();
+            let tight = Lease::tight(context);
             let mut best = 0;
             for offset in 0..SLOTS {
                 let i = (self.cursor + offset) % SLOTS;
@@ -806,14 +832,10 @@ impl Target {
                     continue;
                 };
                 // Resolve file identity only after the live process passes eligibility.
-                let mut token = [0; 16];
-                let prior = if i < COUNT {
-                    self.profiles.bonus(i, cpu)
-                } else {
-                    token = identity_key::token(h, app.born, &self.extra[i-COUNT].name)
-                        .unwrap_or_default();
-                    self.profiles.dynamic_bonus(token, cpu)
+                let token = if i < COUNT { [0;16] } else {
+                    identity_key::token(h, app.born, &self.extra[i-COUNT].name).unwrap_or_default()
                 };
+                let prior = self.profiles.permit(i, token, cpu, context.power, self.trials() > 0);
                 let Some(prior_bonus) = prior else {
                     CloseHandle(h);
                     continue;
@@ -833,6 +855,8 @@ impl Target {
                 best = score;
                 self.opening.choose();
                 self.coach.choose(app, cpu, bonus);
+                self.lease.calibrating = prior_bonus == 0;
+                self.lease.power = context.power;
                 self.lease.token = token;
                 self.lease.cpu_mode = cpu;
                 self.lease.light_cpu = cpu && i >= COUNT;
@@ -906,8 +930,23 @@ impl Target {
             self.lease.cooldown = now + 120000;
             return;
         }
+        // Recheck authorization at both boundaries. Never turn an automatic
+        // candidate into a calibration after expiry or a power-source change.
+        if self.lease.next != 0 && now >= self.lease.next {
+            let power = performance::read().power;
+            if power != self.lease.power || (self.lease.until == 0 &&
+                self.profiles.permit(self.slot, self.lease.token, self.lease.cpu_mode,
+                    power, self.trials() > 0).map(|n| n == 0) != Some(self.lease.calibrating)) {
+                self.restore();
+                return;
+            }
+        }
         self.lease.step(now);
         if self.lease.count != before {
+            if self.lease.calibrating {
+                self.used = self.used.saturating_add(1);
+                if self.used >= 6 { self.calibration = false; }
+            }
             let app_name = if self.slot < COUNT { APPS[self.slot].1 }
                 else { label(&self.extra[self.slot-COUNT].name) };
             self.latest = Latest { started: now, running: true, cpu: self.lease.cpu_mode, ..Default::default() };
@@ -1013,6 +1052,8 @@ impl CpuLease {
     }
 }
 struct Lease {
+    calibrating: bool,
+    power: u8,
     control: bool,
     delta: Option<i64>,
     readings: [u32; 2],
