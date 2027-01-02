@@ -134,6 +134,9 @@ impl Target {
         if self.safe_until == 0 && self.lease.calibrating && self.lease.handle != 0 {
             unsafe { self.restore(); }
         }
+        self.store_busy_until = if ev.compression_cpu(now).is_some_and(|pct| pct>=10) {
+            now + 30_000
+        } else { 0 };
         self.opening.refresh(ev, e, now);
         if !self.enabled() { return; }
         for (cpu, episode) in [(true, e.health.cpu.episodes), (false, e.health.memory.episodes)] {

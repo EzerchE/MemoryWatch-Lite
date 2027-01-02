@@ -1,5 +1,7 @@
 // Online next-app model. No windows, handles, event logs or paths retained.
 use super::*;
+#[path="forecast.rs"]
+mod forecast;
 const N: usize = 24;
 const GAP: u64 = 300_000;
 type Name = [u8; 64];
@@ -41,6 +43,7 @@ pub enum Change {
     Switch,
 }
 pub struct Model {
+    forecast: forecast::Forecast,
     pub engine: performance::Engine,
     patterns: [performance::Pattern; N],
     names: [Name; N],
@@ -58,6 +61,7 @@ pub struct Model {
 }
 impl Model {
     pub fn clear(&mut self) {
+        self.forecast = Default::default();
         self.engine = Default::default();
         self.patterns.fill(Default::default());
         self.names.fill([0; 64]);
@@ -71,6 +75,7 @@ impl Model {
         self.baseline = 0;
     }
     pub fn break_chain(&mut self) {
+        self.forecast.reset();
         self.engine.reset_interval();
         self.current = 0;
         self.previous = 0;
@@ -92,6 +97,7 @@ impl Model {
                 .min_by_key(|&j| self.recent[j])
                 .unwrap()
         });
+        self.forecast.forget(i);
         self.patterns[i] = Default::default();
         self.ids[i] = id;
         self.names[i] = key;
@@ -202,7 +208,9 @@ impl Model {
             self.baseline += (self.previous != 0 && self.names[self.previous - 1] == key) as u32;
         }
         let next = self.index(key);
+        self.forecast.switch(self.current,next,wall);
         if self.current != 0 {
+            let begin = forecast::clock();
             let mut row = self.counts[self.current - 1].decode();
             if row.iter().map(|&v| v as u32).sum::<u32>() >= 32 {
                 for v in row.iter_mut() {
@@ -211,6 +219,7 @@ impl Model {
             }
             row[next] += 1;
             self.counts[self.current - 1] = Packed::encode(row);
+            self.forecast.timing(begin,forecast::clock(),wall);
             self.changes += 1;
         }
         self.recent[next] = wall;
@@ -277,13 +286,13 @@ impl Model {
         };
         let _ = writeln!(
             text,
-            "switches={} predictions={} hits={} previous_app_hits={} model_bytes={} intervals={} applied={} restored={} fault={} cpu_baseline={} cpu_alerts={} seen={} checks={} applied_bg={} tempo={} probes={} stalls={} services={} hosts={} measured={} shared={} linked={} with_links={} commit_mib={} cpu_ms={} context_samples={} ram_forecasts={} guarded={} disk_samples={} disk_forecasts={} build_samples={} disk_checked={} disk_hits={} scans={} minimized={} supported={} learned={} energy_samples={} dc={} rates={} mean_mw={} zones={} max_deci_c={} monitor_eco={} reduced={} link_checks={} link_samples={} link_events={} net_checks={} net_paths={} net_bridges={} net_signals={} vpn_seen={} vpn_busy={} remote_tcp={} routed={} remote_busy={} remote_hits={} energy_adapted={} ac_profile={} dc_profile={} health_samples={} startup_samples={} cpu_events={} memory_events={} settle_seconds={} settled={} slow={} evidence_scans={} matched_processes={}",
+            "switches={} predictions={} hits={} previous_app_hits={} model_bytes={} intervals={} applied={} restored={} fault={} cpu_baseline={} cpu_alerts={} seen={} checks={} applied_bg={} tempo={} probes={} stalls={} services={} hosts={} measured={} shared={} linked={} with_links={} commit_mib={} cpu_ms={} context_samples={} ram_forecasts={} guarded={} disk_samples={} disk_forecasts={} build_samples={} disk_checked={} disk_hits={} scans={} minimized={} supported={} learned={} energy_samples={} dc={} rates={} mean_mw={} zones={} max_deci_c={} monitor_eco={} reduced={} link_checks={} link_samples={} link_events={} net_checks={} net_paths={} net_bridges={} net_signals={} vpn_seen={} vpn_busy={} remote_tcp={} routed={} remote_busy={} remote_hits={} energy_adapted={} ac_profile={} dc_profile={} health_samples={} startup_samples={} cpu_events={} memory_events={} settle_seconds={} settled={} slow={} evidence_scans={} matched_processes={} codec_samples={} codec_ns={} return_probes={} last_reply_ms={}",
             self.changes,
             self.forecasts,
             self.hits,
             self.baseline,
             size_of::<Model>(),
-            self.engine.intervals,h.applied,h.restored,h.fault as u8,self.engine.alerts.baseline().unwrap_or(101),self.engine.alerts.count,bg.0,bg.1,bg.2,tempo,stalls.checks,stalls.episodes,svc.running,svc.hosts,svc.measured,svc.shared,svc.linked,svc.protected,svc.commit,svc.cpu_ms,self.engine.context.samples,self.engine.context.forecasts,self.engine.context.guarded,self.engine.context.disk_reads,self.engine.context.disk_risks,self.engine.context.builds,self.engine.context.evaluated,self.engine.context.confirmed,scan.0,scan.1,scan.2,scan.3,e.samples,e.on_battery,e.rates,e.watts_sum/e.rates.max(1) as u64,e.zones,e.max_zone,e.eco_samples,e.reduced,graph.checks,graph.pairs,graph.linked,graph.scans,graph.routes,graph.bridges,graph.vetoes,graph.traffic.vpn_seen,graph.traffic.vpn_busy,graph.traffic.sessions,graph.traffic.routed,graph.traffic.remote_busy,graph.remote_hits,e.adapted,e.status(GetTickCount64()).6,e.status(GetTickCount64()).7,e.health.observations,e.health.samples,e.health.cpu.episodes,e.health.memory.episodes,e.startup.elapsed,e.startup.settled as u8,e.startup.slow as u8,evidence.scans,evidence.matched
+            self.engine.intervals,h.applied,h.restored,h.fault as u8,self.engine.alerts.baseline().unwrap_or(101),self.engine.alerts.count,bg.0,bg.1,bg.2,tempo,stalls.checks,stalls.episodes,svc.running,svc.hosts,svc.measured,svc.shared,svc.linked,svc.protected,svc.commit,svc.cpu_ms,self.engine.context.samples,self.engine.context.forecasts,self.engine.context.guarded,self.engine.context.disk_reads,self.engine.context.disk_risks,self.engine.context.builds,self.engine.context.evaluated,self.engine.context.confirmed,scan.0,scan.1,scan.2,scan.3,e.samples,e.on_battery,e.rates,e.watts_sum/e.rates.max(1) as u64,e.zones,e.max_zone,e.eco_samples,e.reduced,graph.checks,graph.pairs,graph.linked,graph.scans,graph.routes,graph.bridges,graph.vetoes,graph.traffic.vpn_seen,graph.traffic.vpn_busy,graph.traffic.sessions,graph.traffic.routed,graph.traffic.remote_busy,graph.remote_hits,e.adapted,e.status(GetTickCount64()).6,e.status(GetTickCount64()).7,e.health.observations,e.health.samples,e.health.cpu.episodes,e.health.memory.episodes,e.startup.elapsed,e.startup.settled as u8,e.startup.slow as u8,evidence.scans,evidence.matched,self.forecast.samples,self.forecast.codec_ns,self.forecast.returns,self.forecast.last_ms
         );
         write(GetStdHandle(-11i32 as u32), &text.buf[..text.len]);
     }
@@ -308,11 +317,24 @@ pub fn tests() -> bool {
         if Packed::encode(row).decode() != row {return false;}
     }
     let mut model: Model = unsafe { zeroed() };
+    if !forecast::tests(&mut model) {return false;}
     let app = |id: u8| {
         let mut k = [0; 64];
         k[0] = id;
         k
     };
+    model.observe(app(1),1000,1000);
+    model.observe(app(2),2000,2000);
+    model.observe(app(1),8000,8000);
+    model.bind_return(8,9);
+    model.probe_return(8,10,8100,60,false);
+    if model.forecast.returns != 0 {return false;}
+    model.observe(app(2),9000,9000);
+    model.bind_return(7,8);
+    model.probe_return(7,8,9100,42,false);
+    model.probe_return(7,8,9200,50,false);
+    if model.forecast.returns != 1 || model.forecast.last_ms != 42 {return false;}
+    model.clear();
     // A gains headroom, B loses 200 MiB. At A, anticipate B's dip,
     // which differs from the session-wide mean of 100 MiB.
     let mut s = performance::Snapshot::default();

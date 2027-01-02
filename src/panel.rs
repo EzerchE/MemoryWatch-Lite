@@ -796,6 +796,13 @@ pub unsafe fn details(o: &focus::Observer) {
         o.energy.startup.describe(&mut t);
         line!();
     }
+    o.model.forecast_details(&mut t);
+    if let Some(cpu) = o.evidence.compression_cpu(now) {
+        let _ = local_write!(t,"Compression process {}% of one core","Sıkıştırma işlemi tek çekirdeğin %{} kadarı",cpu);
+    } else {
+        let _ = write!(t,"{}", loc!("Compression CPU unavailable","Sıkıştırma CPU verisi yok"));
+    }
+    line!();
     o.target.describe_incidents(&mut t);
     o.evidence.describe(&mut t, now, &o.energy);
     o.energy.describe(&mut t, now);

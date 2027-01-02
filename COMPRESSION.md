@@ -1,4 +1,19 @@
-# Memory compression in MemoryWatch Lite v0.46
+# Memory compression in MemoryWatch Lite v0.47
+
+## Predictive memory guards
+
+A memory priority trial still requires actual low headroom. The new session model can only veto an eligible trial or request restoration. It does not modify Windows compression, read other applications’ data or prefetch pages.
+
+| Observation | How it changes the decision |
+|---|---|
+| App return interval | Record time away up to 30 minutes at approximately one-second resolution. Blend up to four samples per app. With at least two, keep a 35-second margin on either side of the predicted return. |
+| Foreground reply | Consume only the first matching window and PID probe within five seconds of a return. A confirmed stall is scored as 180 ms. A mean of at least 48 ms across two or more samples widens the margin to 120 seconds. |
+| RAM demand | An expected dip of at least 32 MiB from the existing next-app model widens the margin to at least 60 seconds. A slow-return app is protected while that forecast or elevated compression cost holds. |
+| Local packed model | Time one decode, count update and encode with the performance counter. This is elapsed time including overhead, not Windows CPU. Skip samples over 5 ms. Two consecutive accepted updates of at least 50 microseconds mark the next 60 seconds as costly. Show a smoothed mean in nanoseconds. |
+| Windows compression | Use CPU time deltas for a readable Memory Compression process with matching PID and creation time over 15–45 seconds. A sample at or above 10% of one logical CPU sets a 30-second guard at refresh. Ignore inaccessible data. The process total does not isolate compression from decompression. |
+| Combined risk | Elevated cost widens the margin to 120 seconds. Elevated cost together with predicted RAM demand defers memory hints across candidates. CPU scheduling decisions retain the previous rules. |
+
+These are conservative engineering thresholds. The short desktop test does not establish their optimality. The timing estimates are keyed by the existing app model, not individual documents or windows. All new timing data expires when learning is cleared or the process exits.
 
 ## What actually shrank
 

@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.47.0
+
+- Learn return intervals and first window reply times for up to 24 apps per session. Defer memory priority changes around predicted returns.
+- Combine expected RAM demand with local packed-model timing and optional Windows compression process CPU samples. Keep unknown readings distinct from zero.
+- Expose the measurements in English and Turkish. Preserve v0.46 profiles and rollback rules.
+
 ## 0.46.0
 
 - Enable guarded learning trials by default with a persistent opt-out, two exploratory changes per session and at least 30 minutes between them. Repeated interventions still require verified evidence.

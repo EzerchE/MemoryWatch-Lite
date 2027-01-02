@@ -6,6 +6,24 @@ Compare matched workloads with and without each change on the same hardware, wit
 
 These are evaluation criteria. Live does not time user actions or collect system-wide disk traces.
 
+## v0.47.0 predictive memory and return protection
+
+The isolated monitor ran on a live Windows desktop on AC. The offline sign-in argument simulated startup without a reboot. Three scans matched 253 process observations. Startup settled after 34 seconds. No priority changes to other applications were permitted during this passive test.
+
+| Trial | Mean private resident KiB | Peak sampled KiB | Peak commit KiB | CPU ms |
+|---|---:|---:|---:|---:|
+| Simulated sign-in, 120 s | 1420 | 1616 | 2296 | 93.75 |
+| Visible panel, 50 s within that run | 1602 | 1616 | 2296 | 15.63 |
+| Manual launch, panel closed, 30 s | 1383 | 1388 | 1928 | 15.63 |
+
+CPU averaged 0.08% of one logical processor over 120 seconds. Resident samples stayed under 2 MiB. Commit exceeded 2 MiB. The x64 EXE is 247,296 bytes. A separate transient updater check took 763 ms with 93.75 ms CPU, 13,056 KiB peak total working set and 2,876 KiB sampled commit.
+
+The model occupied 2,976 bytes including session-only return records. The final runs had no app switches. An earlier development build recorded two packed updates averaging 150 ns and one matching return reply of 0 ms. This was before the interval representation and Windows CPU reading were revised. Those observations do not characterize release performance. The local timer covers row decoding, count maintenance and encoding. A single window message can complete within one clock tick. It cannot measure time to a fully usable app.
+
+External Windows performance counters sampled the Memory Compression process independently for 60.19 s, averaging 4.31% of one logical processor. Limited process access was denied on this machine. The monitor does not run the external sampler or import those readings. Missing in-app compression data earns no credit and cannot be treated as zero cost.
+
+In a separate 35.30-second controlled process test the raw and trend-adjusted RAM drops were both 56 KiB. The monitor classified this as flat and restored priority. Synthetic cases covered return timing, mismatched probes, slow replies, repeated high update costs and the 10% CPU boundary. These tests do not demonstrate faster returns, reduced Windows compression CPU or long-term RAM savings.
+
 ## v0.46.0 automatic learning and lossless transition counters
 
 An isolated Rust monitor ran on a live Windows desktop on AC for 120 seconds. The offline sign-in argument simulated startup without a reboot. Eight scans matched 953 process observations. There were 13 foreground switches, two predictions with no hits and one memory pressure event. Startup observation did not settle within the test. The passive trial made no changes to other programs.

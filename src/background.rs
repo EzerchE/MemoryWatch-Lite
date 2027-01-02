@@ -334,6 +334,7 @@ pub struct Target {
     extra: [dynamic::Candidate; dynamic::EXTRA],
     prefs: u32,
     safe_until: u64,
+    store_busy_until: u64,
     next_trial: u64,
     safe_power: u8,
     used: u8,
@@ -740,6 +741,7 @@ impl Target {
         self.coach = Default::default();
         self.latest = Default::default();
         self.safe_until = 0;
+        self.store_busy_until = 0;
         self.profiles = Default::default();
         self.opening = Default::default();
         self.outcomes = 0;
@@ -769,6 +771,16 @@ impl Target {
         let b = APPS[i].0.as_bytes();
         key[..b.len()].copy_from_slice(b);
         !model.protected(&key, now)
+    }
+    fn defer(&self, i:usize, now:u64, model:&habits::Model) -> bool {
+        let busy = self.store_busy_until > now;
+        if i >= COUNT {
+            return model.defer_memory(&self.extra[i-COUNT].name,now,busy);
+        }
+        let mut key = [0;64];
+        let name = APPS[i].0.as_bytes();
+        key[..name.len()].copy_from_slice(name);
+        model.defer_memory(&key,now,busy)
     }
     fn cpu_allowed(&self, i: usize, now: u64, pressure: bool) -> bool {
         pressure
@@ -812,7 +824,7 @@ impl Target {
                 if !self.policy.apps[i].allows(cpu, self.policy.tempo, now) {
                     continue;
                 }
-                if !cpu && (!tight || !self.survey.memory_ready(i, now)) {
+                if !cpu && (!tight || !self.survey.memory_ready(i, now) || self.defer(i,now,model)) {
                     continue;
                 }
                 let app = self.seen[i];
@@ -890,7 +902,7 @@ impl Target {
             || (if self.lease.cpu_mode {
                 !self.cpu_allowed(self.slot, now, pressure)
             } else {
-                !Lease::tight(performance::transition())
+                self.defer(self.slot,now,model) || !Lease::tight(performance::transition())
             })
             || !app.minimized()
             || times(self.lease.handle).map(|x| x.0) != Some(app.born)

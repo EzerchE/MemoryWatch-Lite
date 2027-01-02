@@ -97,6 +97,7 @@ pub struct Monitor {
     opening: [Hit; 2],
     events: [Hit; 2],
     active: [bool; 2],
+    compression: Option<(u64,u32)>,
     pub scans: u32,
     pub matched: u32,
 }
@@ -109,6 +110,7 @@ impl Monitor {
 
     #[inline(never)]
     unsafe fn collect(&mut self, now: u64) -> [Hit; 2] {
+        self.compression = None;
         let mut best = [Hit::default(); 2];
         let snap = CreateToolhelp32Snapshot(2, 0);
         if snap == -1 {
@@ -136,6 +138,11 @@ impl Monitor {
                             .find(|v| v.pid == p.pid && v.born == born) {
                             let (c, g) = p.compare(*old, dt);
                             self.matched = self.matched.saturating_add(1);
+                            if e.name[..19] == tray::wide::<19>("Memory Compression")
+                                && (15000..=45000).contains(&dt) && cpu >= old.cpu && born != 0 {
+                                // Use the raw interval. The incident score c suppresses values below 25%.
+                                self.compression = Some((now,p.core));
+                            }
                             best[0].rank(p, c, &e.name, now);
                             best[1].rank(p, g, &e.name, now);
                         }
@@ -185,6 +192,9 @@ impl Monitor {
     }
 
     // Only a fresh top interval with a verified non-service identity may rank a trial.
+    pub fn compression_cpu(&self, now:u64) -> Option<u32> {
+        self.compression.filter(|(at,_)| now.wrapping_sub(*at)<=45000).map(|(_,cpu)|cpu)
+    }
     pub fn candidate(&self, cpu: bool, now: u64) -> Option<(u32, u64)> {
         let h = self.events[(!cpu) as usize];
         (h.kind == 3 && h.score != 0 && h.at == now).then_some((h.pid, h.born))
@@ -211,6 +221,8 @@ impl Monitor {
 #[cfg(history_probe)]
 pub fn tests() -> bool {
     let first = Point { pid: 7, born: 8, mib: 100, ..Default::default() };
+    let mut low = Point {cpu: 15000000, ..first};
+    if low.compare(first,15000).0 != 0 || low.core != 10 {return false;}
     let mut next = Point { cpu: 45000000, mib: 124, ..first };
     if next.compare(first, 15000) != (0, 0) { return false; }
     let mut last = Point { cpu: 82500000, mib: 140, ..first };

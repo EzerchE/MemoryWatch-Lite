@@ -1,0 +1,166 @@
+//! Session-only predictors. Signals can veto a memory hint, never authorize one.
+use super::*;
+
+#[derive(Default, Copy, Clone)]
+struct Resume {
+    left: u32, // whole uptime seconds, biased by one so zero means absent
+    interval: u32,
+    latency: u16,
+    visits: u8,
+    probes: u8,
+}
+impl Resume {
+    fn depart(&mut self, now: u64) {
+        self.left = (now / 1000 + 1).try_into().unwrap_or(0);
+    }
+    fn elapsed(self, now:u64) -> u64 {
+        now.wrapping_sub(self.left.saturating_sub(1) as u64 * 1000)
+    }
+    fn back(&mut self, now: u64) -> bool {
+        let away = self.elapsed(now);
+        if core::mem::take(&mut self.left) == 0 || !(1000..=1_800_000).contains(&away) {
+            return false;
+        }
+        self.visits = (self.visits + 1).min(4);
+        let n = self.visits as u32;
+        self.interval = ((n - 1) * self.interval + away as u32) / n;
+        true
+    }
+    fn sample(&mut self, ms: u16) {
+        self.probes = (self.probes + 1).min(4);
+        let n = self.probes as u16;
+        self.latency = ((n - 1) * self.latency + ms) / n;
+    }
+    fn protect(self, now: u64, costly: bool, falling: bool) -> bool {
+        if self.left == 0 {return false;}
+        let elapsed = self.elapsed(now);
+        if elapsed > 1_800_000 {return false;}
+        let slow = self.probes >= 2 && self.latency >= 48;
+        let margin = if costly || slow {120_000} else if falling {60_000} else {35_000};
+        (slow && (costly || falling)) || (self.visits >= 2 &&
+            elapsed.abs_diff(self.interval as u64) <= margin)
+    }
+}
+
+#[link(name="kernel32", kind="raw-dylib")]
+extern "system" {
+    fn QueryPerformanceCounter(out: &mut i64) -> i32;
+    fn QueryPerformanceFrequency(out: &mut i64) -> i32;
+}
+pub(super) fn clock() -> i64 {
+    let mut t = 0;
+    unsafe { QueryPerformanceCounter(&mut t); }
+    t
+}
+
+#[derive(Default)]
+pub(super) struct Forecast {
+    apps: [Resume; N],
+    pending: (H,u32,u64),
+    frequency: i64,
+    pub(super) codec_ns: u32,
+    pub(super) samples: u32,
+    pub(super) returns: u32,
+    pub(super) last_ms: u16,
+    last_stall: bool,
+    high: u8,
+    until: u64,
+}
+impl Forecast {
+    pub(super) fn reset(&mut self) {
+        self.pending = (0,0,0);
+        for a in &mut self.apps {a.left = 0;}
+        self.high = 0;
+        self.until = 0;
+    }
+    pub(super) fn forget(&mut self, i: usize) { self.apps[i] = Resume::default(); }
+    pub(super) fn switch(&mut self, from: usize, to: usize, now: u64) {
+        self.pending = (0,0,0);
+        if from != 0 {
+            self.apps[from-1].depart(now);
+            if self.apps[to].back(now) { self.pending.2 = now; }
+        }
+    }
+    pub(super) fn timing(&mut self, start: i64, end: i64, now: u64) {
+        if self.frequency == 0 { unsafe {QueryPerformanceFrequency(&mut self.frequency);} }
+        if self.frequency <= 0 || start <= 0 || end < start {return;}
+        let ns = (end-start).saturating_mul(1_000_000_000) / self.frequency;
+        // Reject long scheduling gaps and require repeated elevated costs.
+        if ns > 5_000_000 {self.high=0;return;}
+        let n = self.samples.min(7) + 1;
+        self.samples = self.samples.saturating_add(1);
+        self.codec_ns = ((n-1)*self.codec_ns + ns as u32)/n;
+        self.high = if ns >= 50_000 {(self.high+1).min(2)} else {0};
+        if self.high >= 2 {self.until = now + 60_000;}
+    }
+}
+
+impl Model {
+    pub fn bind_return(&mut self, w:H, pid:u32) {
+        if self.forecast.pending.2 != 0 {
+            self.forecast.pending.0 = w;
+            self.forecast.pending.1 = pid;
+        }
+    }
+    pub fn probe_return(&mut self,w:H,pid:u32,now:u64,ms:u64,stall:bool) {
+        let f = &mut self.forecast;
+        let (window,id,at) = core::mem::take(&mut f.pending);
+        if at == 0 || self.current == 0 || (window,id) != (w,pid)
+            || now.wrapping_sub(at)>5000 || ms>450 {return;}
+        f.last_ms = ms as u16;
+        f.last_stall = stall;
+        f.apps[self.current-1].sample(if stall {180} else {f.last_ms});
+        f.returns = f.returns.saturating_add(1);
+    }
+    pub fn defer_memory(&self, name: &Name, now:u64, system_busy:bool) -> bool {
+        let costly = system_busy || self.forecast.until > now;
+        let falling = self.expected(now).is_some_and(|drop|drop>=32);
+        if costly && falling {return true;}
+        self.names.iter().position(|x|x==name)
+            .is_some_and(|i| self.forecast.apps[i].protect(now,costly,falling))
+    }
+
+    #[cfg(tray)]
+    pub fn forecast_details(&self, t:&mut Text) {
+        let f = &self.forecast;
+        if f.samples > 0 {
+            let _ = local_write!(t,"Model update {} ns | Return probes {}", "Model güncelleme {} ns | Dönüş ölçümü {}", f.codec_ns, f.returns);
+            if f.last_stall {
+                let _ = write!(t,"{}", loc!(" | Return stalled"," | Dönüşte takılma"));
+            } else if f.returns > 0 {
+                let _ = local_write!(t," | Last reply {} ms"," | Son yanıt {} ms", f.last_ms);
+            }
+            let _ = writeln!(t);
+        }
+    }
+}
+
+#[cfg(selftest)]
+pub(super) fn tests(model: &mut Model) -> bool {
+    let f = &mut model.forecast;
+    let mut a=Resume::default();
+    if a.back(15000) {return false;}
+    for start in [1000,201000] {
+        a.depart(start);
+        if !a.back(start+180000) {return false;}
+    }
+    a.depart(401000);
+    if !a.protect(555000,false,false) || a.protect(500000,false,true)
+        || !a.protect(500000,true,false) || a.protect(2300000,true,true) {return false;}
+    a.sample(50);
+    a.sample(54);
+    if !a.protect(410000,false,true) || a.protect(410000,false,false) {return false;}
+    f.frequency=1_000_000;
+    f.timing(10,60,1000);
+    if f.until!=0 {return false;}
+    f.timing(20,80,2000);
+    let ok=f.until==62000 && f.codec_ns==55000;
+    f.apps[0] = a;
+    model.names[0] = [1;64];
+    let guarded = model.defer_memory(&[1;64],410000,true)
+        && !model.defer_memory(&[2;64],410000,true)
+        && !model.defer_memory(&[1;64],410000,false)
+        && model.defer_memory(&[1;64],555000,false);
+    model.clear();
+    ok && guarded
+}
