@@ -126,6 +126,8 @@ mod benefit;
 mod energy;
 #[cfg(any(tray, selftest))]
 mod health;
+#[cfg(any(tray, selftest))]
+mod startup;
 #[cfg(tray)]
 mod focus;
 #[cfg(tray)]
@@ -831,6 +833,7 @@ unsafe fn run() -> u32 {
             || !yielding::tests()
             || !energy::tests()
             || !health::tests()
+            || !startup::tests()
             || !performance::tests()
             || !habits::tests()
             || !live_tests()

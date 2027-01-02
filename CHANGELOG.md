@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.37.0
+
+- Learn time to sustained low load after automatic launch separately on AC and battery. Show a bilingual warning and compare against the previous median.
+- Save up to five completed durations per source in the local checksummed record. Exclude interruptions and manual launches. Migrate existing power profiles.
+
 ## 0.36.0
 
 - Summarize peak sampled CPU, minimum available RAM and pressure observations during the first five minutes of a sign-in launch.

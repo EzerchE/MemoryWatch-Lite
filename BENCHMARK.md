@@ -6,6 +6,20 @@ Compare matched workloads with and without each change on the same hardware, wit
 
 These are evaluation criteria. Live does not time user actions or collect system-wide disk traces.
 
+## v0.37.0 learned time to low load
+
+A 120-second isolated monitor on a live Windows desktop used the offline sign-in argument. This exercises the automatic launch path without rebooting or changing the user's startup entry. On battery the monitor observed settling at 48 seconds. There was no prior baseline in this isolated run. A separate 20-second manual launch collected no startup duration. These measurements do not establish actual Windows boot time or a speedup.
+
+| Trial | Mean private resident KiB | Peak sampled KiB | Peak commit KiB | CPU ms |
+|---|---:|---:|---:|---:|
+| Automatic launch path, 120 s | 1546 | 1636 | 2232 | 625.0 |
+| Visible panel, 50 s within that run | 1607 | 1636 | 2232 | 375.0 |
+| Manual launch, 20 s | 1422 | 1428 | 2024 | 15.6 |
+
+The 1-2 MiB target covers private resident pages. Commit is a separate measure. The 205,824-byte x64 executable also runs a separate transient updater. One manifest check took 567 ms elapsed and 93.75 ms CPU with a peak total working set of 13,020 KiB.
+
+A controlled sequence of 30, 45 and 30 seconds established a 30-second median. A subsequent 90-second run was flagged. Replay covered source isolation, missing intervals, pressure, expiry and interrupted starts. Separate writer and reader processes caught a FILETIME epoch overflow during development. After converting dates to days since 1970, the reader recovered the expected 30-second median. Older power profiles, corruption rejection, native rollback and signature checks passed. The matched idle fixture comparison was flat.
+
 ## v0.36.0 sign-in and sustained load
 
 A 120-second isolated monitor on a live Windows desktop on battery used the offline sign-in argument. This simulated the launch path, without a reboot or actual login. Eight health samples yielded seven valid startup CPU intervals, no sustained episodes, no detected stalls and no external priority changes. A separate 20-second manual launch produced two health samples and zero startup intervals. The full five-minute cutoff, missing data, streak reset across long gaps and repeat episode counting were tested with controlled inputs. No performance gain or battery life gain is inferred.

@@ -27,15 +27,18 @@ const SCORES_END: usize = 847 + background::COUNT;
 const DAILY: usize = SCORES_END + 3 * (background::COUNT - 10);
 const POWER: usize = DAILY + followup::BYTES;
 const OLD: usize = POWER + 4;
-const LEN: usize = OLD + 16;
+const V34: usize = OLD + 16;
+const BOOT: usize = V34 - 4;
+const LEN: usize = V34 + startup::BYTES;
 fn intact(b: &[u8]) -> bool {
     let n = b.len();
     ((n == LEGACY && b[..4] == *b"MW17")
-        || (n == LEN && b[..4] == *b"MW34")
+        || (n == V34 && b[..4] == *b"MW34")
+        || (n == LEN && b[..4] == *b"MW37")
         || (n == OLD && (b[..4] == *b"MW27" || b[..4] == *b"MW30")))
         && checksum(&b[..n - 4]).to_le_bytes() == b[n - 4..]
 }
-fn day() -> u32 {
+pub(super) fn day() -> u32 {
     (utc_ms() / 86_400_000) as u32
 }
 fn checksum_ok(b: &[u8], today: u32) -> bool {
@@ -355,12 +358,16 @@ impl focus::Observer {
         }
         let ram = performance::transition().total / 1024;
         let same_device = ram != 0 && ram.to_le_bytes() == b[842..846];
-        if b[..4] == *b"MW34" && same_device {
-            self.energy.decode(&b[POWER..LEN - 4], today)
+        let power = b[..4] == *b"MW34" || b[..4] == *b"MW37";
+        if power && same_device {
+            self.energy.decode(&b[POWER..BOOT], today);
+            if b[..4] == *b"MW37" {
+                self.energy.startup.decode(&b[BOOT..LEN - 4], today);
+            }
         }
         for i in 0..6 {
             let n = 806 + i * 6;
-            if (b[..4] == *b"MW30" || b[..4] == *b"MW34") && same_device {
+            if (b[..4] == *b"MW30" || power) && same_device {
                 h.heavy[i] = u16::from_le_bytes([b[n], b[n + 1]]) & 0x3fff;
                 h.indirect[i] = u16::from_le_bytes([b[n + 4], b[n + 5]]) & 0x3fff;
             }
@@ -378,7 +385,7 @@ impl focus::Observer {
         }
         let mut b = [0; LEN];
         h.roll(day());
-        b[..4].copy_from_slice(b"MW34");
+        b[..4].copy_from_slice(b"MW37");
         b[4..8].copy_from_slice(&h.today.to_le_bytes());
         self.model.export(&mut b[8..776]);
         self.target.export(0, &mut b[776..806]);
@@ -392,7 +399,8 @@ impl focus::Observer {
         b[847..SCORES_END].copy_from_slice(&self.target.scores());
         self.target.export(10, &mut b[SCORES_END..DAILY]);
         b[DAILY..POWER].copy_from_slice(&h.returns.0);
-        self.energy.encode(&mut b[POWER..LEN - 4]);
+        self.energy.encode(&mut b[POWER..BOOT]);
+        self.energy.startup.encode(&mut b[BOOT..LEN - 4]);
         let check = checksum(&b[..LEN - 4]);
         b[LEN - 4..].copy_from_slice(&check.to_le_bytes());
         h.failed = !write_record(&b);
@@ -494,6 +502,12 @@ pub unsafe fn probe(o: &mut focus::Observer) -> u32 {
         o.history.record_return(4);
         o.target.import(10, &[2; 24]);
         o.energy.fixture(day());
+        for _ in 0..3 {
+            o.energy.startup.begin(0);
+            for i in 0..3 {
+                o.energy.startup.sample(i * 15000, Some(true), Some(25), false, day());
+            }
+        }
         o.save_history(1);
         return if !o.history.failed { 0 } else { 105 };
     }
@@ -552,8 +566,17 @@ unsafe fn verify(o: &mut focus::Observer, a: [u8; 64], b: [u8; 64], raw: &mut [u
     if read(raw) != Ok(LEN) || checksum_ok(raw, day() + 30) || checksum_ok(raw, day() - 1) {
         return 110;
     }
+    o.energy.startup.begin(0);
+    o.energy.startup.sample(0, Some(true), None, false, day());
+    if o.energy.startup.typical != 30 { return 126; }
+    raw[..4].copy_from_slice(b"MW34");
+    let prev = checksum(&raw[..BOOT]);
+    raw[BOOT..V34].copy_from_slice(&prev.to_le_bytes());
+    if !write_record(&raw[..V34]) || !o.restore_history() || !o.energy.verified(day()) {
+        return 127;
+    }
     raw[POWER + 4] ^= 1;
-    if intact(raw) {
+    if intact(&raw[..V34]) {
         return 124;
     }
     raw[..4].copy_from_slice(b"MW30");

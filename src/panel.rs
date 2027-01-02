@@ -289,7 +289,7 @@ unsafe fn snapshot(o: &focus::Observer, pressure: bool) -> View {
             ),
         ),
         Row::new(
-            if recent {
+            if recent || e.startup.slow {
                 2
             } else if o.stalls.checks == 0 {
                 1
@@ -302,6 +302,9 @@ unsafe fn snapshot(o: &focus::Observer, pressure: bool) -> View {
                     "Recent delay recorded. No apps were closed.",
                     "Yakın zamanda takılma kaydettim. Uygulama kapatmadım.",
                 )
+             } else if e.startup.slow {
+                l("Sign-in load lasted longer than usual. See Details.",
+                  "Açılış yükü olağandan uzun sürdü. Ayrıntılara bakın.")
             } else if o.stalls.checks == 0 {
                 l("Waiting for an active window.", "Etkin pencere bekleniyor.")
             } else {
@@ -687,6 +690,10 @@ pub unsafe fn details(o: &focus::Observer) {
     }
     o.energy.health.describe(&mut t, now);
     line!();
+    if o.energy.startup.invalid || o.energy.startup.elapsed != 0 {
+        o.energy.startup.describe(&mut t);
+        line!();
+    }
     o.energy.describe(&mut t, now);
     line!();
     o.graph.describe(&mut t, now);

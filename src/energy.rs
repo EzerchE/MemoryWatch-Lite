@@ -138,6 +138,7 @@ impl Trend {
 #[cfg_attr(selftest, allow(dead_code))]
 pub struct Energy {
     pub health: super::health::Health,
+    pub startup: super::startup::Startup,
     profiles: [Profile; 2],
     changed: bool,
     checkpoint: bool,
@@ -470,6 +471,11 @@ impl Energy {
         let s = performance::transition();
         self.train(r, now, idle, s.load(self.prev).map(|v| v as u32));
         self.health.sample(now, self.load, (s.total > 0).then_some(s.available), pressure);
+        let source = (r.ac != r.dc).then_some(r.dc);
+        if self.startup.sample(now, source, self.load, pressure, history::day()) {
+            self.checkpoint = true;
+            self.changed = true;
+        }
         self.prev = s;
         self.record(r, now, idle);
         self.apply(enabled && self.eco());

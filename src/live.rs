@@ -201,7 +201,9 @@ unsafe fn run_live(quit: H, observer: &mut focus::Observer) -> u32 {
     } else {
         observer.start(tray.window());
         if observer.active() && setup::sign_in_launch() {
-            observer.energy.health.begin(GetTickCount64());
+            let now = GetTickCount64();
+            observer.energy.health.begin(now);
+            observer.energy.startup.begin(now);
         }
         let result = live_loop(quit, low, high, &mut tray, observer);
         observer.hint.restore(GetTickCount64());
