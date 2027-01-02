@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.42.0
+
+- Adapt dynamic profile capacity to visible RAM and recent usage. Keep active retry holds and migrate compatible v0.41.0 histories.
+- Show the reason, action and observed benefit of the latest background trial directly in the native status panel, in English and Turkish. Distinguish missing evidence from measured results.
+
 ## 0.41.0
 
 - Restore separate CPU and memory outcomes for up to eight dynamically discovered installations. Bind results to a metadata fingerprint, recheck before trial and protect active cooldowns.

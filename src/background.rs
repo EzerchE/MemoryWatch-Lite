@@ -307,7 +307,18 @@ impl Policy {
         a.away != 0 && now.saturating_sub(a.away) >= a.guard(self.tempo)
     }
 }
+#[derive(Default, Copy, Clone, PartialEq, Eq)]
+pub struct Latest {
+    pub name: [u8; 32],
+    pub started: u64,
+    pub cpu: bool,
+    pub running: bool,
+    pub result: benefit::ResultKind,
+    pub readings: [u32; 2],
+}
+
 pub struct Target {
+    pub latest: Latest,
     coach: recurrence::Coach,
     pub profiles: profiles::Profiles,
     opening: profiles::Opening,
@@ -417,6 +428,10 @@ impl Target {
         // A later verified stall or rebound overrides a favorable short window.
         if active && age <= 8000 && (stall || (matched && a.trial.effect == benefit::ResultKind::Worse))
             && t.effect != benefit::ResultKind::Worse {
+            if self.latest.started == t.start {
+                self.latest.result = benefit::ResultKind::Worse;
+                self.latest.readings = [0; 2];
+            }
             self.profiles.outcome(i, t.token, t.mode == 1, benefit::ResultKind::Worse);
         }
         let scored = a.observe(now, stall);
@@ -659,6 +674,9 @@ impl Target {
                 Unknown => 3,
             }];
             *n = n.saturating_add(1);
+            self.latest.running = false;
+            self.latest.result = effect;
+            self.latest.readings = if effect == Unknown { [0;2] } else { self.lease.readings };
             self.profiles.outcome(self.slot, self.lease.token, self.lease.cpu_mode, effect);
             self.coach.finish(effect, GetTickCount64());
             t.effect = effect;
@@ -678,6 +696,7 @@ impl Target {
         self.restore();
         self.survey = Default::default();
         self.coach = Default::default();
+        self.latest = Default::default();
         self.profiles = Default::default();
         self.opening = Default::default();
         self.outcomes = 0;
@@ -881,6 +900,10 @@ impl Target {
         }
         self.lease.step(now);
         if self.lease.count != before {
+            let app_name = if self.slot < COUNT { APPS[self.slot].1 }
+                else { label(&self.extra[self.slot-COUNT].name) };
+            self.latest = Latest { started: now, running: true, cpu: self.lease.cpu_mode, ..Default::default() };
+            for (dst, byte) in self.latest.name.iter_mut().zip(app_name.bytes()) { *dst = byte; }
             self.opening.apply();
             self.coach.applied();
             self.lease.pending = true;
@@ -982,6 +1005,7 @@ impl CpuLease {
     }
 }
 struct Lease {
+    readings: [u32; 2],
     token: [u8; 16],
     pair: benefit::Pair,
     pending: bool,
@@ -1056,7 +1080,7 @@ impl Lease {
                 };
             if now >= self.until || !intact {
                 if intact {
-                    self.effect = self.pair.finish(h, self.cpu_mode);
+                    (self.effect, self.readings) = self.pair.finish(h, self.cpu_mode);
                 }
                 self.restore();
             } else {

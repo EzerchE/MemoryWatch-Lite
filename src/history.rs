@@ -33,6 +33,7 @@ const V37: usize = V34 + startup::BYTES;
 const PROFILES: usize = V37 - 4;
 const V40: usize = V37 + background::profiles::BYTES;
 const INSTALLED: usize = V40 - 4;
+const V41: usize = V40 + 256;
 const LEN: usize = V40 + background::profiles::EXTRA_BYTES;
 fn intact(b: &[u8]) -> bool {
     let n = b.len();
@@ -40,7 +41,8 @@ fn intact(b: &[u8]) -> bool {
         || (n == V34 && b[..4] == *b"MW34")
         || (n == V37 && b[..4] == *b"MW37")
         || (n == V40 && b[..4] == *b"MW40")
-        || (n == LEN && b[..4] == *b"MW41")
+        || (n == V41 && b[..4] == *b"MW41")
+        || (n == LEN && b[..4] == *b"MW42")
         || (n == OLD && (b[..4] == *b"MW27" || b[..4] == *b"MW30")))
         && checksum(&b[..n - 4]).to_le_bytes() == b[n - 4..]
 }
@@ -333,6 +335,8 @@ impl focus::Observer {
         let mut b = [0; LEN];
         self.history = History::default();
         self.target.profiles = Default::default();
+        let ram_mib = performance::transition().total;
+        self.target.profiles.configure(ram_mib);
         self.energy = Default::default();
         let h = &mut self.history;
         let today = day();
@@ -363,9 +367,10 @@ impl focus::Observer {
                 h.returns.0.copy_from_slice(&b[DAILY..POWER]);
             }
         }
-        let ram = performance::transition().total / 1024;
+        let ram = ram_mib / 1024;
         let same_device = ram != 0 && ram.to_le_bytes() == b[842..846];
-        let profiles = b[..4] == *b"MW40" || b[..4] == *b"MW41";
+        let dynamic = b[..4] == *b"MW41" || b[..4] == *b"MW42";
+        let profiles = b[..4] == *b"MW40" || dynamic;
         let has_boot = b[..4] == *b"MW37" || profiles;
         let power = b[..4] == *b"MW34" || has_boot;
         if power && same_device {
@@ -376,8 +381,10 @@ impl focus::Observer {
             if profiles {
                 self.target.profiles.decode(&b[PROFILES..INSTALLED]);
             }
-            if b[..4] == *b"MW41" {
-                self.target.profiles.load_dynamic(&b[INSTALLED..LEN - 4]);
+            if dynamic {
+                let end = if b[..4] == *b"MW41" {V41} else {LEN};
+                self.target.profiles.load_dynamic(&b[INSTALLED..end - 4]);
+                self.target.profiles.trim_capacity();
             }
         }
         for i in 0..6 {
@@ -400,7 +407,7 @@ impl focus::Observer {
         }
         let mut b = [0; LEN];
         h.roll(day());
-        b[..4].copy_from_slice(b"MW41");
+        b[..4].copy_from_slice(b"MW42");
         b[4..8].copy_from_slice(&h.today.to_le_bytes());
         self.model.export(&mut b[8..776]);
         self.target.export(0, &mut b[776..806]);
@@ -417,6 +424,7 @@ impl focus::Observer {
         self.energy.encode(&mut b[POWER..BOOT]);
         self.energy.startup.encode(&mut b[BOOT..PROFILES]);
         self.target.profiles.encode(&mut b[PROFILES..INSTALLED]);
+        self.target.profiles.trim_capacity();
         self.target.profiles.save_dynamic(&mut b[INSTALLED..LEN - 4]);
         self.target.profiles.dirty = false;
         let check = checksum(&b[..LEN - 4]);
@@ -598,8 +606,13 @@ unsafe fn verify(o: &mut focus::Observer, a: [u8; 64], b: [u8; 64], raw: &mut [u
     o.energy.startup.begin(0);
     o.energy.startup.sample(0, Some(true), None, false, day());
     if o.energy.startup.typical != 30 { return 126; }
+    raw[..4].copy_from_slice(b"MW41");
+    let prev = checksum(&raw[..V41-4]);
+    raw[V41-4..V41].copy_from_slice(&prev.to_le_bytes());
+    if !write_record(&raw[..V41]) || !o.restore_history()
+        || o.target.profiles.dynamic_bonus(token,true).is_some() {return 136;}
     raw[INSTALLED] ^= 1;
-    if intact(raw) {return 133;}
+    if intact(&raw[..V41]) {return 133;}
     raw[..4].copy_from_slice(b"MW40");
     let prev = checksum(&raw[..INSTALLED]);
     raw[INSTALLED..V40].copy_from_slice(&prev.to_le_bytes());

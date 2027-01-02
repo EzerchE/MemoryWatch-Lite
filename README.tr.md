@@ -1,16 +1,22 @@
-# MemoryWatch Lite v0.41.0
+# MemoryWatch Lite v0.42.0
 
 MemoryWatch Lite, prizde ve pilde çalışma alışkanlıklarınızı ayrı öğrenen hafif bir Windows yardımcısıdır. Rust ile geliştirilen uygulama, sakin dönemlerde kendi iş yükünü azaltır ve yoğun kullanımda geçici arka plan ayarlarını geri almayı dener.
 
 [Windows x64 indir](https://github.com/EzerchE/MemoryWatch-Lite/releases/latest/download/MemoryWatchLite.exe) · [Geliştirmeyi destekle](https://buymeacoffee.com/ezerche) · [English](https://github.com/EzerchE/MemoryWatch-Lite)
 
+## Son müdahale ve profil kapasitesi
+
+**Durum** paneli son arka plan denemesinin uygulamasını, nedenini ve sonucunu gösterir. Bellek baskısında uygulamanın özel yerleşik RAM değerleri, yüksek işlemci yükünde ön plandaki pencerenin ortalama yanıt süresi karşılaştırılır. Ok işaretinin solunda müdahale öncesi, sağında müdahale sırasındaki ölçüm bulunur. Yetersiz veri, iyileşme olarak sayılmaz. Kısa karşılaştırma kalıcı kazancı kanıtlamaz. Bu özet yalnızca mevcut oturumda tutulur.
+
+**Dinamik profiller** kullanılan kayıt sayısını ve hedef kapasiteyi gösterir. Windows’un gördüğü toplam RAM 6 GiB altındaysa 4–8, 6 GiB ile 12 GiB arasındaysa 6–12, 12 GiB veya üzerindeyse 8–16 profil kullanılır. Son yedi günde sonuç kaydedilen farklı dinamik uygulama sayısına iki boş yer eklenir ve hedef bu sınırlar içinde tutulur. Geçmiş yüklenirken ve kaydedilirken en eski uygun profiller önce çıkarılır. Bekleme süresindeki kayıtlar korunur. 18 yerleşik profil ve aynı anda izlenen sekiz dinamik aday sınırı değişmez.
+
 ## Keşfedilen uygulamaların kalıcı profilleri
 
-**Durum → Ayrıntılar** bölümündeki **Dinamik** sayacı, sonucu kaydedilmiş ve henüz süresi dolmamış uygulamaları gösterir. İzleyici en fazla sekiz ek uygulama için işlemci ve bellek denemelerini ayrı öğrenir. Sonuçlar yeni oturumda sıralamayı ve bekleme süresini etkileyebilir. Tek başına kayıtlı profil bir müdahaleye izin vermez.
+**Durum → Ayrıntılar** bölümündeki **Dinamik** sayacı, sonucu kaydedilmiş ve henüz süresi dolmamış uygulamaları gösterir. İzleyici en fazla 16 ek uygulama için işlemci ve bellek denemelerini ayrı öğrenir. Sonuçlar yeni oturumda sıralamayı ve bekleme süresini etkileyebilir. Tek başına kayıtlı profil bir müdahaleye izin vermez.
 
 Uygulama, uygun bir adayın dosya yolunu, disk ve dosya kimliğini, boyutunu, oluşturulma ve son yazma zamanını kullanarak 16 baytlık bir özet üretir. Dosyanın içeriğini okumaz. Deneme öncesinde kimliği yeniden kontrol eder. Kimlik doğrulanamazsa denemeyi atlar. Aynı adlı farklı kurulumlar veya bir güncelleme sonrasında değişen dosyalar eski puanı kullanmaz. Bu özet bir kimlik eşleştirme aracıdır ve dosyanın güvenilirliğini kanıtlamaz.
 
-Yerel geçmişe 256 bayt eklenir. Yeni alanlarda ad, yol ve işlem kimliği saklanmaz. Özet ve sayaçlar yerel hesapta kalır. Her kaynak türünün sonucu 30 gün sonra geçersiz olur. Sekiz profil de bekleme süresindeyse yeni aday bekler. Tekil hariç tutmalar oturumluk, grup tercihi kalıcıdır. Öğrenmeyi kapatmak profilleri siler.
+Dinamik bölüm 512 bayt yer kaplar. v0.41.0’a göre 256 bayt büyüdü. Yeni alanlarda ad, yol ve işlem kimliği saklanmaz. Özet ve sayaçlar yerel hesapta kalır. Her kaynak türünün sonucu 30 gün sonra geçersiz olur. Tüm uygun profiller bekleme süresindeyse yeni aday bekler. Tekil hariç tutmalar oturumluk, grup tercihi kalıcıdır. Öğrenmeyi kapatmak profilleri siler.
 
 ## Açılış aşamaları ve kalıcı uygulama profilleri
 
@@ -106,7 +112,7 @@ Eski sürüm açıksa menüsünden çıkın. **MemoryWatchLite.exe** dosyasını
 
 Kurulu kopya için **Oturum açıldığında başlat** açıksa **Oturum açıldığında otomatik güncelle** varsayılan olarak açıktır. Eski sürümün tanınan başlangıç kaydı v0.20 ilk kez çalışınca güncellenir. Sonraki oturum açılışında MemoryWatch başladıktan yaklaşık 90 saniye sonra GitHub bir kez kontrol edilir. Daha yeni ve doğrulanmış bir sürüm varsa ek onay olmadan yüklenir. Yalnızca MemoryWatch yeniden başlar. **Ayarlar → Oturum açıldığında otomatik güncelle** ile kapatabilirsiniz. Windows başlangıcını kapatıp yeniden açmak otomatik güncellemeyi yeniden etkinleştirir.
 
-Taşınabilir kullanımda ve elle açılışta otomatik kontrol yapılmaz. **Güncellemeleri denetle ve yükle** elle kontrol eder. v0.12 ve öncesinden bir kez elle geçin. Eski sürüm v0.41.0’a geçerken kendi güncelleyicisini kullanır. Bundan sonra aynı EXE kısa süreli bir Rust işlemi olarak Windows WinHTTP ve CNG ile GitHub bildirimini, imzayı, SHA-256 özetini ve EXE sürümünü doğrular. Güncel sürümde yalnızca küçük bildirim indirilir. Otomatik kontrol sessizdir. Çevrimdışıysanız bir sonraki oturumda tekrar denenir. Uygulama güncellemek için PowerShell çalıştırmaz.
+Taşınabilir kullanımda ve elle açılışta otomatik kontrol yapılmaz. **Güncellemeleri denetle ve yükle** elle kontrol eder. v0.12 ve öncesinden bir kez elle geçin. Eski sürüm v0.42.0’a geçerken kendi güncelleyicisini kullanır. Bundan sonra aynı EXE kısa süreli bir Rust işlemi olarak Windows WinHTTP ve CNG ile GitHub bildirimini, imzayı, SHA-256 özetini ve EXE sürümünü doğrular. Güncel sürümde yalnızca küçük bildirim indirilir. Otomatik kontrol sessizdir. Çevrimdışıysanız bir sonraki oturumda tekrar denenir. Uygulama güncellemek için PowerShell çalıştırmaz.
 
 Doğrulama başarısızsa güncelleme yapılmaz. Yeni sürüm başlatılamazsa veya açılışta kapanırsa yardımcı işlem eski sürüme dönmeyi dener. Açılış doğrulanamazsa yedek EXE'nin yanında kalır. Elle geri yüklemeden önce Live'ı kapatın. Sürekli çalışan güncelleme servisi veya zamanlanmış görev yoktur.
 
@@ -224,4 +230,4 @@ Windows hangi sayfaların RAM'den çıkarılacağına karar verir. Yeniden okuma
 
 İlk gözlemde, geçişler veya enerji öğrenmesi sürerken yaklaşık beş dakikada bir ve normal çıkışta değişiklikler kaydedilir. Son kayıttan itibaren geçen her tam hafta için geçiş ağırlıkları yükleme sırasında yarıya iner. 30 günlük veya daha eski kayıtlar yüklenmez. Tahminler uygulama bu oturumda tekrar görüldüğünde kullanılabilir. Öğrenmeyi kapatmak geçmişi siler, izlemeyi ve otomatik optimizasyonu siz tekrar açana kadar durdurur. **İzleyicinin bellek önceliğini ayarla** yalnızca izleyicinin kendi bellek önceliğini yönetir. v0.33.0 geçmişi korunur. Enerji profilleri ilk kez v0.34.0 ile kaydedilir. Doğrudan kullanım geçmişi ve uyumlu alışkanlık kayıtları korunur. İlişki çiftleri ve işlem kimlikleri diske yazılmaz.
 
-[Ölçümler](https://github.com/EzerchE/MemoryWatch-Lite/blob/v0.41.0/BENCHMARK.md) · [Geliştirici araçları](https://github.com/EzerchE/MemoryWatch-Lite/blob/v0.41.0/DIAGNOSTICS.tr.md) · [Ticari olmayan kullanım lisansı](https://github.com/EzerchE/MemoryWatch-Lite/blob/v0.41.0/LICENSE) · [Türkçe lisans çevirisi](LICENSE.tr.txt) · [Kahve ısmarla](https://buymeacoffee.com/ezerche)
+[Ölçümler](https://github.com/EzerchE/MemoryWatch-Lite/blob/v0.42.0/BENCHMARK.md) · [Geliştirici araçları](https://github.com/EzerchE/MemoryWatch-Lite/blob/v0.42.0/DIAGNOSTICS.tr.md) · [Ticari olmayan kullanım lisansı](https://github.com/EzerchE/MemoryWatch-Lite/blob/v0.42.0/LICENSE) · [Türkçe lisans çevirisi](LICENSE.tr.txt) · [Kahve ısmarla](https://buymeacoffee.com/ezerche)

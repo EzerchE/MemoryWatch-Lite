@@ -85,11 +85,19 @@ impl Pair {
         r.sum = r.sum.saturating_add(ms.min(450) as u32);
         r.n = r.n.saturating_add(1);
     }
-    pub unsafe fn finish(&mut self, h: H, cpu: bool) -> ResultKind {
+    pub unsafe fn finish(&mut self, h: H, cpu: bool) -> (ResultKind, [u32; 2]) {
         let end = Point::read(h);
         let result = self.compare(end, cpu);
+        let readings = if result == ResultKind::Unknown {
+            [0; 2]
+        } else if cpu {
+            self.replies[0].mean().zip(self.replies[1].mean())
+                .map_or([0; 2], |(a,b)| [a,b])
+        } else {
+            [self.boundary.ram as u32, end.ram as u32]
+        };
         *self = Self::default();
-        result
+        (result, readings)
     }
     fn compare(&self, c: Point, cpu: bool) -> ResultKind {
         use ResultKind::*;

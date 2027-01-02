@@ -6,6 +6,20 @@ Compare matched workloads with and without each change on the same hardware, wit
 
 These are evaluation criteria. Live does not time user actions or collect system-wide disk traces.
 
+## v0.42.0 adaptive profile capacity and intervention results
+
+A 120-second isolated run on a live Windows desktop on AC used the offline sign-in argument. This simulated sign-in without a reboot. Windows reported 7,975 MiB of RAM, selecting the 6–12 profile range. Three scans matched 233 process observations. The monitor settled after 31 seconds. There was no sustained anomaly, natural background trial or verified speedup.
+
+| Trial | Mean private resident KiB | Peak sampled KiB | Peak commit KiB | CPU ms |
+|---|---:|---:|---:|---:|
+| Simulated sign-in, 120 s | 1521 | 1696 | 2292 | 328.1 |
+| Visible panel, 50 s within that run | 1618 | 1696 | 2292 | 187.5 |
+| Manual launch, 20 s | 1424 | 1448 | 2028 | 15.6 |
+
+CPU averaged 0.27% of one logical processor over the longer run. Private resident samples stayed under 2 MiB. Commit exceeded 2 MiB. The x64 EXE is 230,912 bytes. One separate transient updater check took 828 ms elapsed and 31.25 ms CPU with 13,040 KiB peak total working set and 2,852 KiB sampled commit.
+
+Controlled tests covered the three capacity bands, recent activity, contraction, protected cooldowns, checksum rejection and migration of v0.41.0 records. Panel testing exercised repeated English and Turkish rendering, resource cleanup and a simulated memory result. The separate idle application trial restored priority and showed no clear change. The illustrated result is fixture data, not a measured benefit on the live desktop.
+
 ## v0.41.0 dynamic application profiles
 
 The isolated monitor ran on a live Windows desktop on AC with the offline sign-in argument. This simulated sign-in without rebooting. During 120 seconds the monitor saw 627 matched process observations in six scans and settled at 78 seconds. Its own memory hint was applied and restored once. No background trial or natural dynamic profile update occurred. No speedup or lasting memory saving is inferred.

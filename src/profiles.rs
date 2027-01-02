@@ -55,6 +55,7 @@ impl Lane {
 
 #[derive(Default)]
 pub struct Profiles {
+    ram_mib: u32,
     installed: [Installed; DYNAMIC],
     dynamic_loaded: usize,
     lanes: [[Lane; 2]; COUNT],
@@ -72,7 +73,7 @@ impl Profiles {
     }
 
     pub fn decode(&mut self, data: &[u8]) {
-        *self = Self::default();
+        *self = Self {ram_mib:self.ram_mib, ..Default::default()};
         let now = minute();
         for (i, (lane, b)) in self.lanes.iter_mut().flatten().zip(data.chunks_exact(8)).enumerate() {
             let l = Lane { at: u32::from_le_bytes(b[..4].try_into().unwrap()),
@@ -111,7 +112,7 @@ impl Profiles {
         let _ = local_write!(t, "App profiles {} | Restored {} | Paused actions {}",
             "Uygulama profili {} | Yüklenen {} | Bekleyen işlem {}",
             learned + dynamic, self.restored.count_ones() as usize + self.dynamic_loaded, blocked);
-        let _ = local_write!(t, " | Dynamic {}/8", " | Dinamik {}/8", dynamic);
+        let _ = local_write!(t, " | Dynamic {}/{}", " | Dinamik {}/{}", dynamic, self.capacity(now));
         if self.last_slot > 0 {
             let _ = write!(t, " | {}", APPS[self.last_slot - 1].1);
         }
@@ -185,7 +186,7 @@ pub fn tests() -> bool {
     !b.valid(app,false,60000)
 }
 
-const DYNAMIC: usize = 8;
+const DYNAMIC: usize = 16;
 pub const EXTRA_BYTES: usize = 32 * DYNAMIC;
 
 #[derive(Default, Clone, Copy)]
@@ -202,6 +203,48 @@ impl Installed {
 }
 
 impl Profiles {
+    pub fn configure(&mut self, ram_mib: u32) { self.ram_mib = ram_mib; }
+
+    fn capacity(&self, now: u32) -> usize {
+        let (floor, limit) = match self.ram_mib {
+            0..=6143 => (4, 8),
+            6144..=12287 => (6, 12),
+            _ => (8, 16),
+        };
+        let recent = self.installed.iter().filter(|a| a.latest() != 0
+            && now.wrapping_sub(a.latest()) < 7 * 1440).count();
+        (recent + 2).clamp(floor, limit)
+    }
+
+    // Contraction removes only cold entries with no pending retry hold.
+    pub fn trim_capacity(&mut self) {
+        let now = minute();
+        let limit = self.capacity(now);
+        let mut used = self.occupancy().0;
+        while used > limit {
+            let Some(i) = self.available_slot(now) else { break };
+            self.installed[i] = Installed::default();
+            self.dirty = true;
+            used -= 1;
+        }
+    }
+
+    pub fn occupancy(&self) -> (usize, usize) {
+        let now = minute();
+        (self.installed.iter().filter(|a| a.lanes.iter().any(|l| l.live(now))).count(),
+            self.capacity(now))
+    }
+
+    fn available_slot(&self, now: u32) -> Option<usize> {
+        let live = self.installed.iter().filter(|a| a.lanes.iter().any(|l| l.live(now))).count();
+        if live < self.capacity(now) {
+            return self.installed.iter().position(|a| !a.lanes.iter().any(|l| l.live(now)));
+        }
+        // On contraction replace cold profiles in place. Never evict a pending backoff.
+        self.installed.iter().enumerate().filter(|(_,a)| a.latest() != 0 && a.replaceable(now)
+            && a.lanes.iter().any(|l| l.live(now))).min_by_key(|(_,a)| a.latest()).map(|(i,_)| i)
+    }
+
     pub fn save_dynamic(&self, data: &mut [u8]) {
         let now = minute();
         data.fill(0);
@@ -252,15 +295,14 @@ impl Profiles {
         if let Some(app) = self.installed.iter().find(|a| a.token == token) {
             return app.lanes[cpu as usize].bonus(now);
         }
-        self.installed.iter().any(|a| a.replaceable(now)).then_some(0)
+        self.available_slot(now).map(|_| 0)
     }
 
     pub fn dynamic_record(&mut self, token: [u8;16], cpu: bool, result: ResultKind) {
         if token == [0;16] {return;}
         let now = minute();
         let index = self.installed.iter().position(|a| a.token == token).or_else(|| {
-            self.installed.iter().enumerate().filter(|(_,a)| a.replaceable(now))
-                .min_by_key(|(_,a)| a.latest()).map(|(i,_)| i)
+            self.available_slot(now)
         });
         let Some(i) = index else {return;};
         let app = &mut self.installed[i];
@@ -283,6 +325,22 @@ pub fn dynamic_tests() -> bool {
     use ResultKind::*;
     let mut p = Profiles::default();
     let mut data = [0; EXTRA_BYTES];
+    let now = minute();
+    if p.capacity(now) != 4 {return false;}
+    p.configure(8000);
+    if p.capacity(now) != 6 {return false;}
+    p.configure(16000);
+    if p.capacity(now) != 8 {return false;}
+    for i in 1..=16 {p.dynamic_record([i;16],true,Worse);}
+    if p.occupancy() != (16,16) || p.capacity(now + 8*1440) != 8 {return false;}
+    p.configure(8000);
+    if p.capacity(now) != 12 || p.dynamic_bonus([17;16],false).is_some() {return false;}
+    p.trim_capacity();
+    if p.occupancy().0 != 16 { return false; }
+    for a in &mut p.installed { a.lanes[1].at = now - 8*1440; }
+    p.trim_capacity();
+    if p.occupancy() != (6,6) {return false;}
+    p = Profiles::default();
     for i in 1..=8 { p.dynamic_record([i;16],true,Worse); }
     if p.dynamic_bonus([9;16],true).is_some() || p.dynamic_bonus([0;16],false).is_some() {return false;}
     p.dynamic_record([9;16],true,Better);

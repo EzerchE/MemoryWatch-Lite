@@ -40,7 +40,7 @@ extern "system" {
     fn SetBkMode(dc: H, mode: i32) -> i32;
 }
 const W: i32 = 610;
-const HEIGHT: i32 = 474;
+const HEIGHT: i32 = 524;
 static mut WINDOW: H = 0;
 
 static mut VIEW: Option<View> = None;
@@ -72,6 +72,8 @@ impl Row {
 }
 #[derive(PartialEq, Eq)]
 struct View {
+    latest: background::Latest,
+    slots: (usize, usize),
     restored: bool,
     failed: bool,
     tr: bool,
@@ -387,6 +389,8 @@ unsafe fn snapshot(o: &focus::Observer, pressure: bool) -> View {
         l("All checks normal", "Her şey normal")
     };
     View {
+        latest: o.target.latest,
+        slots: o.target.profiles.occupancy(),
         tr,
         active,
         rows,
@@ -513,7 +517,7 @@ unsafe fn paint(dc: H, v: &View) {
         l("Critical", "Kritik"),
     ];
     for (i, r) in v.rows.iter().enumerate() {
-        let y = 72 + i as i32 * 61;
+        let y = 72 + i as i32 * 55;
         let (c, bg) = [
             (0x496900, 0xf1f9e6),
             (0x705846, 0xf7f3ef),
@@ -534,28 +538,16 @@ unsafe fn paint(dc: H, v: &View) {
             core::str::from_utf8(&r.value[..r.len]).unwrap_or(""),
             2,
         );
-        label(dc, body, 118, y + 29, 598, 0x665345, r.note, 0);
-        block(dc, 18, y + 60, W - 36, 1, 0xf5eee7);
+        label(dc, body, 118, y + 27, 598, 0x665345, r.note, 0);
+        block(dc, 18, y + 54, W - 36, 1, 0xf5eee7);
     }
-    block(dc, 0, 438, W, 36, 0xfaf7f4);
-    label(
-        dc,
-        body,
-        18,
-        444,
-        412,
-        0x68594c,
-        l(
-            "Most important first   ·   Esc to close",
-            "Önem sırasına göre   ·   Esc ile kapat",
-        ),
-        0,
-    );
+    block(dc, 0, 488, W, 36, 0xffffff);
+    trial_band(dc, v, body, bold);
     label(
         dc,
         bold,
         414,
-        444,
+        494,
         590,
         0x635800,
         l("Details   [D]", "Ayrıntılar   [D]"),
@@ -565,6 +557,82 @@ unsafe fn paint(dc: H, v: &View) {
     for h in [body, bold, title] {
         DeleteObject(h);
     }
+}
+#[inline(never)]
+unsafe fn trial_band(dc: H, v: &View, body: H, bold: H) {
+    use benefit::ResultKind::*;
+    let l = |en, tr| pick(v.tr, en, tr);
+    let a = v.latest;
+    let x = 30;
+    let y = 402;
+    block(dc, 0, y, W, 86, 0xfaf7f1);
+    let (result, color) = if !v.active {
+        (l("Paused", "Duraklatıldı"), 0x705846)
+    } else if a.started == 0 {
+        (l("Monitoring", "İzleniyor"), 0x705846)
+    } else if a.running {
+        (l("Measuring", "Ölçülüyor"), 0x935808)
+    } else {
+        match a.result {
+            Better => (l("Improved", "İyileşti"), 0x496900),
+            Flat => (l("No clear change", "Belirgin fark yok"), 0x705846),
+            Worse => (l("Worsened", "Kötüleşti"), 0x2b23b1),
+            Unknown => (l("Inconclusive", "Veri yetersiz"), 0x705846),
+        }
+    };
+    block(dc, 18, y+11, 3, 64, color);
+    label(dc, bold, x, y+7, 212, 0x392719, l("Last intervention", "Son müdahale"), 0);
+    label(dc, bold, 380, y+7, 590, color, result, 2);
+    let mut buf = [0; 160];
+    let mut t = Text {buf: &mut buf, len: 0};
+    let text = |t: &Text| {
+        label(dc, body, x, y+30, 596, 0x392719,
+            core::str::from_utf8(&t.buf[..t.len]).unwrap_or(""), 0);
+    };
+    if a.started == 0 || !v.active {
+        let _ = write!(t, "{}", if v.active {
+            l("No background app settings changed this session.",
+              "Bu oturumda arka plan uygulamalarının ayarları değiştirilmedi.")
+        } else {l("Learning is off.", "Öğrenme kapalı.")});
+    } else {
+        let n = a.name.iter().position(|&b| b==0).unwrap_or(a.name.len());
+        let name = core::str::from_utf8(&a.name[..n]).unwrap_or("");
+        let _ = write!(t, "{}  ·  {}", name, if a.cpu {
+            l("High CPU load → EcoQoS and lower CPU priority",
+              "Yüksek işlemci yükü → EcoQoS ve düşük işlemci önceliği")
+        } else {
+            l("Low available RAM → lower memory priority",
+              "Düşük boş RAM → bellek önceliği düşürüldü")
+        });
+    }
+    text(&t);
+    t.len = 0;
+    let [before, during] = a.readings;
+    if v.active && a.started != 0 && !a.running && (before != 0 || during != 0) {
+        if a.cpu {
+            let _ = write!(t, "{}  {} → {} ms", l("Foreground response", "Ön planda yanıt süresi"), before, during);
+        } else {
+            let _ = write!(t, "{}  {}.{} → {}.{} MiB", l("Private RAM", "Özel RAM"),
+                before/1024, (before%1024)*10/1024, during/1024, (during%1024)*10/1024);
+        }
+    } else {
+        let note = if !v.active || a.started == 0 {
+            l("Only eligible minimized apps are considered.", "Yalnızca uygun, küçültülmüş uygulamalar değerlendirilir.")
+        } else if a.running {
+            l("Comparing before and during the trial.", "Önceki ve şimdiki ölçümler karşılaştırılıyor.")
+        } else if a.result == Worse {
+            l("Adverse signal detected. Retry delayed.", "Olumsuz sinyal algılandı. Yeni deneme ertelendi.")
+        } else if a.result == Flat {
+            l("No measurable benefit.", "Ölçülebilir fayda görülmedi.")
+        } else {
+            l("No comparable readings. No benefit claimed.", "Karşılaştırma için yeterli ölçüm yok.")
+        };
+        let _ = write!(t, "{}", note);
+    }
+    label(dc, body, x, y+53, 598, 0x665345, core::str::from_utf8(&t.buf[..t.len]).unwrap_or(""), 0);
+    t.len = 0;
+    let _ = write!(t, "{}  {}/{}", l("Dynamic profiles", "Dinamik profiller"), v.slots.0, v.slots.1);
+    label(dc, body, 18, 494, 408, 0x68594c, core::str::from_utf8(&t.buf[..t.len]).unwrap_or(""), 0);
 }
 unsafe extern "system" fn proc(w: H, m: u32, a: usize, b: isize) -> isize {
     match m {
@@ -597,7 +665,7 @@ unsafe extern "system" fn proc(w: H, m: u32, a: usize, b: isize) -> isize {
             } else if (m == 0x100 && a == 76) || (m == 0x202 && x >= 490 && y < 72) {
                 ui::toggle();
                 PostMessageW(GetWindow(w, 4), 0x8006, 0, 0);
-            } else if (m == 0x100 && a == 68) || (m == 0x202 && x >= 410 && y >= 438) {
+            } else if (m == 0x100 && a == 68) || (m == 0x202 && x >= 410 && y >= 488) {
                 PostMessageW(GetWindow(w, 4), 0x8007, 0, 0);
             }
             0
@@ -797,7 +865,12 @@ pub unsafe fn test(o: &focus::Observer) -> bool {
     }
     WINDOW = w;
     ui::set(true);
-    VIEW = Some(snapshot(o, true));
+    let mut demo = snapshot(o, true);
+    demo.latest.started = 1;
+    demo.latest.name[..10].copy_from_slice(b"Reader.exe");
+    demo.latest.result = benefit::ResultKind::Better;
+    demo.latest.readings = [98304, 91136];
+    VIEW = Some(demo);
     #[link(name = "user32", kind = "raw-dylib")]
     extern "system" {
         fn GetGuiResources(process: H, kind: u32) -> u32;
