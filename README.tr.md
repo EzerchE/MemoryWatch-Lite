@@ -1,16 +1,16 @@
-# MemoryWatch Lite v0.58.0
+# MemoryWatch Lite v0.59.0
 
 MemoryWatch Lite, prizde ve pilde çalışma alışkanlıklarınızı ayrı öğrenen hafif bir Windows yardımcısıdır. Rust ile geliştirilen uygulama, sakin dönemlerde kendi iş yükünü azaltır ve yoğun kullanımda geçici arka plan ayarlarını geri almayı dener.
 
 [Windows x64 indir](https://github.com/EzerchE/MemoryWatch-Lite/releases/latest/download/MemoryWatchLite.exe) · [Geliştirmeyi destekle](https://buymeacoffee.com/ezerche) · [English](https://github.com/EzerchE/MemoryWatch-Lite)
 
-## İşlemci yükü azaldığında ısı uyarıları
+## Ertelemeden önce karşılaştırma
 
-**Durum → Ayrıntılar** ekranında işlemcinin tahmini ortalama frekansı (MHz) ve oturumda kaç uyarının ertelendiği görünür. MemoryWatch Lite, frekans değişimini sistemin işlemci yükü ve sıcaklık eğilimiyle birlikte değerlendirir. Yük yüksek kalırken frekans düşerse uyarıyı korur.
+**Durum → Ayrıntılar** ekranında ısı uyarılarının isabet oranı ve temkinli bir alt sınır görünür. Örneğin tek uyarı doğru çıksa bile %100 isabetin alt sınırı yalnızca %20 olur. Henüz sonuçlanmış uyarı yoksa yüzde gösterilmez. Alt sınır geçmişe dayanır ve anlık aşırı ısınma olasılığını göstermez.
 
-Aynı ısı bölgesi ve güç profilinde daha önce yanlış alarm verildiyse, yük ve frekans birlikte belirgin düştüğünde yeni uyarı bir ölçüm ertelenebilir. Isınma sürerse sonraki ölçümde uyarı verilebilir. Bu sırada gerçek bir kısıtlama kaçırılırsa o profil için erteleme oturum sonuna kadar devre dışı kalır. Erteleme, erken uyarı süresini kısaltabilir.
+Yük ve frekans birlikte düştüğünde uygulama hemen uyarmakla bir ölçüm beklemeyi karşılaştırır. Öğrenirken erken uyarıyı korur. Erteleme için aynı ısı bölgesi ve güç profilinde art arda sekiz olumlu karşılaştırma gerekir. Risk tekrarlanırsa, sıcaklık 85 °C’ye ulaşırsa veya Windows aynı bölgede ısı kısıtlaması bildirirse erteleme aleyhine puan verilir. Erteleme sonrası bir olay kaçırılırsa ilgili profil bellekte kaldığı sürece o oturumda tekrar erteleme yapılmaz.
 
-Frekans okunamıyorsa önceki tahmin yöntemi kullanılır. Windows’un bildirdiği ısı kısıtlamaları ve 85 °C koruması her zaman önceliklidir. Ek zamanlayıcı, sürücü, hizmet veya geçmiş dosyası gerekmez. [Testler ve sınırlar](BENCHMARK.md)
+Isı korumasında izleyici kendi yükünü azaltır ve isteğe bağlı uygulama taramasına ara verir. Windows’un bildirdiği ısı kısıtlamaları ve 85 °C koruması için karşılaştırma beklenmez. [Testler ve sınırlar](BENCHMARK.md)
 
 ## Cihaza göre ısınma tahmini
 
@@ -20,9 +20,11 @@ Uygulama priz ve pil için ayrı öğrenir. Aynı bölgede üç uygun kısıtlam
 
 Öğrenme için aynı bölgenin Windows sayaçları eşleşmelidir. Belirsiz veya kesintiye uğrayan ölçümler başarı sayılmaz. Risk halinde izleyici kendi iş yükünü azaltır. Fan eğrileri, işlemci sınırları ve güç planı değişmez. Bir ısı bölgesi birden fazla bileşeni kapsayabilir. Tahmin eşiği üreticinin donanım güvenlik sınırını göstermez.
 
-Yerel geçmişe 72 bayt eklenir. Priz ve pil için en fazla ikişer bölgenin özetleri saklanır. Eski geçmiş otomatik okunur. Öğrenmeyi durdurup geçmişi temizleyerek kayıtları silebilirsiniz.
+Isı profilleri yerel geçmişte 80 bayt tutar. Priz ve pil için en fazla ikişer bölgenin özetleri saklanır. Eski geçmiş otomatik okunur. Öğrenmeyi durdurup geçmişi temizleyerek kayıtları silebilirsiniz.
 
 ## Bileşen sıcaklıkları
+
+Windows ısı bölgesi yoksa ana ekranda sırasıyla CPU, GPU, anakart G/Ç veya SSD arasından ilk geçerli veri kendi adıyla gösterilir. Ayrıntılar tüm grupları listeler. Çizgi veri alınamadığını belirtir. CPU ölçümü yoksa [Core Temp](https://www.alcpu.com/CoreTemp/developers.html) çalışırken paylaşımlı belleği erişilebilirse en sıcak çekirdek gösterilebilir. Sınıra kalan sıcaklık farkı modu desteklenmez. GPU-Z açıksa paylaşımlı bellekten GPU sıcaklığı da alınabilir. HWiNFO desteği daha fazla GPU adını ve Fahrenheit ölçümlerini kapsar. MemoryWatch Lite bu araçları kendiliğinden kurmaz. Windows ısı bölgesi yoksa bileşenler bilgi amaçlı gösterilir ve bölge tahmini yapılamaz.
 
 **Durum → Ayrıntılar** bölümünde CPU, GPU, SSD ve anakart G/Ç sensörleri için en yüksek geçerli sıcaklığı ve kaynağını görebilirsiniz. **—** güvenilir veri alınamadığını gösterir. TZ01 gibi belirsiz bölgeler ayrı kalır. Anakart grubunda işlemci soketi veya voltaj regülatörü de bulunabilir.
 
@@ -215,7 +217,7 @@ Eski sürüm açıksa menüsünden çıkın. **MemoryWatchLite.exe** dosyasını
 
 Kurulu kopya için **Oturum açıldığında başlat** açıksa **Oturum açıldığında otomatik güncelle** varsayılan olarak açıktır. Eski sürümün tanınan başlangıç kaydı v0.20 ilk kez çalışınca güncellenir. Sonraki oturum açılışında MemoryWatch başladıktan yaklaşık 90 saniye sonra GitHub bir kez kontrol edilir. Daha yeni ve doğrulanmış bir sürüm varsa ek onay olmadan yüklenir. Yalnızca MemoryWatch yeniden başlar. **Ayarlar → Oturum açıldığında otomatik güncelle** ile kapatabilirsiniz. Windows başlangıcını kapatıp yeniden açmak otomatik güncellemeyi yeniden etkinleştirir.
 
-Taşınabilir kullanımda ve elle açılışta otomatik kontrol yapılmaz. **Güncellemeleri denetle ve yükle** elle kontrol eder. v0.12 ve öncesinden bir kez elle geçin. Eski sürüm v0.58.0’a geçerken kendi güncelleyicisini kullanır. Bundan sonra aynı EXE kısa süreli bir Rust işlemi olarak Windows WinHTTP ve CNG ile GitHub bildirimini, imzayı, SHA-256 özetini ve EXE sürümünü doğrular. Güncel sürümde yalnızca küçük bildirim indirilir. Otomatik kontrol sessizdir. Çevrimdışıysanız bir sonraki oturumda tekrar denenir. Uygulama güncellemek için PowerShell çalıştırmaz.
+Taşınabilir kullanımda ve elle açılışta otomatik kontrol yapılmaz. **Güncellemeleri denetle ve yükle** elle kontrol eder. v0.12 ve öncesinden bir kez elle geçin. Eski sürüm v0.59.0’a geçerken kendi güncelleyicisini kullanır. Bundan sonra aynı EXE kısa süreli bir Rust işlemi olarak Windows WinHTTP ve CNG ile GitHub bildirimini, imzayı, SHA-256 özetini ve EXE sürümünü doğrular. Güncel sürümde yalnızca küçük bildirim indirilir. Otomatik kontrol sessizdir. Çevrimdışıysanız bir sonraki oturumda tekrar denenir. Uygulama güncellemek için PowerShell çalıştırmaz.
 
 Doğrulama başarısızsa güncelleme yapılmaz. Yeni sürüm başlatılamazsa veya açılışta kapanırsa yardımcı işlem eski sürüme dönmeyi dener. Açılış doğrulanamazsa yedek EXE'nin yanında kalır. Elle geri yüklemeden önce Live'ı kapatın. Sürekli çalışan güncelleme servisi veya zamanlanmış görev yoktur.
 
@@ -333,4 +335,4 @@ Windows hangi sayfaların RAM'den çıkarılacağına karar verir. Yeniden okuma
 
 İlk gözlemde, geçişler, disk veya enerji öğrenmesi sürerken yaklaşık beş dakikada bir ve normal çıkışta değişiklikler kaydedilir. Son kayıttan itibaren geçen her tam hafta için geçiş ağırlıkları yükleme sırasında yarıya iner. 30 günlük veya daha eski kayıtlar yüklenmez. Tahminler uygulama bu oturumda tekrar görüldüğünde kullanılabilir. Öğrenmeyi kapatmak geçmişi siler, izlemeyi ve otomatik optimizasyonu siz tekrar açana kadar durdurur. **İzleyicinin bellek önceliğini ayarla** yalnızca izleyicinin kendi bellek önceliğini yönetir. v0.33.0 geçmişi korunur. Enerji profilleri ilk kez v0.34.0 ile kaydedilir. Doğrudan kullanım geçmişi ve uyumlu alışkanlık kayıtları korunur. İlişki çiftleri ve işlem kimlikleri diske yazılmaz.
 
-[Ölçümler](https://github.com/EzerchE/MemoryWatch-Lite/blob/v0.58.0/BENCHMARK.md) · [Geliştirici araçları](https://github.com/EzerchE/MemoryWatch-Lite/blob/v0.58.0/DIAGNOSTICS.tr.md) · [Ticari olmayan kullanım lisansı](https://github.com/EzerchE/MemoryWatch-Lite/blob/v0.58.0/LICENSE) · [Türkçe lisans çevirisi](LICENSE.tr.txt) · [Kahve ısmarla](https://buymeacoffee.com/ezerche)
+[Ölçümler](https://github.com/EzerchE/MemoryWatch-Lite/blob/v0.59.0/BENCHMARK.md) · [Geliştirici araçları](https://github.com/EzerchE/MemoryWatch-Lite/blob/v0.59.0/DIAGNOSTICS.tr.md) · [Ticari olmayan kullanım lisansı](https://github.com/EzerchE/MemoryWatch-Lite/blob/v0.59.0/LICENSE) · [Türkçe lisans çevirisi](LICENSE.tr.txt) · [Kahve ısmarla](https://buymeacoffee.com/ezerche)

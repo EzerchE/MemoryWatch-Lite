@@ -1,7 +1,27 @@
 //! Bounded online calibration. Windows thermal reasons are the only labels.
 //! Persist aggregates, never a live alarm, open forecast or zone name.
 use super::*;
-const SIZE: usize = 18;
+const SIZE: usize = 20;
+pub const LEGACY: usize = 18 * 4;
+// Wilson lower bound with z=2, rounded down to a whole percent.
+// This is an evidence score for observed outcomes, not a per-event probability.
+fn lower(hits: u32, n: u32) -> u32 {
+    if n == 0 || hits > n {
+        return 0;
+    }
+    let (n, h) = (n as u64, hits as u64);
+    let (mut lo, mut hi) = (0, 100);
+    while hi - lo > 1 {
+        let q = (lo + hi) / 2;
+        if h * 100 >= q * n && (h * 100 - q * n).pow(2) >= 4 * n * q * (100 - q) {
+            lo = q
+        } else {
+            hi = q
+        }
+    }
+    lo as u32
+}
+
 pub const BYTES: usize = SIZE * 4;
 
 #[derive(Default, Copy, Clone)]
@@ -14,11 +34,23 @@ struct Profile {
     hit: u16,
     false_alarm: u16,
     missed: u16,
+    // Last eight resolved disagreements, one bit per safe deferral.
+    mask: u8,
+    trials: u8,
     blocked: bool, // Session-only veto after a missed onset.
 }
 impl Profile {
+    fn compare(&mut self, safe: bool) {
+        self.mask = (self.mask << 1) | safe as u8;
+        self.trials = (self.trials + 1).min(8);
+    }
+    fn ready(&self) -> bool {
+        !self.blocked && self.trials == 8 && lower(self.mask.count_ones(), self.trials as u32) >= 65
+    }
     fn valid(&self, today: u32) -> bool {
         self.key != 0
+            && self.trials <= 8
+            && self.mask.count_ones() <= self.trials as u32
             && today >= self.day
             && today - self.day < 30
             && (-4..=4).contains(&self.bias)
@@ -73,6 +105,11 @@ pub struct Heat {
     previous_load: Option<u32>,
     mhz: Option<u32>,
     defer_until: u64,
+    comparing: u64,
+    repeated: bool,
+    pub compared: u32,
+    pub rejected: u32,
+    pub censored: u32,
     pub filtered: u32,
     pub risk: bool,
     pub reason: Option<u32>,
@@ -93,10 +130,17 @@ impl Heat {
             b[12..14].copy_from_slice(&p.hit.to_le_bytes());
             b[14..16].copy_from_slice(&p.false_alarm.to_le_bytes());
             b[16..18].copy_from_slice(&p.missed.to_le_bytes());
+            b[18] = p.mask;
+            b[19] = p.trials;
         }
     }
     pub fn load(&mut self, b: &[u8], today: u32) {
-        for (p, r) in self.profiles.iter_mut().zip(b.chunks_exact(SIZE)) {
+        let width = match b.len() {
+            LEGACY => 18,
+            BYTES => SIZE,
+            _ => return,
+        };
+        for (p, r) in self.profiles.iter_mut().zip(b.chunks_exact(width)) {
             let short = |i: usize| u16::from_le_bytes([r[i], r[i + 1]]);
             let v = Profile {
                 key: u32::from_le_bytes(r[..4].try_into().unwrap()),
@@ -107,6 +151,8 @@ impl Heat {
                 hit: short(12),
                 false_alarm: short(14),
                 missed: short(16),
+                mask: r.get(18).copied().unwrap_or(0),
+                trials: r.get(19).copied().unwrap_or(0),
                 blocked: false,
             };
             if v.valid(today) {
@@ -119,6 +165,9 @@ impl Heat {
             self.skipped += 1;
         }
         self.pending = 0;
+        self.censored += (self.comparing != 0) as u32;
+        self.comparing = 0;
+        self.repeated = false;
         self.clean = 0;
         self.last = 0;
         self.key = 0;
@@ -144,6 +193,16 @@ impl Heat {
         let p = self.active();
         (p.threshold(), p.events, p.hit, p.false_alarm, p.missed)
     }
+    pub fn evidence(&self) -> (u32, u32, u32, bool) {
+        let p = self.active();
+        let wins = p.mask.count_ones();
+        (
+            wins,
+            p.trials as u32,
+            lower(wins, p.trials as u32),
+            p.ready(),
+        )
+    }
     pub fn describe(&self, t: &mut Text) {
         let (limit, n, h, f, m) = self.metrics();
         if let Some(v) = self.mhz {
@@ -161,13 +220,37 @@ impl Heat {
                 "CPU frekansı bekleniyor veya yok\n"
             );
         }
+        let (wins, n_trials, bound, ready) = self.evidence();
+        if n_trials == 0 {
+            let _ = local_write!(
+                t,
+                "Deferral | Waiting for comparisons\n",
+                "Erteleme | Karşılaştırma bekleniyor\n"
+            );
+        } else {
+            let state = if ready {
+                loc!("eligible", "uygun")
+            } else {
+                loc!("observing", "izlemede")
+            };
+            let _ = local_write!(
+                t,
+                "Deferral {} | Safe {}/{} | Lower bound {}%\n",
+                "Erteleme {} | Güvenli {}/{} | Alt sınır %{}\n",
+                state,
+                wins,
+                n_trials,
+                bound
+            );
+        }
         let total = h as u32 + f as u32;
         if total > 0 {
             let _ = local_write!(
                 t,
-                "Precision {}% | ",
-                "İsabet %{} | ",
-                (100 * h as u32 + total / 2) / total
+                "Precision {}% (lower {}%) | ",
+                "İsabet %{} (alt sınır %{}) | ",
+                (100 * h as u32 + total / 2) / total,
+                lower(h as u32, total)
             );
         }
         let _ = local_write!(
@@ -252,7 +335,19 @@ impl Heat {
         if label.is_none() || now > self.defer_until {
             self.defer_until = 0;
         }
-        if onset || score.is_some() {
+        // Replay the immediate warning and one-step delay on the SAME stream.
+        // Prefer the immediate warning if a limit, guard or repeat is observed.
+        let mut result = None;
+        if self.comparing != 0 {
+            if label.is_none() || (onset && now > self.comparing) {
+                self.censored += 1;
+                self.comparing = 0;
+            } else if onset || t >= 850 || now >= self.comparing {
+                result = Some(!onset && t < 850 && !self.repeated);
+                self.comparing = 0;
+            }
+        }
+        if onset || score.is_some() || result.is_some() {
             let p = &mut self.profiles[self.slot];
             if p.key != key {
                 *p = Profile {
@@ -261,6 +356,11 @@ impl Heat {
                 };
             }
             p.day = today;
+            if let Some(safe) = result {
+                p.compare(safe);
+                self.compared += 1;
+                self.rejected += (!safe) as u32;
+            }
             if onset {
                 p.onset(t)
             }
@@ -293,16 +393,23 @@ impl Heat {
         let easing = matches!((self.previous_load,cpu,self.mhz,mhz),
             (Some(before),Some(load),Some(old),Some(current))
             if load<65 && before>=load+12 && current*10<=old*9);
-        let defer = self.risk
+        if self.comparing != 0 && self.risk {
+            self.repeated = true;
+        }
+        let candidate = self.risk
             && p.false_alarm > 0
-            && !p.blocked
+            && self.comparing == 0
             && self.defer_until == 0
             && self.pending == 0
             && self.clean >= 3
             && easing
             && t < 800
             && t + 10 < limit;
-        if defer {
+        if candidate {
+            self.comparing = now + 60000;
+            self.repeated = false;
+        }
+        if candidate && p.ready() {
             self.defer_until = now + 60000;
             self.risk = false;
             self.filtered += 1;
@@ -330,6 +437,8 @@ fn frequency_tests() -> bool {
                 key: 1,
                 day: 200,
                 false_alarm: 1,
+                mask: 255,
+                trials: 8,
                 ..Profile::default()
             };
         }
@@ -382,6 +491,8 @@ fn frequency_tests() -> bool {
             key: 1,
             day: 200,
             false_alarm: 1,
+            mask: 255,
+            trials: 8,
             ..Profile::default()
         };
         for (i, (t, c, f)) in [
@@ -443,8 +554,79 @@ fn frequency_tests() -> bool {
 
 #[cfg(stall_probe)]
 #[inline(never)]
+fn comparison_tests() -> bool {
+    if lower(0, 0) != 0
+        || lower(1, 1) != 20
+        || lower(8, 8) != 66
+        || lower(7, 8) >= 65
+        || lower(65535, 65535) != 99
+    {
+        return false;
+    }
+    let mut h = Heat::default();
+    h.profiles[0] = Profile {
+        day: 200,
+        key: 1,
+        false_alarm: 1,
+        ..Profile::default()
+    };
+    let mut now = 0;
+    let tick = |h: &mut Heat, now: &mut u64, t, load, mhz, label| {
+        *now += 15000;
+        h.sample(
+            *now,
+            1,
+            t,
+            Some(load),
+            label,
+            label,
+            Some(false),
+            200,
+            Some(mhz),
+        );
+    };
+    for pass in 0..9 {
+        tick(&mut h, &mut now, 710, 65, 3100, Some(0));
+        tick(&mut h, &mut now, 745, 65, 3000, Some(0));
+        tick(&mut h, &mut now, 775, 48, 2100, Some(0));
+        if h.risk != (pass < 8) || h.comparing == 0 || h.compared != pass {
+            return false;
+        }
+        if pass == 8 {
+            break;
+        }
+        for t in [760, 730, 720, 700] {
+            tick(&mut h, &mut now, t, 45, 2200, Some(0))
+        }
+    }
+    if h.filtered != 1 || h.evidence() != (8, 8, 66, true) {
+        return false;
+    }
+    let mut b = [0; BYTES];
+    h.save(&mut b);
+    let mut copy = Heat::default();
+    copy.load(&b, 200);
+    tick(&mut copy, &mut now, 710, 65, 3100, Some(0));
+    if copy.evidence() != h.evidence() || copy.comparing != 0 {
+        return false;
+    }
+    tick(&mut h, &mut now.clone(), 800, 40, 1800, Some(1));
+    if !h.throttled() || h.evidence().3 || h.rejected != 1 || !h.active().blocked {
+        return false;
+    }
+    tick(&mut copy, &mut now, 745, 65, 3000, Some(0));
+    tick(&mut copy, &mut now, 775, 48, 2100, Some(0));
+    if copy.comparing == 0 {
+        return false;
+    }
+    tick(&mut copy, &mut now, 780, 45, 2000, None);
+    copy.censored == 1 && copy.compared == 0 && copy.evidence().0 == 8
+}
+
+#[cfg(stall_probe)]
+#[inline(never)]
 pub fn tests() -> bool {
-    if !frequency_tests() {
+    if !frequency_tests() || !comparison_tests() {
         return false;
     }
     let mut h = Heat::default();

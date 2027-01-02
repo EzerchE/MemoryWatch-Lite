@@ -1,16 +1,16 @@
-# MemoryWatch Lite v0.58.0
+# MemoryWatch Lite v0.59.0
 
 A lightweight Windows assistant written in Rust. It learns your plugged-in and battery routines separately, reduces its own work during quiet periods and tries to restore temporary background priorities during bursts.
 
 [Download for Windows x64](https://github.com/EzerchE/MemoryWatch-Lite/releases/latest/download/MemoryWatchLite.exe) · [Buy me a coffee](https://buymeacoffee.com/ezerche) · [Türkçe](https://github.com/EzerchE/MemoryWatch-Lite/blob/main/README.tr.md)
 
-## Filtering heat warnings after a CPU burst
+## Comparing heat decisions before a delay
 
-**Status → Details** shows estimated average CPU frequency in MHz and the number of warning deferrals this session. MemoryWatch Lite compares successive frequency readings with system CPU load and the temperature trend. A falling clock under steady load still warrants attention.
+**Status → Details** shows warning precision and a conservative lower bound. For example, one confirmed warning out of one gives 100% precision but only a 20% lower bound. No scored warnings means no percentage. The lower bound summarizes past results and cannot tell you the chance of overheating right now.
 
-After a false alarm on the same zone and power profile, a sharp drop in both frequency and load can defer a new warning for one sample. A continuing rise can trigger the next warning. If Windows reports a missed heat limit within the scoring window, that profile stops deferring for this session. A deferral can cost early warning time.
+When load and frequency fall together, the app compares warning now with waiting one sample. It keeps the early warning while learning. A delay becomes eligible only after eight consecutive favorable comparisons for the same zone and power profile. A rise that repeats, reaches 85 °C or triggers a matched Windows thermal limit counts against delay. A missed onset after a delay disables further delays for that resident profile this session.
 
-Missing frequency data leaves the previous predictor in effect. Windows-reported thermal limits and the 85 °C guard always take priority. No extra timer, driver, service or history file. [Test cases and limitations](BENCHMARK.md)
+During heat protection the monitor reduces its own work and pauses optional app discovery. Windows-reported limits and the 85 °C guard bypass the comparison. [Test cases and limitations](BENCHMARK.md)
 
 ## Adaptive heat forecasts
 
@@ -20,9 +20,11 @@ The monitor learns separate plugged-in and battery profiles for Windows thermal 
 
 Only matched Windows counters train the model. An ambiguous event or interrupted observation cannot count as a hit. The app reduces its own work during heat risk and leaves fan curves, processor limits and the power plan alone. A zone may cover multiple components. Its forecast threshold is an estimate, not a manufacturer's safety limit.
 
-The local history grows by 72 bytes. It stores aggregates for up to two zones per power source. Old history is read automatically. Use the existing learning pause and clear action to remove it.
+The local history uses 80 bytes for thermal profiles. It stores aggregates for up to two zones per power source. Old history is read automatically. Use the existing learning pause and clear action to remove it.
 
 ## Component temperatures
+
+If the Windows zone is unavailable, Status shows the first available CPU, GPU, board I/O or SSD reading with its own label. Details lists all groups. A dash indicates missing data. If a CPU reading is missing, a running [Core Temp](https://www.alcpu.com/CoreTemp/developers.html) instance with accessible shared memory can supply the hottest absolute core temperature. Distance-to-limit mode is unsupported. A running GPU-Z can also supply GPU temperature through its local shared memory. HWiNFO matching now covers more GPU labels and Fahrenheit readings. No vendor utility is installed automatically. Without a Windows zone, component readings remain informational and zone forecasts are unavailable.
 
 Open **Status → Details** to see CPU, GPU, SSD and board I/O temperatures in °C. The highest valid reading in each group is shown with its source. A dash means no reliable reading. An anonymous thermal zone such as TZ01 stays separate. Board I/O may include a socket or voltage regulator sensor.
 
@@ -215,7 +217,7 @@ Exit any older monitor. Download **MemoryWatchLite.exe** to a writable local fol
 
 With **Start at Windows sign-in** enabled, the installed copy defaults to **Auto-update at sign-in**. On first run v0.20 upgrades its recognized older startup entry. From the next sign-in it checks GitHub once about 90 seconds after launch. A newer verified release installs without another prompt. Only MemoryWatch restarts. Turn this off under **Settings → Auto-update at sign-in**. Disabling and re-enabling Windows startup enables automatic updates again.
 
-Portable and manual launches skip automatic checks. Use **Check and update** for a manual check. Upgrade from v0.12 or earlier manually once. The previous release uses its own updater to reach v0.58.0. Subsequent updates use the same EXE as a short-lived Rust worker with Windows WinHTTP and CNG. It verifies the pinned signature, SHA-256 digest and EXE version. An up-to-date check downloads just the manifest. Automatic checks are silent and retry next sign-in if offline. The app launches no PowerShell for updates.
+Portable and manual launches skip automatic checks. Use **Check and update** for a manual check. Upgrade from v0.12 or earlier manually once. The previous release uses its own updater to reach v0.59.0. Subsequent updates use the same EXE as a short-lived Rust worker with Windows WinHTTP and CNG. It verifies the pinned signature, SHA-256 digest and EXE version. An up-to-date check downloads just the manifest. Automatic checks are silent and retry next sign-in if offline. The app launches no PowerShell for updates.
 
 If verification fails the running copy stays in place. If the replacement fails to launch or exits during startup, the helper attempts to restore the previous copy. If startup remains uncertain, it leaves the backup beside the EXE. Exit Live before recovering a backup manually. No update service, scheduled task or periodic network check is installed.
 
@@ -333,6 +335,6 @@ Windows decides which pages to reclaim. Reading them back can cause delays. A fo
 
 Changes are saved at first observation, about every five minutes during switching, disk or energy learning and on normal exit. On load, weights halve per full week since the last save. Records at least 30 days old are ignored. Predictions require the destination to be observed again this session. Turning learning off erases the summary and pauses monitoring and automatic optimization until you turn it on again. **Monitor memory hints** controls the monitor's own memory priority. Upgrading preserves compatible v0.33.0 history. Power profile storage starts with v0.34.0. Relationship pairs and process IDs stay in memory.
 
-The 1–2 MiB design target covers private resident memory. [Measurements](https://github.com/EzerchE/MemoryWatch-Lite/blob/v0.58.0/BENCHMARK.md) describe test conditions and limits. [Developer diagnostics](https://github.com/EzerchE/MemoryWatch-Lite/blob/v0.58.0/DIAGNOSTICS.md) remain in the source repository.
+The 1–2 MiB design target covers private resident memory. [Measurements](https://github.com/EzerchE/MemoryWatch-Lite/blob/v0.59.0/BENCHMARK.md) describe test conditions and limits. [Developer diagnostics](https://github.com/EzerchE/MemoryWatch-Lite/blob/v0.59.0/DIAGNOSTICS.md) remain in the source repository.
 
-[Noncommercial license](https://github.com/EzerchE/MemoryWatch-Lite/blob/v0.58.0/LICENSE) · [Support development](https://buymeacoffee.com/ezerche)
+[Noncommercial license](https://github.com/EzerchE/MemoryWatch-Lite/blob/v0.59.0/LICENSE) · [Support development](https://buymeacoffee.com/ezerche)

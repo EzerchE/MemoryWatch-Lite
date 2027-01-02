@@ -141,10 +141,11 @@ unsafe fn disk(h: H) -> Option<u16> {
         return None;
     }
     if nvme {
-        if let Some(t) =
-            property(h, &[50, 0, 3, 2, 2, 0, 40, 512, 0, 0, 0, 0], &mut buf).and_then(smart)
-        {
-            return Some(t);
+        // Try the device and then its adapter. Both are read-only SMART queries.
+        for kind in [50,49]{
+            if let Some(t)=property(h,&[kind,0,3,2,2,0,40,512,0,0,0,0],&mut buf).and_then(smart){
+                return Some(t)
+            }
         }
     }
     descriptor(property(h, &[52, 0, 0], &mut buf)?)
@@ -337,7 +338,9 @@ pub struct Devices {
     shared: Temps,
     pub shared_samples:u32,
     pid: u32,
-    next: [u64; 4],
+    next: [u64; 6],
+    gpuz:u16,
+    core:u16,
     last: u64,
 }
 impl Devices {
@@ -355,6 +358,14 @@ impl Devices {
             let live=self.shared!=[0;4];
             self.shared_samples+=live as u32;
             self.next[3]=now+if live {15000} else {60000};
+        }
+        if now>=self.next[5] {
+            self.gpuz=hwinfo::gpu_z();
+            self.next[5]=now+if self.gpuz==0 {60000}else{15000};
+        }
+        if now>=self.next[4] {
+            self.core=hwinfo::core_temp();
+            self.next[4]=now+if self.core==0 {60000}else{15000};
         }
         if self.pid != pid || now >= self.next[2] {
             self.pid = pid;
@@ -375,6 +386,12 @@ impl Devices {
                 }
             }
         }
+        if self.gpuz>self.values[1]{self.values[1]=self.gpuz;self.sources[1]=5;}
+        if self.core>self.values[0]{self.values[0]=self.core;self.sources[0]=4;}
+    }
+    pub fn fallback(&self,now:u64)->Option<(usize,u16)>{
+        if now.saturating_sub(self.last)>90000{return None}
+        [0,1,3,2].into_iter().find(|&i|self.values[i]!=0).map(|i|(i,self.values[i]))
     }
     pub fn describe(&self, t: &mut Text, now: u64) {
         for (i, name) in ["CPU", "GPU", "SSD", loc!("Board/IO", "Anakart/IO")]
@@ -387,6 +404,8 @@ impl Devices {
                 let _ = write!(t, "— ");
             } else {
                 let src = match self.sources[i] {
+                    5 => "GPU-Z",
+                    4 => "Core Temp",
                     3 => "HWiNFO",
                     2 => "LHM",
                     1 => "Win",
@@ -396,6 +415,9 @@ impl Devices {
             }
         }
         let _ = writeln!(t);
+        if self.values[0]==0 {
+            let _=local_write!(t,"CPU unavailable. Check Core Temp or HWiNFO shared memory.\n","CPU verisi yok. Core Temp veya HWiNFO bellek paylaşımını kontrol edin.\n");
+        }
     }
 }
 
@@ -411,6 +433,13 @@ pub fn tests() -> bool {
     b[4] = 40;
     b[12] = 1;
     b[26] = 42;
+    let mut d=Devices::default();
+    d.last=100;
+    if d.fallback(100).is_some(){return false}
+    d.values=[0,0,460,0];
+    if d.fallback(101)!=Some((2,460)){return false}
+    d.values=[630,520,460,0];
+    d.fallback(102)==Some((0,630)) && d.fallback(90101).is_none() &&
     z == [440, 0, 0, 0]
         && descriptor(&b) == Some(420)
         && descriptor(&b[..39]).is_none()

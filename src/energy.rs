@@ -416,6 +416,10 @@ impl Energy {
             self.cool = 1
         }
     }
+    #[cfg(tray)]
+    pub fn heat_guard(&self,now:u64)->bool {
+        self.status(now).4==3
+    }
     pub fn saving(&self) -> bool {
         self.cause != 0
     }

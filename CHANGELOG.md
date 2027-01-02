@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.59.0
+
+- Measure warning precision with a lower bound and compare early warnings with a one-sample delay before allowing deferral.
+- Migrate local thermal profiles with eight extra bytes total. Pause optional application discovery during heat protection.
+- Show labeled component temperatures when a Windows zone is unavailable. Support Core Temp, GPU-Z, additional HWiNFO names and units, and a second NVMe query path.
+
 ## 0.58.0
 
 - Combine interval CPU frequency, system load and Windows zone trends in Rust.

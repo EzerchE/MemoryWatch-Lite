@@ -6,6 +6,34 @@ Compare matched workloads with and without each change on the same hardware, wit
 
 These are evaluation criteria. Live does not time user actions or collect system-wide disk traces.
 
+## v0.59.0 Confidence and paired heat decisions
+
+Live Windows desktop on AC, isolated QA monitors. The simulated sign-in included approximately 75 seconds of panel visibility. No reboot, artificial heat load or priority changes to user applications.
+
+| Trial | Mean private resident KiB | Sampled peak KiB | Peak inside snapshots KiB | Peak sampled commit KiB | CPU ms | Window probes | Switches |
+|---|---:|---:|---:|---:|---:|---:|---:|
+| Manual, 60 s | 1140 | 1444 | 1896 | 2056 | 93.75 | 31 | 16 |
+| Sign-in, 120 s | 1219 | 1652 | 1904 | 2308 | 234.38 | 28 | 1 |
+
+CPU averaged 0.16% and 0.20% of one logical processor. The 1–2 MiB target covers private resident pages. Ten-second measurements plus samples inside compression snapshots can miss transient peaks. No window timeouts were recorded. Workloads differed. The final idle comparison was skipped due to unmatched context.
+
+Windows zone peaks were 74 and 60 °C. Final SSD readings were 52 and 47 °C. Neither trial exposed independent CPU, GPU or board temperatures. None of the 11 Windows reason samples indicated a thermal limit. No eligible deferral, comparison or warning occurred. Real-world prediction precision and impact on temperatures are unknown.
+
+### Comparing early warnings and delays
+
+Replay of both Rust predictors on the v0.58.0 sequences below, starting from fresh state. A positive is a simulated Windows heat limit. No physical system was heated.
+
+| Synthetic input | v0.58.0 hits | v0.59.0 hits | False alarms v0.58.0 → v0.59.0 |
+|---|---:|---:|---:|
+| Constant 2500 MHz | 8/8 | 8/8 | 2/6 → 2/6 |
+| Repeated easing bursts | 8/8 | 8/8 | 1/6 → 2/6 |
+| Identical prefixes without prior false alarm | 4/4 | 4/4 | 4/4 → 4/4 |
+| Identical prefixes after a prior false alarm | 3/4 | 4/4 | 3/4 → 4/4 |
+
+The conservative startup policy preserved one warning in the last case but also increased false alarms. It cannot distinguish identical inputs with different futures. A longer fixture tested the activation rule independently. Eight eligible, clear windows retained the original warnings. Their lower bound reached 66%. The ninth candidate was deferred. A simulated limit then revoked eligibility. Missing evidence, profile restoration, old-format migration and the session veto were also tested. These comparisons cannot establish real-world accuracy or the effect of a hypothetical intervention.
+
+Private, synthetic Core Temp and GPU-Z mappings with Windows zone data disabled produced 70 °C CPU and 101.5 °C GPU readings. The CPU was selected for display without manufacturing a Windows thermal limit. The fixture allows a second energy sample after an injected power event resets cached sensors. Separate tests checked truncated data and unsupported delta mode, SM2 shared memory, zone fallback and absent readings. No live third-party producer or second computer was available.
+
 ## v0.58.0 Frequency-aware heat forecasts
 
 Live Windows desktop on AC, isolated Rust QA monitors. The manual trial ran without the panel. The sign-in simulation included about 75 seconds with the panel visible. An earlier development run failed the panel observation gate (exit 34) and is excluded. Both final trials passed. No induced heat, restart or change to user app priorities.

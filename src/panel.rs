@@ -211,15 +211,15 @@ unsafe fn snapshot(o: &focus::Observer, pressure: bool) -> View {
                     "Windows ısı bölgesi yok. Yeniden deneyeceğim.",
                 )
             } else if e.heat.throttled() {
-                l("Windows reports thermal throttling. Checks reduced.",
-                  "Windows ısı kısıtlaması bildirdi. Kontroller azaldı.")
+                l("Windows thermal limit. App discovery paused.",
+                  "Windows ısı kısıtlaması. Uygulama taraması durdu.")
             } else if e.heat.risk {
                 l("Heat risk within 1 min. Checks reduced.",
                   "1 dk içinde ısınma riski. Kontroller azaldı.")
             } else if hot {
                 l(
-                    "Reduced monitoring frequency while the device cools.",
-                    "Isınma nedeniyle kontrol sıklığını azalttım.",
+                    "Checks reduced. App discovery paused while cooling.",
+                    "Kontroller azaldı. Uygulama taramasına ara verildi.",
                 )
             } else {
                 l(
@@ -363,7 +363,16 @@ unsafe fn snapshot(o: &focus::Observer, pressure: bool) -> View {
         rows[4].len = 0
     }
     if temp == 0 {
-        rows[2].len = 0
+        if let Some((i,value))=e.devices.fallback(now){
+            let title=[l("CPU temperature","CPU sıcaklığı"),l("GPU temperature","GPU sıcaklığı"),
+                l("SSD temperature","SSD sıcaklığı"),l("Board I/O","Anakart G/Ç")][i];
+            rows[2]=Row::new(1,title,l("Component only. No Windows zone for prediction.",
+                "Bileşen ölçümü. Tahmin için Windows bölgesi yok."),
+                format_args!("{}.{} °C",value/10,value%10));
+        }else{
+            rows[2]=Row::new(1,l("Temperature","Sıcaklık"),l("No readings. Check sensor sources in Details.",
+              "Veri yok. Ayrıntılar bölümünde kaynakları kontrol edin."),format_args!("—"));
+        }
     }
     if mw > 0 && cause == 0 {
         let r = &mut rows[3];

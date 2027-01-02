@@ -85,10 +85,12 @@ impl Layout {
                 return None;
             }
             let unit = v.read::<4>(r + 268)?;
-            if !matches!(&unit, b"C\0\0\0" | b"\xc2\xb0C\0") && !unit.starts_with(b"\xb0C\0") {
-                continue;
-            }
-            let val = f64::from_le_bytes(v.read(r + 284)?);
+            let raw = f64::from_le_bytes(v.read(r + 284)?);
+            let val = match &unit {
+                b"C\0\0\0" | b"\xc2\xb0C\0" | [176, 67, 0, _] => raw,
+                b"F\0\0\0" | b"\xc2\xb0F\0" | [176, 70, 0, _] => (raw - 32.0) / 1.8,
+                _ => continue,
+            };
             if !(1.0..=130.0).contains(&val) {
                 continue;
             }
@@ -105,13 +107,28 @@ fn class(sensor: &[u8], label: &[u8]) -> Option<usize> {
     let s = sensor.split(|&x| x == 0).next()?;
     let l = label.split(|&x| x == 0).next()?;
     let starts = |a: &[u8], b: &[u8]| a.get(..b.len()).is_some_and(|x| x.eq_ignore_ascii_case(b));
-    if starts(s, b"GPU ") || starts(l, b"GPU ") {
+    // Token-based matching informed by latence-labs/win-hw-sensors.
+    // Keep user-defined labels out of automatic classification.
+    let token = |word: &[u8]| {
+        s.split(|c| !c.is_ascii_alphanumeric())
+            .any(|x| x.eq_ignore_ascii_case(word))
+    };
+    if token(b"GPU")
+        || token(b"GeForce")
+        || token(b"Radeon")
+        || (token(b"Intel") && token(b"Arc"))
+        || starts(l, b"GPU ")
+    {
         return Some(1);
     }
     if starts(l, b"Motherboard") || starts(l, b"Mainboard") {
         return Some(3);
     }
-    if starts(s, b"CPU ") || starts(l, b"CPU ") || l.eq_ignore_ascii_case(b"CPU") {
+    if token(b"CPU")
+        || starts(l, b"Tctl/Tdie")
+        || starts(l, b"CPU ")
+        || l.eq_ignore_ascii_case(b"CPU")
+    {
         return Some(0);
     }
     if starts(s, b"NVMe")
@@ -167,9 +184,163 @@ pub unsafe fn sample() -> Option<[u16; 4]> {
     t
 }
 
+// GPU-Z v1 packed ABI. The first 128 key/value pairs are not sensor records.
+// Layout reference: https://github.com/rigaya/NVEnc/blob/master/NVEncCore/gpuz_info.h
+const GPU_BASE: usize = 12 + 128 * 1024;
+const GPU_LEN: usize = GPU_BASE + 128 * 540;
+fn gpu_data(v: &View, now: u32) -> Option<u16> {
+    let stamp = v.word(8)? as u32;
+    if v.word(0)? != 1 || v.word(4)? != 0 || stamp == 0 || now.wrapping_sub(stamp) > 30000 {
+        return None;
+    }
+    let mut high = 0;
+    for i in 0..128 {
+        let off = GPU_BASE + i * 540;
+        let unit = v.read::<6>(off + 512)?;
+        let degree = if unit[..2] == [176, 0] { 2 } else { 0 };
+        if unit[degree + 1..degree + 4] != [0, 0, 0] || !matches!(unit[degree], 67 | 70) {
+            continue;
+        }
+        let name = v.read::<8>(off)?;
+        if &name != b"G\0P\0U\0 \0" {
+            continue;
+        }
+        let raw = f64::from_le_bytes(v.read(off + 532)?);
+        let c = if unit[degree] == 70 {
+            (raw - 32.0) / 1.8
+        } else {
+            raw
+        };
+        if (1.0..=130.0).contains(&c) {
+            high = high.max((c * 10.0 + 0.5) as u16)
+        }
+    }
+    (high > 0 && v.word(4)? == 0 && v.word(8)? as u32 == stamp).then_some(high)
+}
+pub unsafe fn gpu_z() -> u16 {
+    let name = tray::wide::<32>("GPUZShMem");
+    #[cfg(qa)]
+    let name = {
+        let mut flag = [0u16; 2];
+        if setup::GetEnvironmentVariableW(
+            tray::wide::<16>("MWL_CORE_TEST").as_ptr(),
+            flag.as_mut_ptr(),
+            2,
+        ) == 1
+            && flag[0] == 49
+        {
+            tray::wide::<32>(r"Local\MemoryWatchLite-QA-GPU")
+        } else {
+            name
+        }
+    };
+    let h = OpenFileMappingW(4, 0, name.as_ptr());
+    if h == 0 {
+        return 0;
+    }
+    let ptr = MapViewOfFile(h, 4, 0, 0, GPU_LEN);
+    let result = if ptr.is_null() {
+        0
+    } else {
+        let t = gpu_data(&View(ptr, GPU_LEN), GetTickCount64() as u32).unwrap_or_default();
+        UnmapViewOfFile(ptr);
+        t
+    };
+    CloseHandle(h);
+    result
+}
+// CoreTempSharedDataEx prefix, https://www.alcpu.com/CoreTemp/developers.html
+// No producer timestamp. Display only while the local mapping can be read.
+fn cores(v: &View) -> Option<u16> {
+    let count = v.word(1536)?;
+    let packages = v.word(1540)?;
+    let n = count.checked_mul(packages)?;
+    let flags = v.read::<2>(2684)?;
+    if !(1..=256).contains(&n) || packages > 128 || flags[0] > 1 || flags[1] != 0 {
+        return None;
+    }
+    let mut peak = 0;
+    for i in 0..n {
+        let raw = f32::from_le_bytes(v.read(1544 + 4 * i)?);
+        let c = if flags[0] == 1 {
+            (raw - 32.0) * 5.0 / 9.0
+        } else {
+            raw
+        };
+        if (1.0..=130.0).contains(&c) {
+            peak = peak.max((c * 10.0 + 0.5) as u16);
+        }
+    }
+    (peak > 0
+        && flags == v.read::<2>(2684)?
+        && count == v.word(1536)?
+        && packages == v.word(1540)?)
+    .then_some(peak)
+}
+pub unsafe fn core_temp() -> u16 {
+    let name = tray::wide::<32>("CoreTempMappingObjectEx");
+    #[cfg(qa)]
+    let name = {
+        let mut flag = [0u16; 2];
+        if setup::GetEnvironmentVariableW(
+            tray::wide::<16>("MWL_CORE_TEST").as_ptr(),
+            flag.as_mut_ptr(),
+            2,
+        ) == 1
+            && flag[0] == 49
+        {
+            tray::wide::<32>(r"Local\MemoryWatchLite-QA-Core")
+        } else {
+            name
+        }
+    };
+    let h = OpenFileMappingW(4, 0, name.as_ptr());
+    if h == 0 {
+        return 0;
+    }
+    let ptr = MapViewOfFile(h, 4, 0, 0, 2686);
+    let result = if ptr.is_null() {
+        0
+    } else {
+        let t = cores(&View(ptr, 2686)).unwrap_or_default();
+        UnmapViewOfFile(ptr);
+        t
+    };
+    CloseHandle(h);
+    result
+}
+#[cfg(stall_probe)]
+#[inline(never)]
+fn core_tests() -> bool {
+    let mut b = [0u8; 2686];
+    b[1536] = 2;
+    b[1540] = 1;
+    b[1544..1548].copy_from_slice(&55.5f32.to_le_bytes());
+    b[1548..1552].copy_from_slice(&62.0f32.to_le_bytes());
+    if cores(&View(b.as_ptr(), 2686)) != Some(620) {
+        return false;
+    }
+    b[2684] = 1;
+    b[1548..1552].copy_from_slice(&158.0f32.to_le_bytes());
+    if cores(&View(b.as_ptr(), 2686)) != Some(700) {
+        return false;
+    }
+    b[2685] = 1;
+    cores(&View(b.as_ptr(), 2686)).is_none() && cores(&View(b.as_ptr(), 2000)).is_none()
+}
 #[cfg(stall_probe)]
 #[inline(never)]
 pub fn tests() -> bool {
+    if class(b"Intel Arc A", b"Hot Spot") != Some(1)
+        || class(b"AMD Radeon", b"Junction") != Some(1)
+        || class(b"Package", b"Tctl/Tdie") != Some(0)
+        || class(b"CPU0 GPU", b"Core") != Some(1)
+    {
+        return false;
+    }
+    if !core_tests() {
+        return false;
+    }
     let mut b = [0u8; 624];
     b[..4].copy_from_slice(b"SiWH");
     for (i, x) in [
