@@ -234,6 +234,8 @@ pub struct Energy {
     pub heat:heat::Heat,
     #[cfg(tray)]
     pub clock:frequency::Clock,
+    pub interval_mhz:Option<u32>,
+    pub zone_id:u32,
     #[cfg(tray)]
     pub thermal_cost:cost::Meter,
     #[cfg(tray)]
@@ -604,6 +606,8 @@ impl Energy {
         self.prev = s;
         if (r.ac,r.dc)!=(self.reading.ac,self.reading.dc) || (!r.ac && !r.dc) {self.heat.reset();}
         let zone_key=if meta.0==0 {0} else {meta.0 ^ ((self.sensor as u32)<<30)};
+        self.interval_mhz=mhz;
+        self.zone_id=zone_key;
         self.heat.sample(now,zone_key,temp,self.load,meta.1,meta.2,source,history::day(),mhz);
         self.record(r, now, idle);
         if self.heat.risk || self.heat.throttled(){self.cause=3;self.cool=0;}

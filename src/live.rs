@@ -222,6 +222,7 @@ unsafe fn run_live(quit: H, observer: &mut focus::Observer) -> u32 {
                 &observer.graph,
                 &observer.evidence,
                 observer.target.cooling.applied,
+                observer.target.cooling.feedback.pairs,
                 observer.target.timing.metrics(),
                 (observer.target.comparison.pairs,observer.target.comparison.skipped),
             );

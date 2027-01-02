@@ -6,6 +6,21 @@ Compare matched workloads with and without each change on the same hardware, wit
 
 These are evaluation criteria. Live does not time user actions or collect system-wide disk traces.
 
+## v0.61.0 Thermal feedback
+
+Isolated Windows desktop monitoring on AC. The second run simulated sign-in and displayed the panel for about 75 seconds. The read-only QA observer could not apply thermal hints to desktop applications.
+
+| Run | Mean private resident KiB | Sampled peak KiB | Snapshot peak KiB | Peak sampled commit KiB | CPU ms | Highest Windows zone | Passive pairs |
+|---|---:|---:|---:|---:|---:|---:|---:|
+| Manual, 60 s | 1459 | 1492 | 1900 | 2072 | 15.63 | 53 °C | 2 |
+| Sign-in, 120 s | 1480 | 1692 | 1896 | 2276 | 406.25 | 60 °C | 6 |
+
+Passive pairs count adjacent energy samples with comparable load, power, zone, valid interval frequency and repeated replies from the same foreground window. They exercise the measurement path without a treatment and never train the policy. Neither run established a real thermal benefit. The 1–2 MiB goal applies to private resident memory. Commit and shared pages are separate. The 299.5 KiB release executable completed an update check in 2819 ms using 62.5 ms of CPU time.
+
+The Rust fixture compared 87 °C and 85 °C with a 3000 MHz baseline and foreground replies averaging 10 ms before and 12 ms during a simulated hint. Unchanged frequency qualified as favorable. A fall to 2500 MHz was adverse despite the lower temperature. Repeated adverse results increased the wait from 60 to 240 minutes. A subsequent favorable result reduced it to 120 minutes. Tests also covered the 30 ms latency threshold, app and power isolation, missing clocks, zone changes, mismatched windows, gaps, load changes and failed restoration. The isolated Windows probe independently verified the EcoQoS round trip.
+
+Frequency represents a whole sampling interval containing the hint. Window reply latency is a responsiveness proxy. Neither measures completed work. The session-only score uses observational comparisons and cannot isolate the effect of the intervention from changes in cooling or workload.
+
 ## v0.60.0 Thermal attribution and reversible EcoQoS
 
 Windows desktop on AC, isolated monitor with no permission to adjust user apps. The second run simulated sign-in and displayed the panel for about 75 seconds.

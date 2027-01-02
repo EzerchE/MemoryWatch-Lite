@@ -1,9 +1,12 @@
 //! A short EcoQoS hint with no priority-class or memory changes.
 use super::*;
+#[path = "thermal_feedback.rs"]
+mod thermal_feedback;
 
 #[derive(Default)]
 pub(crate) struct Cooling {
     pub active: bool,
+    pub feedback: thermal_feedback::Feedback,
     id: u32,
     pub applied: u32,
     retry: u64,
@@ -60,6 +63,7 @@ impl Target {
                 "Biten ısı müdahalesi: {}\n",
                 self.cooling.applied
             );
+            self.cooling.feedback.describe(t);
         }
     }
     fn cool_allowed(&self, i: usize, now: u64, model: &habits::Model) -> bool {
@@ -86,6 +90,7 @@ impl Target {
         now: u64,
         model: &habits::Model,
     ) {
+        self.cooling.feedback.sample(e, now);
         if self.cooling.active {
             self.restore();
             return;
@@ -108,7 +113,8 @@ impl Target {
             return;
         };
         let prior = self.policy.apps[i].trial.start;
-        if (prior != 0 && now.saturating_sub(prior) <= 1800000)
+        if !self.cooling.feedback.allowed(i, self.safe_power, now)
+            || (prior != 0 && now.saturating_sub(prior) <= 1800000)
             || !self.cool_allowed(i, now, model)
             || !self.seen[i].minimized()
         {
@@ -150,7 +156,6 @@ impl Target {
         let h = self.lease.handle;
         if self.lease.failed
             || a.id != self.cooling.id
-            || (self.lease.until != 0 && now >= self.lease.until)
             || !self.cool_allowed(i, now, model)
             || !a.minimized()
             || WaitForSingleObject(h, 0) != 258
@@ -160,6 +165,24 @@ impl Target {
             return;
         }
         if now < self.lease.next {
+            return;
+        }
+        if self.lease.until != 0 && now >= self.lease.until {
+            // Restore before further checks. A short final slice is normal when
+            // earlier timer dispatches ran slightly late.
+            let l = &mut self.lease;
+            let intact = qos(h) == Some(ECO);
+            l.restore();
+            let ok = intact
+                && !l.failed
+                && !l.cpu.held()
+                && qos(h) == Some(AUTO)
+                && now <= l.checked + 3500
+                && GetPriorityClass(h) == NORMAL
+                && performance::read().power == l.power
+                && activity(h).is_some_and(|x| x[1..] == l.baseline[1..]);
+            self.cooling.feedback.restored(ok);
+            self.restore();
             return;
         }
         if performance::read().power != self.lease.power
@@ -190,6 +213,7 @@ impl Target {
                 return;
             }
             self.cooling.applied = self.cooling.applied.saturating_add(1);
+            self.cooling.feedback.start(i, now);
             l.until = now + 8000;
             l.cooldown = now + 300000;
         } else if qos(h) != Some(ECO) {
@@ -204,6 +228,9 @@ impl Target {
 
 #[cfg(bg_probe)]
 pub(super) unsafe fn tests(lease: &mut Lease) -> bool {
+    if !thermal_feedback::tests() {
+        return false;
+    }
     let x = [0; 4];
     let y = [10000000, 0, 0, 0];
     if !computing(x, y, 2000)

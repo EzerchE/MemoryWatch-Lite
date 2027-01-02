@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.61.0
+
+- Compare Windows zone temperature, CPU frequency and foreground replies around a completed thermal hint. Show signed differences and retry delay in English and Turkish.
+- Learn session-only retry intervals per recognized app and power source. Discard incomplete, interrupted or mismatched evidence. Restore early on a confirmed foreground stall.
+- Reuse existing measurements. Add isolated decision tests and a read-only comparison counter for desktop QA.
+
 ## 0.60.0
 
 - Attribute sustained CPU demand during Windows thermal events using the existing process table. Display the possible contributor and thermal action in English and Turkish.

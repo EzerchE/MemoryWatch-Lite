@@ -664,6 +664,7 @@ impl Target {
         }
     }
     pub fn interrupt(&mut self) {
+        self.cooling.feedback.interrupt();
         self.comparison.cancel();
         self.reset_discovery();
         self.policy.reset_context();
@@ -704,6 +705,9 @@ impl Target {
         CloseHandle(h);
     }
     pub unsafe fn restore(&mut self) {
+        if self.cooling.active && self.lease.cpu.eco {
+            self.cooling.feedback.restored(false);
+        }
         self.lease.restore();
         self.coach.cancel();
         self.opening.cancel();
@@ -751,6 +755,8 @@ impl Target {
     }
     pub unsafe fn clear(&mut self) {
         self.restore();
+        self.cooling.feedback=Default::default();
+        self.cooling.applied=0;
         self.survey = Default::default();
         self.coach = Default::default();
         self.latest = Default::default();

@@ -307,6 +307,7 @@ impl Model {
         graph: &impact::Graph,
         evidence: &evidence::Monitor,
         cool_applied:u32,
+        cool_pairs:u32,
         timing:(u32,u32,usize,usize,u64,[u32;6]),
         pairs:(u32,u32),
     ) {
@@ -340,7 +341,7 @@ impl Model {
         );
         write(GetStdHandle(-11i32 as u32), &text.buf[..text.len]);
         text.len=0;
-        let _=writeln!(text," cool_matches={} cool_applied={}",evidence.hot_matches,cool_applied);
+        let _=writeln!(text," cool_matches={} cool_applied={} cool_pairs={}",evidence.hot_matches,cool_applied,cool_pairs);
         write(GetStdHandle(-11i32 as u32), &text.buf[..text.len]);
     }
 }
