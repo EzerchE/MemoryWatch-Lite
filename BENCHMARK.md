@@ -6,6 +6,25 @@ Compare matched workloads with and without each change on the same hardware, wit
 
 These are evaluation criteria. Live does not time user actions or collect system-wide disk traces.
 
+## v0.49.0 adaptive timing and leaner monitoring
+
+The isolated monitor ran on a live Windows desktop on AC. The offline sign-in argument simulated startup without a reboot. Three scans matched 243 observations. Four app switches yielded no scored next-app predictions. No priority changes to other applications were permitted during this passive test.
+
+| Trial | Mean private resident KiB | Peak sampled KiB | Peak commit KiB | CPU ms |
+|---|---:|---:|---:|---:|
+| Simulated sign-in, 120 s | 1171 | 1560 | 2284 | 296.88 |
+| Visible panel, 50 s within that run | 1195 | 1588 | 2284 | 156.25 |
+| Simulated sign-in, panel closed, 45 s | 1448 | 1480 | 2004 | 46.88 |
+| Manual launch, panel closed, 20 s | 1453 | 1456 | 2040 | 15.63 |
+
+CPU averaged 0.25% of one logical processor over 120 seconds. Resident samples stayed under 2 MiB. Commit exceeded 2 MiB. The x64 EXE is 252,928 bytes. One transient updater check took 741 ms with 31.25 ms CPU, 13,000 KiB peak total working set and 2,828 KiB maximum sampled commit.
+
+The 384-entry scanner saved 12 KiB of fixed table storage. Normal padding decreased by 12 KiB. Including measurements inside temporary snapshot calls, peak private resident memory was 1,876 KiB. The v0.48.0 reference was 2,040 KiB. Windows working sets vary with load. The difference between these runs cannot be attributed solely to the code. No claim of a whole-system speedup follows from these measurements.
+
+The 120-second trial produced five compression readings and three valid intervals averaging 6.2% of one logical processor. System commit ended at 80%. The final extra wait was zero. The monitor observed 2,954 MiB of commit headroom and 843 MiB used in a 6,966 MiB page file at that point. The page file was monitored without configuration changes. The panel run preceded an explicit C layout annotation on the private callback context. The monitor was rebuilt for the two closed-panel runs and the updater checks.
+
+Synthetic tests covered in-place matching, PID reuse, full capacity, latency decay, stall expiry, commit and compression thresholds. The first isolated idle process trial restored priority but its windows did not match. The repeat restored priority and measured a 56 KiB adjusted drop, classified as flat. Neither the controlled fixture nor a short desktop sample establishes long-term benefit.
+
 ## v0.48.0 Windows compression load and prediction feedback
 
 The isolated monitor ran on a live Windows desktop on AC. The offline sign-in argument simulated startup without a reboot. Three scans matched 228 process observations. A first panel run produced measurements but failed the final observation check. The reason was not captured. The repeat passed and is reported below. No priority changes to other applications were permitted during this passive test.

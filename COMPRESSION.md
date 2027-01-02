@@ -1,10 +1,33 @@
-# Memory compression in MemoryWatch Lite v0.48
+# Memory compression in MemoryWatch Lite v0.49
+
+## Dynamic intervention timing
+
+The original app-specific idle threshold and negative feedback cooldowns still apply. A foreground reply updates a smoothed latency using one-quarter weight after the first sample. The sample expires after 15 seconds. Each two milliseconds above 24 ms adds one second of required inactivity, capped at 60 seconds. A confirmed stall triggers the full latency delay and a 30-second exploration pause. Windows compression load above 5% of one logical CPU adds two seconds per additional percentage point for memory trials, capped at 60 seconds. A missing reading adds no numerical delay. Other risk checks remain independent.
+
+The decision is evaluated against time already spent away. It does not start a new timer or sleep the target process. A changed condition can end a trial early. The underlying temporary priority adjustment stays limited to ten seconds. These parameters are heuristics, not a measured optimum.
+
+The process scanner keeps one 384-entry array. New results replace matched rows in place after comparing PID and creation time. Unmatched rows move into spare capacity. If both sets exceed capacity, an older comparison can be lost. It cannot be attributed to a different identity. The table reduction is 12 KiB on Windows x64. Snapshot padding starts at 4 KiB, temporarily expands to 16 KiB after an undersized query, then shrinks on success.
+
+## Virtual memory and SSD projects
+
+[System commit](https://learn.microsoft.com/en-us/windows/win32/api/psapi/ns-psapi-performance_information) is checked on existing energy samples. New learning trials are held at 95% or higher for as long as readings remain fresh. [Page file usage](https://learn.microsoft.com/en-us/windows/desktop/api/Psapi/ns-psapi-enum_page_file_information) is summed only when requesting diagnostics or a test report. File names are ignored.
+
+Windows can grow a [system-managed page file](https://learn.microsoft.com/en-us/troubleshoot/windows-client/performance/how-to-determine-the-appropriate-page-file-size-for-64-bit-versions-of-windows) as demand rises, subject to disk capacity and other limits. [Configuration changes](https://learn.microsoft.com/en-us/windows/win32/cimwin32prov/win32-pagefilesetting) may take effect at startup. Fixed sizing, forced working set purges and disk writes intended to induce paging are outside the monitor’s scope.
+
+| Project | Relevance |
+|---|---|
+| [Microsoft mimalloc](https://github.com/microsoft/mimalloc) | Releases unused allocator pages. MemoryWatch uses fixed arrays and a temporary native allocation. It does not replace another program’s allocator. |
+| [DirectStorage](https://github.com/microsoft/DirectStorage) | An application can optimize asset reads from NVMe storage and [benchmark GPU decompression](https://github.com/microsoft/DirectStorage/blob/main/Samples/GpuDecompressionBenchmark/README.md). This cannot transparently replace the Windows page file. |
+| [System Informer](https://github.com/winsiderss/systeminformer) | Useful for investigating per-process resource pressure independently. No extra driver or monitor is bundled. |
+| [Windows Rust bindings](https://github.com/microsoft/windows-rs) | A reference for native integration. This release continues to use small Rust FFI declarations. |
+
+No additional project dependencies or services are installed.
 
 ## Windows counter and prediction accuracy
 
 The x64 Rust monitor dynamically resolves [NtQuerySystemInformation](https://learn.microsoft.com/en-us/windows/win32/api/winternl/nf-winternl-ntquerysysteminformation) and requests SystemProcessInformation. It walks bounded entries looking for the exact Memory Compression name in session zero. CPU is the change in kernel plus user time divided by elapsed time for a matching PID and creation time. One logical CPU at full utilization is 100%. A missing pair is unknown. This is process activity, not a count of compressed pages or an attribution to a particular app.
 
-The native layout is version-sensitive. Invalid lengths, ambiguous matches, failed queries and incompatible records are rejected. The previous direct CPU reading is the fallback. A temporary allocation is capped at 768 KiB. The monitor checks that its measured private working set plus the rounded request fits within 2,040 KiB before allocating. Other pages can still become resident during a call. This is a budget check, not a hard limit. No snapshot is written to disk. The buffer is released before other diagnostic scans. Sampling targets 30 seconds normally and 15 seconds during opening or memory pressure, subject to existing wakeups.
+The native layout is version-sensitive. Invalid lengths, ambiguous matches, failed queries and incompatible records are rejected. The previous direct CPU reading is the fallback. A temporary allocation is capped at 768 KiB. The monitor checks that its measured private working set plus the rounded request fits within 1,984 KiB before allocating. Other pages can still become resident during a call. This is a budget check, not a hard limit. No snapshot is written to disk. The buffer is released before other diagnostic scans. Sampling targets 30 seconds normally and 15 seconds during opening or memory pressure, subject to existing wakeups.
 
 Each application has an eight-bit rolling hit history. After four results a hit rate below 50% suppresses the prediction for planning. A miss in that state decays the transition row by half before the new transition is added. The candidate remains protected and is scored silently to permit recovery. Accuracy windows reset on model eviction or restart. The normal transition history retains its existing persistence rules.
 

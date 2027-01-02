@@ -49,6 +49,7 @@ pub(crate) struct Meter {
     last:u64,
     next:u64,
     hint:u32,
+    extra:u32,
     value:Option<u32>,
     #[cfg(qa)]
     pub reads:u32,
@@ -75,8 +76,9 @@ impl Meter {
         if len==0 {
             if query(5,core::ptr::null_mut(),0,&mut len) as u32 != 0xc0000004 {return None;}
         }
-        let size=(len as usize+16384).next_multiple_of(4096);
-        if len<256 || size>768*1024 || resident()?.saturating_add(size)>2040*1024 {
+        // One spare page normally, allow more only after process churn.
+        let size=(len as usize + self.extra.max(4096) as usize).next_multiple_of(4096);
+        if len<256 || size>768*1024 || resident()?.saturating_add(size)>1984*1024 {
             self.hint=0;
             return None;
         }
@@ -87,8 +89,13 @@ impl Meter {
         {self.peak_kib=self.peak_kib.max(resident().unwrap_or(0)/1024);}
         let result=if status==0 && len as usize<=size {
             self.hint=len;
+            self.extra=(self.extra/2).max(4096);
             parse(core::slice::from_raw_parts(p,len as usize))
-        } else {self.hint=0;None};
+        } else {
+            self.hint=0;
+            if status as u32==0xc0000004 {self.extra=16384;}
+            None
+        };
         VirtualFree(p as usize,0,0x8000);
         result
     }

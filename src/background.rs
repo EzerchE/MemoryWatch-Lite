@@ -4,6 +4,8 @@ pub(crate) mod identity_key;
 pub(crate) mod profiles;
 #[path = "recurrence.rs"]
 mod recurrence;
+#[path="pacing.rs"]
+mod pacing;
 #[path = "discovery.rs"]
 mod discovery;
 #[path = "dynamic.rs"]
@@ -221,6 +223,7 @@ impl Return {
         };
         true
     }
+    #[cfg(bg_probe)]
     fn allows(&self, cpu: bool, tempo: u8, now: u64) -> bool {
         now.saturating_sub(self.away) >= self.guard(tempo) + 30000 * self.risk[cpu as usize] as u64
     }
@@ -335,6 +338,7 @@ pub struct Target {
     prefs: u32,
     safe_until: u64,
     store_busy_until: u64,
+    pub timing: pacing::Timing,
     next_trial: u64,
     safe_power: u8,
     used: u8,
@@ -501,7 +505,7 @@ impl Target {
         if self.prefs & NO_TRIALS == 0 && self.enabled() { 2u8.saturating_sub(self.used) } else { 0 }
     }
     fn can_learn(&self, now: u64, power: u8) -> bool {
-        self.trials() != 0 && now >= self.next_trial && now < self.safe_until
+        !self.timing.pause(now) && self.trials() != 0 && now >= self.next_trial && now < self.safe_until
             && power != 0 && self.safe_power == power
     }
     fn charge_trial(&mut self, now: u64) {
@@ -742,6 +746,7 @@ impl Target {
         self.latest = Default::default();
         self.safe_until = 0;
         self.store_busy_until = 0;
+        self.timing = Default::default();
         self.profiles = Default::default();
         self.opening = Default::default();
         self.outcomes = 0;
@@ -782,6 +787,12 @@ impl Target {
         key[..name.len()].copy_from_slice(name);
         model.defer_memory(&key,now,busy)
     }
+    fn ready_at(&self, i:usize, cpu:bool, now:u64) -> u64 {
+        let a=&self.policy.apps[i];
+        a.away.saturating_add(a.guard(self.policy.tempo))
+            .saturating_add(30000*a.risk[cpu as usize] as u64)
+            .saturating_add(self.timing.delay(now,cpu))
+    }
     fn cpu_allowed(&self, i: usize, now: u64, pressure: bool) -> bool {
         pressure
             && self.policy.cold(i)
@@ -821,7 +832,7 @@ impl Target {
                     continue;
                 }
                 let cpu = self.cpu_allowed(i, now, pressure);
-                if !self.policy.apps[i].allows(cpu, self.policy.tempo, now) {
+                if now < self.ready_at(i,cpu,now) {
                     continue;
                 }
                 if !cpu && (!tight || !self.survey.memory_ready(i, now) || self.defer(i,now,model)) {
@@ -846,9 +857,7 @@ impl Target {
                     CloseHandle(h);
                     continue;
                 }
-                let a = &self.policy.apps[i];
-                let guard = a.guard(self.policy.tempo) + 30000 * a.risk[cpu as usize] as u64;
-                let age = now.saturating_sub(a.away).saturating_sub(guard) / 1000;
+                let age = now.saturating_sub(self.ready_at(i,cpu,now)) / 1000;
                 let Some(bonus) = self.coach.rank(app, cpu, now) else {
                     CloseHandle(h);
                     continue;
@@ -898,6 +907,8 @@ impl Target {
         if !self.opening.valid(app, self.lease.cpu_mode, now)
             || (self.coach.selected() && !matches!(self.coach.rank(app, self.lease.cpu_mode, now), Some(1..)))
             || !self.eligible(self.slot, now, model)
+            || now < self.ready_at(self.slot,self.lease.cpu_mode,now)
+            || (self.lease.calibrating && self.timing.pause(now))
             || WaitForSingleObject(self.lease.handle, 0) != 258
             || (if self.lease.cpu_mode {
                 !self.cpu_allowed(self.slot, now, pressure)
@@ -1302,7 +1313,7 @@ pub unsafe fn probe(t: &mut Target, model: &mut habits::Model) -> u32 {
             return 141;
         }
     }
-    if !benefit::tests() || !followup::tests() {
+    if !pacing::tests() || !benefit::tests() || !followup::tests() {
         return 136;
     }
     for (mode, effect, delay, expected) in [

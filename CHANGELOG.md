@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.49.0
+
+- Replace the second process observation table and reduce normal snapshot padding to one page.
+- Adjust idle eligibility with compression load and foreground latency. Pause exploration near the system commit limit and after confirmed stalls.
+- Show system commit headroom, aggregate page file usage and additional idle time in English and Turkish. No global configuration changes.
+
 ## 0.48.0
 
 - Sample Windows compression process CPU with short-lived, size-limited process accounting snapshots. Keep the existing direct reading as a fallback.

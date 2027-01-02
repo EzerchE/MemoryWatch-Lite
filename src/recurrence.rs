@@ -134,6 +134,7 @@ impl Target {
         if self.safe_until == 0 && self.lease.calibrating && self.lease.handle != 0 {
             unsafe { self.restore(); }
         }
+        self.timing.refresh(now,ev.compression_cpu(now));
         self.store_busy_until = if ev.compression_cpu(now).is_some_and(|pct| pct>=100) {
             now + 30_000
         } else { 0 };

@@ -90,9 +90,24 @@ impl Hit {
     }
 }
 
+// Prefix [0,n) holds this scan. Tail [n,end) holds unconsumed old samples.
+// If both populations together exceed CAP, drop one old sample, never
+// compare a new process to an unrelated one.
+fn take_previous(rows:&mut [Point], n:usize, end:&mut usize, current:Point)->Option<Point> {
+    if let Some(offset)=rows[n..*end].iter().position(|old|
+        old.pid==current.pid && old.born==current.born) {
+        rows.swap(n,n+offset);
+        return Some(rows[n]);
+    }
+    if *end<rows.len() {
+        if n<*end {rows[*end]=rows[n];}
+        *end+=1;
+    }
+    None
+}
+
 pub struct Monitor {
-    points: [[Point; CAP]; 2],
-    bank: usize,
+    points: [Point; CAP],
     len: usize,
     last: u64,
     current: [Hit; 2],
@@ -122,6 +137,7 @@ impl Monitor {
         }
         let dt = now.saturating_sub(self.last);
         let mut n = 0;
+        let mut end = self.len;
         let mut e: Entry = zeroed();
         e.size = size_of::<Entry>() as u32;
         let mut ok = Process32FirstW(snap, &mut e);
@@ -137,9 +153,8 @@ impl Monitor {
                             (m.private_ws as u64 / M) as u32
                         } else { u32::MAX };
                         let mut p = Point { pid: e.pid, born, cpu, mib, ..Default::default() };
-                        if let Some(old) = self.points[self.bank][..self.len].iter()
-                            .find(|v| v.pid == p.pid && v.born == born) {
-                            let (c, g) = p.compare(*old, dt);
+                        if let Some(old) = take_previous(&mut self.points,n,&mut end,p) {
+                            let (c, g) = p.compare(old, dt);
                             self.matched = self.matched.saturating_add(1);
                             if e.name[..19] == tray::wide::<19>("Memory Compression")
                                 && (15000..=45000).contains(&dt) && cpu >= old.cpu && born != 0 {
@@ -149,7 +164,7 @@ impl Monitor {
                             best[0].rank(p, c, &e.name, now);
                             best[1].rank(p, g, &e.name, now);
                         }
-                        self.points[1-self.bank][n] = p;
+                        self.points[n] = p;
                         n += 1;
                     }
                     CloseHandle(h);
@@ -158,7 +173,6 @@ impl Monitor {
             ok = Process32NextW(snap, &mut e);
         }
         CloseHandle(snap);
-        self.bank = 1-self.bank;
         self.len = n;
         self.last = now;
         self.scans += 1;
@@ -226,6 +240,15 @@ impl Monitor {
 pub fn tests() -> bool {
     if !store_cpu::tests() {return false;}
     let first = Point { pid: 7, born: 8, mib: 100, ..Default::default() };
+    let second = Point {pid:8,..first};
+    let new = Point {pid:9,..first};
+    let mut small = [first, second, Point::default()];
+    let mut end = 2;
+    if take_previous(&mut small,0,&mut end,new).is_some() || end!=3 {return false;}
+    small[0]=new;
+    if take_previous(&mut small,1,&mut end,first).map(|p|p.pid)!=Some(7)
+        || take_previous(&mut small,2,&mut end,second).map(|p|p.pid)!=Some(8)
+        || take_previous(&mut small,0,&mut end,Point{born:99,..new}).is_some() || end!=3 {return false;}
     let mut low = Point {cpu: 15000000, ..first};
     if low.compare(first,15000).0 != 0 || low.core != 10 {return false;}
     let mut next = Point { cpu: 45000000, mib: 124, ..first };

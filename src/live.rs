@@ -219,6 +219,7 @@ unsafe fn run_live(quit: H, observer: &mut focus::Observer) -> u32 {
                 &observer.energy,
                 &observer.graph,
                 &observer.evidence,
+                observer.target.timing.metrics(),
             );
         }
         #[allow(unused_mut)]
