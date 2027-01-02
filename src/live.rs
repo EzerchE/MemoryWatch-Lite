@@ -237,6 +237,7 @@ unsafe fn run_live(quit: H, observer: &mut focus::Observer) -> u32 {
             }
         }
         if observer.active() {
+            observer.target.restore();
             observer.save_history(GetTickCount64());
         }
         observer.stop();

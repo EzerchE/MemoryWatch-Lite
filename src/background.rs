@@ -1,3 +1,5 @@
+#[path = "profiles.rs"]
+pub(crate) mod profiles;
 #[path = "recurrence.rs"]
 mod recurrence;
 #[path = "discovery.rs"]
@@ -304,6 +306,8 @@ impl Policy {
 }
 pub struct Target {
     coach: recurrence::Coach,
+    pub profiles: profiles::Profiles,
+    opening: profiles::Opening,
     pub network_until: u64,
     pub workload_until: u64,
     survey: discovery::Survey,
@@ -406,6 +410,11 @@ impl Target {
         CloseHandle(h);
         if !active {
             return false;
+        }
+        // A later verified stall or rebound overrides a favorable short window.
+        if active && age <= 8000 && (stall || (matched && a.trial.effect == benefit::ResultKind::Worse))
+            && t.effect != benefit::ResultKind::Worse {
+            self.profiles.record(i, t.mode == 1, benefit::ResultKind::Worse);
         }
         let scored = a.observe(now, stall);
         if scored {
@@ -624,6 +633,7 @@ impl Target {
     pub unsafe fn restore(&mut self) {
         self.lease.restore();
         self.coach.cancel();
+        self.opening.cancel();
         let t = &mut self.policy.apps[self.slot].trial;
         if self.lease.pending {
             self.lease.pending = false;
@@ -646,6 +656,7 @@ impl Target {
                 Unknown => 3,
             }];
             *n = n.saturating_add(1);
+            self.profiles.record(self.slot, self.lease.cpu_mode, effect);
             self.coach.finish(effect, GetTickCount64());
             t.effect = effect;
         }
@@ -664,6 +675,8 @@ impl Target {
         self.restore();
         self.survey = Default::default();
         self.coach = Default::default();
+        self.profiles = Default::default();
+        self.opening = Default::default();
         self.outcomes = 0;
         self.results = [0; 4];
         self.lease.pair = Default::default();
@@ -762,7 +775,15 @@ impl Target {
                     CloseHandle(h);
                     continue;
                 };
-                let score = discovery::score(age, mib, !self.survey.discovered(i)) + bonus;
+                let Some(prior_bonus) = self.profiles.bonus(i, cpu) else {
+                    CloseHandle(h);
+                    continue;
+                };
+                if !self.opening.allows(app, cpu, now) {
+                    CloseHandle(h);
+                    continue;
+                }
+                let score = discovery::score(age, mib, !self.survey.discovered(i)) + bonus + prior_bonus;
                 if self.lease.handle != 0 {
                     if score <= best {
                         CloseHandle(h);
@@ -771,6 +792,7 @@ impl Target {
                     CloseHandle(self.lease.handle);
                 }
                 best = score;
+                self.opening.choose();
                 self.coach.choose(app, cpu, bonus);
                 self.lease.cpu_mode = cpu;
                 self.lease.light_cpu = cpu && i >= COUNT;
@@ -787,7 +809,8 @@ impl Target {
             return;
         }
         let app = self.seen[self.slot];
-        if (self.coach.selected() && !matches!(self.coach.rank(app, self.lease.cpu_mode, now), Some(1..)))
+        if !self.opening.valid(app, self.lease.cpu_mode, now)
+            || (self.coach.selected() && !matches!(self.coach.rank(app, self.lease.cpu_mode, now), Some(1..)))
             || !self.eligible(self.slot, now, model)
             || WaitForSingleObject(self.lease.handle, 0) != 258
             || (if self.lease.cpu_mode {
@@ -832,7 +855,7 @@ impl Target {
             return;
         }
         // A failed local endpoint check is never evidence of inactivity.
-        if (self.slot >= COUNT || self.coach.guarded())
+        if (self.slot >= COUNT || self.coach.guarded() || self.opening.guarded())
             && self.lease.next != 0
             && now >= self.lease.next
             && !endpoints::offline(app.id)
@@ -843,6 +866,7 @@ impl Target {
         }
         self.lease.step(now);
         if self.lease.count != before {
+            self.opening.apply();
             self.coach.applied();
             self.lease.pending = true;
             self.policy.apps[self.slot].trial = Trial {

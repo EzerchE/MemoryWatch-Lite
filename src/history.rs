@@ -29,12 +29,15 @@ const POWER: usize = DAILY + followup::BYTES;
 const OLD: usize = POWER + 4;
 const V34: usize = OLD + 16;
 const BOOT: usize = V34 - 4;
-const LEN: usize = V34 + startup::BYTES;
+const V37: usize = V34 + startup::BYTES;
+const PROFILES: usize = V37 - 4;
+const LEN: usize = V37 + background::profiles::BYTES;
 fn intact(b: &[u8]) -> bool {
     let n = b.len();
     ((n == LEGACY && b[..4] == *b"MW17")
         || (n == V34 && b[..4] == *b"MW34")
-        || (n == LEN && b[..4] == *b"MW37")
+        || (n == V37 && b[..4] == *b"MW37")
+        || (n == LEN && b[..4] == *b"MW40")
         || (n == OLD && (b[..4] == *b"MW27" || b[..4] == *b"MW30")))
         && checksum(&b[..n - 4]).to_le_bytes() == b[n - 4..]
 }
@@ -326,6 +329,7 @@ impl focus::Observer {
     pub unsafe fn restore_history(&mut self) -> bool {
         let mut b = [0; LEN];
         self.history = History::default();
+        self.target.profiles = Default::default();
         self.energy = Default::default();
         let h = &mut self.history;
         let today = day();
@@ -358,11 +362,15 @@ impl focus::Observer {
         }
         let ram = performance::transition().total / 1024;
         let same_device = ram != 0 && ram.to_le_bytes() == b[842..846];
-        let power = b[..4] == *b"MW34" || b[..4] == *b"MW37";
+        let has_boot = b[..4] == *b"MW37" || b[..4] == *b"MW40";
+        let power = b[..4] == *b"MW34" || has_boot;
         if power && same_device {
             self.energy.decode(&b[POWER..BOOT], today);
-            if b[..4] == *b"MW37" {
-                self.energy.startup.decode(&b[BOOT..LEN - 4], today);
+            if has_boot {
+                self.energy.startup.decode(&b[BOOT..PROFILES], today);
+            }
+            if b[..4] == *b"MW40" {
+                self.target.profiles.decode(&b[PROFILES..LEN - 4]);
             }
         }
         for i in 0..6 {
@@ -380,12 +388,12 @@ impl focus::Observer {
     #[inline(never)]
     pub unsafe fn save_history(&mut self, now: u64) {
         let h = &mut self.history;
-        if !h.dirty || h.failed {
+        if (!h.dirty && !self.target.profiles.dirty) || h.failed {
             return;
         }
         let mut b = [0; LEN];
         h.roll(day());
-        b[..4].copy_from_slice(b"MW37");
+        b[..4].copy_from_slice(b"MW40");
         b[4..8].copy_from_slice(&h.today.to_le_bytes());
         self.model.export(&mut b[8..776]);
         self.target.export(0, &mut b[776..806]);
@@ -400,7 +408,9 @@ impl focus::Observer {
         self.target.export(10, &mut b[SCORES_END..DAILY]);
         b[DAILY..POWER].copy_from_slice(&h.returns.0);
         self.energy.encode(&mut b[POWER..BOOT]);
-        self.energy.startup.encode(&mut b[BOOT..LEN - 4]);
+        self.energy.startup.encode(&mut b[BOOT..PROFILES]);
+        self.target.profiles.encode(&mut b[PROFILES..LEN - 4]);
+        self.target.profiles.dirty = false;
         let check = checksum(&b[..LEN - 4]);
         b[LEN - 4..].copy_from_slice(&check.to_le_bytes());
         h.failed = !write_record(&b);
@@ -408,11 +418,11 @@ impl focus::Observer {
         h.dirty = false;
     }
     pub unsafe fn save_energy(&mut self, now: u64) {
-        if let Some(early) = self.energy.checkpoint(day()) {
-            self.history.dirty = true;
-            if early || now.saturating_sub(self.history.saved) >= 300000 {
-                self.save_history(now)
-            }
+        let checkpoint = self.energy.checkpoint(day());
+        self.history.dirty |= checkpoint.is_some();
+        if self.target.profiles.dirty || checkpoint == Some(true)
+            || (self.history.dirty && now.saturating_sub(self.history.saved) >= 300000) {
+            self.save_history(now);
         }
     }
     pub unsafe fn learn(&mut self, key: &[u8; 64], now: u64) {
@@ -455,7 +465,7 @@ pub unsafe fn probe(o: &mut focus::Observer) -> u32 {
     a[0] = b'a';
     let mut b = a;
     b[0] = b'b';
-    if !evidence::tests() || !services::test_hosts() || !impact::tests() {
+    if !background::profiles::tests() || !evidence::tests() || !services::test_hosts() || !impact::tests() {
         return 119;
     }
     let mut raw = [0; LEN];
@@ -502,6 +512,8 @@ pub unsafe fn probe(o: &mut focus::Observer) -> u32 {
         o.history.record_return(4);
         o.target.import(10, &[2; 24]);
         o.energy.fixture(day());
+        o.target.profiles.record(0, true, benefit::ResultKind::Worse);
+        o.target.profiles.record(2, false, benefit::ResultKind::Flat);
         for _ in 0..3 {
             o.energy.startup.begin(0);
             for i in 0..3 {
@@ -520,6 +532,9 @@ pub unsafe fn probe(o: &mut focus::Observer) -> u32 {
 #[cfg(all(qa, history_probe))]
 unsafe fn verify(o: &mut focus::Observer, a: [u8; 64], b: [u8; 64], raw: &mut [u8; LEN]) -> u32 {
     if !o.restore_history()
+        || o.target.profiles.bonus(0, true).is_some()
+        || o.target.profiles.bonus(0, false) != Some(0)
+        || o.target.profiles.bonus(2, false).is_some()
         || !o.energy.verified(day())
         || !o.history.restored
         || o.history.best().is_some()
@@ -569,6 +584,17 @@ unsafe fn verify(o: &mut focus::Observer, a: [u8; 64], b: [u8; 64], raw: &mut [u
     o.energy.startup.begin(0);
     o.energy.startup.sample(0, Some(true), None, false, day());
     if o.energy.startup.typical != 30 { return 126; }
+    raw[PROFILES] ^= 1;
+    if intact(raw) {return 128;}
+    raw[..4].copy_from_slice(b"MW37");
+    let prev = checksum(&raw[..PROFILES]);
+    raw[PROFILES..V37].copy_from_slice(&prev.to_le_bytes());
+    if !write_record(&raw[..V37]) || !o.restore_history() || o.target.profiles.bonus(0,true) != Some(0) {
+        return 129;
+    }
+    o.energy.startup.begin(0);
+    o.energy.startup.sample(0, Some(true), None, false, day());
+    if o.energy.startup.typical != 30 { return 130; }
     raw[..4].copy_from_slice(b"MW34");
     let prev = checksum(&raw[..BOOT]);
     raw[BOOT..V34].copy_from_slice(&prev.to_le_bytes());

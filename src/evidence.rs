@@ -177,6 +177,13 @@ impl Monitor {
         self.active = flags;
     }
 
+    pub fn opening_candidate(&self, cpu: bool, now: u64) -> (u32,u64,u64) {
+        let h = self.opening[(!cpu) as usize];
+        if h.kind == 3 && h.score > 0 && now.saturating_sub(h.at) <= 45000 {
+            (h.pid, h.born, h.at + 45000)
+        } else { (0,0,0) }
+    }
+
     // Only a fresh top interval with a verified non-service identity may rank a trial.
     pub fn candidate(&self, cpu: bool, now: u64) -> Option<(u32, u64)> {
         let h = self.events[(!cpu) as usize];

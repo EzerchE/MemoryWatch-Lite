@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.40.0
+
+- Compare first-minute and later sign-in CPU samples. Restrict trials during slow sign-in to one recent, matching, verified offline candidate.
+- Retain per-application CPU and memory results and retry limits for built-in identities. Preserve earlier sign-in records, ignore expired profiles and keep dynamic identities in memory.
+
 ## 0.39.0
 
 - Rank eligible background trials using separate recurring CPU and memory events, verified process identities and fresh non-service evidence.

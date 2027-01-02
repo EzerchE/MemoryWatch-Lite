@@ -6,6 +6,21 @@ Compare matched workloads with and without each change on the same hardware, wit
 
 These are evaluation criteria. Live does not time user actions or collect system-wide disk traces.
 
+## v0.40.0 persistent application profiles and sign-in phases
+
+An isolated monitor observed a live Windows desktop on AC using the offline sign-in argument. This simulates the launch path, without rebooting Windows or changing startup settings. In 120 seconds it recorded a 30-second settling interval and 230 matched process observations across three scans. No sustained CPU or memory episode, slow flag or external intervention occurred. CPU time averaged 0.17% of one logical processor. No startup speedup or energy gain is inferred.
+
+| Trial | Mean private resident KiB | Peak sampled KiB | Peak commit KiB | CPU ms |
+|---|---:|---:|---:|---:|
+| Initial simulated sign-in, 120 s | 1762 | 1980 | 2616 | 203.1 |
+| Visible panel, 50 s within that run | 1848 | 1980 | 2616 | 140.6 |
+| Final simulated sign-in, 75 s | 1342 | 1452 | 1932 | 31.3 |
+| Final manual launch, 20 s | 1392 | 1392 | 1936 | 15.6 |
+
+The second build tightened candidate freshness to 45 seconds from observation, limited adverse return scoring to eight seconds, enlarged the on-demand details buffer and coalesced writes. The final repeat ran on an idle AC desktop with 217 matches, 30 seconds to settle and no trial. The manual control recorded no sign-in samples. The 1-2 MiB target covers private resident pages. Commit and short-lived worker peaks can be higher. The final 220,672-byte EXE checked the manifest in 848 ms (62.5 ms CPU, 13,012 KiB peak total working set, 2,828 KiB sampled commit).
+
+Controlled tests covered first-minute and later CPU averages, identity and resource mismatches, stale evidence, a one-trial limit, recovery cancellation, outcome scoring, expiry and retry waits. Separate writer and reader processes verified CPU and memory isolation across restart, migration of older sign-in data and corruption rejection. The isolated desktop fixture exercised priority rollback. Its performance comparison was skipped due to unmatched context. No live slow-start intervention was demonstrated.
+
 ## v0.39.0 learning from recurring load
 
 An isolated Rust monitor ran on a live Windows desktop on battery for 120 seconds using the offline sign-in argument. It settled after 30 seconds, observed 10 switches and matched 242 process observations across three evidence scans. No sustained CPU or memory episode, confirmed stall or eligible repeat trial occurred. External actions were disabled in passive observation. This does not demonstrate a speedup or a change in battery life.

@@ -126,6 +126,7 @@ impl Coach {
 
 impl Target {
     pub fn incidents(&mut self, ev: &evidence::Monitor, e: &energy::Energy, now: u64) {
+        self.opening.refresh(ev, e, now);
         if !self.enabled() { return; }
         for (cpu, episode) in [(true, e.health.cpu.episodes), (false, e.health.memory.episodes)] {
             if let Some((pid, born)) = ev.candidate(cpu, now) {
@@ -133,7 +134,11 @@ impl Target {
             }
         }
     }
-    pub fn describe_incidents(&self, t: &mut Text) { self.coach.describe(t); }
+    pub fn describe_incidents(&self, t: &mut Text) {
+        self.profiles.describe(t);
+        self.opening.describe(t);
+        self.coach.describe(t);
+    }
 }
 
 #[cfg(bg_probe)]

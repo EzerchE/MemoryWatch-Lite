@@ -678,7 +678,7 @@ pub unsafe fn details(o: &focus::Observer) {
         return;
     }
     let now = GetTickCount64();
-    let mut b = [0; 1600];
+    let mut b = [0; 1824];
     let mut t = Text {
         buf: &mut b,
         len: 0,
@@ -772,7 +772,7 @@ pub unsafe fn details(o: &focus::Observer) {
 unsafe fn report(w: H, text: &str) {
     setup::MessageBoxW(
         w,
-        wide::<1602>(text).as_ptr(),
+        wide::<1826>(text).as_ptr(),
         wide::<64>(loc!(
             "MemoryWatch Lite | Diagnostics",
             "MemoryWatch Lite | Ayrıntılar"

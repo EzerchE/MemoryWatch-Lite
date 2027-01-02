@@ -33,6 +33,7 @@ pub struct Health {
     pub memory: Track,
     pub samples: u16,
     peak: u32,
+    phases: [(u32, u16); 2],
     pub floor: Option<u32>,
     pressure_samples: u16,
     pub observations: u32,
@@ -60,6 +61,9 @@ impl Health {
             if let Some(v) = cpu {
                 self.samples = self.samples.saturating_add(1);
                 self.peak = self.peak.max(v);
+                let phase = &mut self.phases[(self.until - now < 240000) as usize];
+                phase.0 = phase.0.saturating_add(v);
+                phase.1 = phase.1.saturating_add(1);
             }
             self.pressure_samples = self.pressure_samples.saturating_add(pressure as u16);
         }
@@ -87,6 +91,12 @@ impl Health {
         if let Some(mib) = self.floor {
             let _ = local_write!(t, " | Min free {} MiB", " | En az boş {} MiB", mib);
         }
+        for (i, &(sum, n)) in self.phases.iter().enumerate() {
+            if n > 0 {
+                let period = if i == 0 {loc!("First minute", "İlk dakika")} else {loc!("Minutes 2–5", "2–5. dakika")};
+                let _ = local_write!(t, " | {} mean CPU {}%", " | {} ort. CPU %{}", period, sum / n as u32);
+            }
+        }
     }
 }
 
@@ -108,5 +118,5 @@ pub fn tests() -> bool {
         h.sample(301000+i*15000, Some(if i==0 {88} else {99}), Some(if i==0 {600} else {1}), true);
     }
     h.cpu.episodes == 2 && h.memory.episodes == 2 && h.peak == 91 && h.floor == Some(400)
-        && h.samples == 6 && h.pressure_samples == 6 && h.observations == 9
+        && h.phases == [(340, 4), (179, 2)] && h.samples == 6 && h.pressure_samples == 6 && h.observations == 9
 }
