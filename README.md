@@ -1,16 +1,20 @@
-# MemoryWatch Lite v0.61.0
+# MemoryWatch Lite v0.62.0
 
 A lightweight Windows assistant written in Rust. It learns your plugged-in and battery routines separately, reduces its own work during quiet periods and tries to restore temporary background priorities during bursts.
 
 [Download for Windows x64](https://github.com/EzerchE/MemoryWatch-Lite/releases/latest/download/MemoryWatchLite.exe) · [Buy me a coffee](https://buymeacoffee.com/ezerche) · [Türkçe](https://github.com/EzerchE/MemoryWatch-Lite/blob/main/README.tr.md)
 
-## Did the thermal hint help?
+## Did EcoQoS help beyond natural cooling?
 
-**Status → Details** reports the latest change in Windows zone temperature, interval-average CPU frequency and foreground window response time after a thermal EcoQoS hint. A positive response-time difference means slower replies. The temperature and frequency comparison spans the full sampling interval containing the eight-second hint. Window replies are sampled before and during the hint. These measurements show associations and cannot establish causality or application throughput.
+After a completed eight-second thermal hint, MemoryWatch Lite looks for one similar interval 90–270 seconds after the original baseline, during the existing cooldown. It observes the same minimized process with read-only access and leaves its automatic QoS setting unchanged. It never turns off Windows thermal protection to create a comparison.
 
-Only an intact hint with confirmed restoration qualifies. The two samples must cover the same zone and power source, 15–30 seconds apart, with CPU load within ten percentage points. Each window sample group needs two or more replies from the same foreground window and process. A confirmed foreground stall ends a running hint early. Missing, interrupted or mismatched evidence earns no credit.
+**Status → Details** shows raw changes while unmatched. With a match, it shows the change during treatment minus the change without treatment for temperature, average CPU frequency and foreground reply time. If both intervals cool by 2 °C, the net change is zero. A positive reply-time difference means slower responses. Frequency covers the sampling interval containing the hint. This comparison cannot prove causation.
 
-A drop of at least 2 °C counts as favorable if frequency holds at least 95% of baseline and average response time rises by at most 10 ms. A rise of 2 °C, frequency below 85% or at least 30 ms of extra latency counts as adverse. Other results are mixed. Each recognized app has separate AC and battery scores for the session. Favorable evidence lowers caution by one step, mixed evidence raises it by one and adverse evidence raises it by two. The resulting minimum waits are 5, 15, 60, 120 and 240 minutes from evaluation. Existing safety checks still apply. No new timers, disk history or uploads.
+Both observations require the same power source, Windows thermal zone and foreground window. Starting temperatures must be within 2 °C, frequency within 10%, system load within 10 percentage points, process demand within 20 percentage points of one logical CPU and mean baseline replies within 15 ms. Each energy interval lasts 15–30 seconds and the two durations must be within four seconds. A confirmed foreground stall ends the observation early.
+
+Only matched cooling of at least 2 °C both in absolute and net terms can lower caution. Frequency must hold within a 5% loss and replies may slow by at most 10 ms on both measures. A rise of 2 °C, a frequency loss over 15% or a slowdown of at least 30 ms can raise caution immediately. The same adverse signal counts once. Favorable, mixed and adverse pairs move caution by −1, +1 and +2 steps. Minimum waits are 5, 15, 60, 120 and 240 minutes.
+
+The existing local history gains 288 bytes. Each recognized app has separate AC and battery counts, caution level and last evaluation time. These survive restart and expire after 14 days without a new assessment. Pending comparisons, process identities and window handles remain in memory. Clearing learning history removes these scores too.
 
 ## Which app might be contributing to heat?
 
@@ -233,7 +237,7 @@ Exit any older monitor. Download **MemoryWatchLite.exe** to a writable local fol
 
 With **Start at Windows sign-in** enabled, the installed copy defaults to **Auto-update at sign-in**. On first run v0.20 upgrades its recognized older startup entry. From the next sign-in it checks GitHub once about 90 seconds after launch. A newer verified release installs without another prompt. Only MemoryWatch restarts. Turn this off under **Settings → Auto-update at sign-in**. Disabling and re-enabling Windows startup enables automatic updates again.
 
-Portable and manual launches skip automatic checks. Use **Check and update** for a manual check. Upgrade from v0.12 or earlier manually once. The previous release uses its own updater to reach v0.61.0. Subsequent updates use the same EXE as a short-lived Rust worker with Windows WinHTTP and CNG. It verifies the pinned signature, SHA-256 digest and EXE version. An up-to-date check downloads just the manifest. Automatic checks are silent and retry next sign-in if offline. The app launches no PowerShell for updates.
+Portable and manual launches skip automatic checks. Use **Check and update** for a manual check. Upgrade from v0.12 or earlier manually once. The previous release uses its own updater to reach v0.62.0. Subsequent updates use the same EXE as a short-lived Rust worker with Windows WinHTTP and CNG. It verifies the pinned signature, SHA-256 digest and EXE version. An up-to-date check downloads just the manifest. Automatic checks are silent and retry next sign-in if offline. The app launches no PowerShell for updates.
 
 If verification fails the running copy stays in place. If the replacement fails to launch or exits during startup, the helper attempts to restore the previous copy. If startup remains uncertain, it leaves the backup beside the EXE. Exit Live before recovering a backup manually. No update service, scheduled task or periodic network check is installed.
 
@@ -351,6 +355,6 @@ Windows decides which pages to reclaim. Reading them back can cause delays. A fo
 
 Changes are saved at first observation, about every five minutes during switching, disk or energy learning and on normal exit. On load, weights halve per full week since the last save. Records at least 30 days old are ignored. Predictions require the destination to be observed again this session. Turning learning off erases the summary and pauses monitoring and automatic optimization until you turn it on again. **Monitor memory hints** controls the monitor's own memory priority. Upgrading preserves compatible v0.33.0 history. Power profile storage starts with v0.34.0. Relationship pairs and process IDs stay in memory.
 
-The 1–2 MiB design target covers private resident memory. [Measurements](https://github.com/EzerchE/MemoryWatch-Lite/blob/v0.61.0/BENCHMARK.md) describe test conditions and limits. [Developer diagnostics](https://github.com/EzerchE/MemoryWatch-Lite/blob/v0.61.0/DIAGNOSTICS.md) remain in the source repository.
+The 1–2 MiB design target covers private resident memory. [Measurements](https://github.com/EzerchE/MemoryWatch-Lite/blob/v0.62.0/BENCHMARK.md) describe test conditions and limits. [Developer diagnostics](https://github.com/EzerchE/MemoryWatch-Lite/blob/v0.62.0/DIAGNOSTICS.md) remain in the source repository.
 
-[Noncommercial license](https://github.com/EzerchE/MemoryWatch-Lite/blob/v0.61.0/LICENSE) · [Support development](https://buymeacoffee.com/ezerche)
+[Noncommercial license](https://github.com/EzerchE/MemoryWatch-Lite/blob/v0.62.0/LICENSE) · [Support development](https://buymeacoffee.com/ezerche)

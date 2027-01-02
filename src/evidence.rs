@@ -222,6 +222,7 @@ impl Monitor {
         self.active = flags;
     }
 
+    pub fn hot_core(&self)->u32 { self.hot.score }
     pub fn hot_candidate(&self, now:u64)->Option<(u32,u64)> {
         self.hot.thermal_id(now)
     }

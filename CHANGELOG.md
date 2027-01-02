@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.62.0
+
+- Compare a completed EcoQoS hint with one read-only observation of the same process under similar conditions during cooldown. Only matched benefits can shorten waits.
+- Store outcome counts, caution and evaluation time per recognized app and power source. Upgrade older history and expire inactive records after 14 days.
+- Show net changes and outcome totals in English and Turkish. Keep pending comparisons in memory only.
+
 ## 0.61.0
 
 - Compare Windows zone temperature, CPU frequency and foreground replies around a completed thermal hint. Show signed differences and retry delay in English and Turkish.

@@ -1,4 +1,4 @@
-//! Thermal feedback stays in RAM. Only a completed, verified lease can earn credit.
+//! Only per-slot outcomes and backoff survive restart. Only a completed, verified lease can earn credit.
 use super::*;
 
 #[derive(Clone, Copy, Default)]
@@ -79,6 +79,9 @@ struct Trial {
     start: u64,
     slot: usize,
     done: bool,
+    control: bool,
+    born: u64,
+    core: u32,
 }
 #[derive(Default, Clone, Copy)]
 struct ResultRow {
@@ -121,14 +124,82 @@ impl Trial {
     }
 }
 
+#[derive(Default, Clone, Copy)]
+struct Lane {
+    stamp: u32,
+    risk: u8,
+    counts: [u8; 3],
+}
+fn seconds() -> u32 {
+    (utc_ms() / 1000).saturating_sub(13_222_742_400) as u32
+}
+impl Lane {
+    fn live(self, now: u32) -> bool {
+        self.stamp != 0 && now.wrapping_sub(self.stamp) < 14 * 86400
+    }
+    fn delay(self) -> u32 {
+        [5, 15, 60, 120, 240][self.risk as usize]
+    }
+}
+#[derive(Clone, Copy)]
+struct Reference {
+    t: Trial,
+    result: ResultRow,
+    span: u64,
+    attempted: bool,
+}
+impl Reference {
+    fn similar(self, f: Frame, slot: usize, born: u64, core: u32, p: Replies) -> bool {
+        let a = self.t.frame;
+        slot == self.t.slot
+            && self.t.born == born
+            && self.t.core.abs_diff(core) <= 20
+            && a.zone == f.zone
+            && a.power == f.power
+            && a.events == f.events
+            && a.temp.abs_diff(f.temp) <= 20
+            && a.load.abs_diff(f.load) <= 10
+            && a.mhz.abs_diff(f.mhz) * 10 <= a.mhz
+            && (90000..=270000).contains(&f.at.saturating_sub(a.at))
+            && self.t.before.comparable(p)
+            && !p.stall
+            && (self.t.before.sum / self.t.before.n).abs_diff(p.sum / p.n) <= 15
+    }
+    fn adjusted(self, t: Trial, end: Frame, c: ResultRow) -> Option<ResultRow> {
+        if !self.similar(t.frame, t.slot, t.born, t.core, t.before)
+            || self.span.abs_diff(end.at.saturating_sub(t.frame.at)) > 4000
+            || t.during.stall
+            || self.t.during.stall
+        {
+            return None;
+        }
+        let a = self.result;
+        let mut r = ResultRow {
+            temp: a.temp - c.temp,
+            mhz: a.mhz - c.mhz,
+            ms: a.ms - c.ms,
+            ..Default::default()
+        };
+        let base = self.t.frame.mhz as i32;
+        r.verdict = if a.verdict == 3 || r.temp >= 20 || r.mhz * 100 < -15 * base || r.ms >= 30 {
+            3
+        } else if a.verdict == 1 && r.temp <= -20 && r.mhz * 100 >= -5 * base && r.ms <= 10 {
+            1
+        } else {
+            2
+        };
+        Some(r)
+    }
+}
 #[derive(Default)]
 pub(crate) struct Feedback {
     previous: Option<Frame>,
     replies: Replies,
     pending: Option<Trial>,
-    // Independent backoff deadlines per recognized app and power source.
-    blocked: [[u64; COUNT]; 2],
-    risk: [[u8; COUNT]; 2],
+    lanes: [[Lane; COUNT]; 2],
+    pub dirty: bool,
+    matched: bool,
+    reference: Option<Reference>,
     last: ResultRow,
     #[cfg(qa)]
     pub pairs: u32,
@@ -144,6 +215,7 @@ impl Feedback {
         }
     }
     pub fn interrupt(&mut self) {
+        self.reference = None;
         self.previous = None;
         self.prior = Replies::default();
         self.replies = Replies::default();
@@ -151,11 +223,68 @@ impl Feedback {
             self.last = ResultRow::default();
         }
     }
-    pub fn allowed(&self, i: usize, power: u8, now: u64) -> bool {
-        (1..=2).contains(&power) && now >= self.blocked[(power - 1) as usize][i]
+    pub fn save(&self, out: &mut [u8]) {
+        let now = seconds();
+        for (lane, b) in self.lanes.iter().flatten().zip(out.chunks_exact_mut(8)) {
+            b.fill(0);
+            if lane.live(now) {
+                b[..4].copy_from_slice(&lane.stamp.to_le_bytes());
+                b[4] = lane.risk;
+                b[5..].copy_from_slice(&lane.counts);
+            }
+        }
     }
-    pub fn start(&mut self, i: usize, now: u64) {
-        self.last = ResultRow::default();
+    pub fn load(&mut self, data: &[u8]) {
+        let now = seconds();
+        for (lane, b) in self.lanes.iter_mut().flatten().zip(data.chunks_exact(8)) {
+            let x = Lane {
+                stamp: u32::from_le_bytes(b[..4].try_into().unwrap()),
+                risk: b[4],
+                counts: [b[5], b[6], b[7]],
+            };
+            *lane = if x.risk <= 4 && x.live(now) {
+                x
+            } else {
+                Lane::default()
+            };
+        }
+    }
+    #[cfg(history_probe)]
+    pub fn fixture(&mut self, write: bool) -> bool {
+        if write {
+            self.lanes[1][3] = Lane {
+                stamp: seconds(),
+                risk: 3,
+                counts: [2, 1, 4],
+            };
+        }
+        let x = self.lanes[1][3];
+        x.counts == [2, 1, 4] && x.risk == 3 && !self.allowed(3, 2) && self.allowed(3, 1)
+    }
+    pub fn allowed(&self, i: usize, power: u8) -> bool {
+        if !(1..=2).contains(&power) {
+            return false;
+        }
+        let x = self.lanes[(power - 1) as usize][i];
+        let now = seconds();
+        !x.live(now) || now - x.stamp >= x.delay() * 60
+    }
+    pub fn consume(&mut self) {
+        if let Some(r) = self.reference.as_mut() {
+            r.attempted = true;
+        }
+    }
+    pub fn control(&self, i: usize, born: u64, core: u32) -> bool {
+        self.reference
+            .zip(self.previous)
+            .is_some_and(|(r, f)| !r.attempted && r.similar(f, i, born, core, self.prior))
+    }
+    pub fn start(&mut self, i: usize, now: u64, born: u64, core: u32, control: bool) {
+        if !control {
+            self.reference = None;
+            self.last = ResultRow::default();
+            self.matched = false;
+        }
         self.pending = self
             .previous
             .filter(|f| now.saturating_sub(f.at) <= 4000)
@@ -164,6 +293,9 @@ impl Feedback {
                 before: self.prior,
                 start: now,
                 slot: i,
+                born,
+                core,
+                control,
                 ..Default::default()
             });
     }
@@ -180,14 +312,45 @@ impl Feedback {
         let Some(t) = self.pending.take() else { return };
         let Some(end) = next else { return };
         let Some(mut r) = t.compare(end) else { return };
-        let risk = &mut self.risk[(t.frame.power - 1) as usize][t.slot];
-        *risk = match r.verdict {
-            1 => risk.saturating_sub(1),
-            2 => (*risk + 1).min(4),
-            _ => (*risk + 2).min(4),
-        };
-        r.delay = [5, 15, 60, 120, 240][*risk as usize];
-        self.blocked[(t.frame.power - 1) as usize][t.slot] = end.at + r.delay as u64 * 60000;
+        let now = seconds();
+        let lane = &mut self.lanes[(t.frame.power - 1) as usize][t.slot];
+        if !lane.live(now) {
+            *lane = Lane::default();
+        }
+        if t.control {
+            let Some(reference) = self.reference.take() else {
+                return;
+            };
+            let Some(net) = reference.adjusted(t, end, r) else {
+                return;
+            };
+            r = net;
+            self.matched = true;
+            let n = &mut lane.counts[r.verdict as usize - 1];
+            *n = n.saturating_add(1);
+            // Raw adverse observations already raised caution at restoration.
+            if reference.result.verdict != 3 {
+                lane.risk = match r.verdict {
+                    1 => lane.risk.saturating_sub(1),
+                    2 => (lane.risk + 1).min(4),
+                    _ => (lane.risk + 2).min(4),
+                };
+            }
+        } else {
+            self.matched = false;
+            self.reference = Some(Reference {
+                t,
+                result: r,
+                span: end.at - t.frame.at,
+                attempted: false,
+            });
+            if r.verdict == 3 {
+                lane.risk = (lane.risk + 2).min(4);
+            }
+        }
+        lane.stamp = now;
+        self.dirty = true;
+        r.delay = lane.delay();
         self.last = r;
     }
     pub fn sample(&mut self, e: &energy::Energy, now: u64) {
@@ -206,6 +369,25 @@ impl Feedback {
         self.previous = next;
         self.replies = Replies::default();
     }
+    pub fn summary(&self, t: &mut Text) {
+        let now = seconds();
+        let mut n = [0u32; 3];
+        for x in self.lanes.iter().flatten().filter(|x| x.live(now)) {
+            for (total, count) in n.iter_mut().zip(x.counts) {
+                *total += count as u32;
+            }
+        }
+        if n != [0; 3] {
+            let _ = local_write!(
+                t,
+                "Thermal pairs | Favorable {} / Mixed {} / Adverse {}\n",
+                "Isı çiftleri | Olumlu {} / Belirsiz {} / Olumsuz {}\n",
+                n[0],
+                n[1],
+                n[2]
+            );
+        }
+    }
     pub fn describe(&self, t: &mut Text) {
         let r = self.last;
         if r.verdict == 0 {
@@ -219,10 +401,14 @@ impl Feedback {
             );
             return;
         }
-        let label = match r.verdict {
-            1 => loc!("Favorable", "Olumlu"),
-            2 => loc!("Mixed", "Belirsiz"),
-            _ => loc!("Adverse", "Olumsuz"),
+        let label = if !self.matched {
+            loc!("Unmatched", "Eşleşme yok")
+        } else {
+            match r.verdict {
+                1 => loc!("Net favorable", "Net olumlu"),
+                2 => loc!("Net mixed", "Net belirsiz"),
+                _ => loc!("Net adverse", "Net olumsuz"),
+            }
         };
         let sign = if r.temp < 0 { "-" } else { "+" };
         let v = r.temp.unsigned_abs();
@@ -262,7 +448,7 @@ pub(super) fn tests() -> bool {
     m.previous = Some(a);
     m.prior.add(4, 5, 26000, 10, false);
     m.prior.add(4, 5, 29000, 10, false);
-    m.start(3, 32000);
+    m.start(3, 32000, 99, 80, false);
     m.reply(4, 5, 33000, 11, false);
     m.reply(4, 5, 37000, 13, false);
     let Some(t) = m.pending else { return false };
@@ -285,28 +471,121 @@ pub(super) fn tests() -> bool {
         return false;
     }
     m.score(Some(b));
-    if m.last.verdict != 1 || m.last.ms != 2 || m.last.temp != -20 || !m.allowed(3, 2, 345000) {
-        return false;
-    }
-    m.pending = Some(t);
-    m.score(Some(Frame { mhz: 2500, ..b }));
-    if m.last.verdict != 3
-        || m.allowed(3, 2, 3644999)
-        || !m.allowed(3, 2, 3645000)
-        || !m.allowed(3, 1, 45001)
-        || !m.allowed(4, 2, 45001)
+    if m.matched
+        || m.last.ms != 2
+        || m.last.temp != -20
+        || m.allowed(3, 2)
+        || !m.allowed(3, 1)
+        || !m.allowed(4, 2)
     {
         return false;
     }
-    m.pending = Some(t);
-    m.score(Some(Frame { mhz: 2500, ..b }));
-    if m.last.delay != 240 {
+    let Some(reference) = m.reference else {
+        return false;
+    };
+    let mut c = t;
+    c.control = true;
+    c.frame.at += 120000;
+    c.start += 120000;
+    c.before.last += 120000;
+    c.during.last += 120000;
+    let end = Frame {
+        at: b.at + 120000,
+        ..b
+    };
+    if !reference.similar(c.frame, 3, 99, 80, c.before)
+        || reference.similar(c.frame, 3, 98, 80, c.before)
+        || reference.similar(c.frame, 3, 99, 101, c.before)
+        || reference.similar(
+            Frame {
+                temp: 895,
+                ..c.frame
+            },
+            3,
+            99,
+            80,
+            c.before,
+        )
+        || reference.similar(
+            Frame {
+                power: 1,
+                ..c.frame
+            },
+            3,
+            99,
+            80,
+            c.before,
+        )
+        || reference.similar(
+            Frame {
+                at: 400000,
+                ..c.frame
+            },
+            3,
+            99,
+            80,
+            c.before,
+        )
+        || reference.similar(
+            Frame {
+                mhz: 2500,
+                ..c.frame
+            },
+            3,
+            99,
+            80,
+            c.before,
+        )
+    {
+        return false;
+    }
+    // Both windows cool equally, so the intervention earns no credit.
+    m.pending = Some(c);
+    m.score(Some(end));
+    if !m.matched || m.last.temp != 0 || m.last.verdict != 2 || m.last.delay != 15 {
+        return false;
+    }
+    m.pending = Some(c);
+    m.score(Some(end));
+    if m.lanes[1][3].counts != [0, 1, 0] {
         return false;
     }
     m.pending = Some(t);
     m.score(Some(b));
-    if m.last.delay != 120 {
+    m.pending = Some(c);
+    m.score(Some(Frame { temp: 870, ..end }));
+    if m.last.verdict != 1 || m.last.delay != 5 || m.last.temp != -20 {
         return false;
+    }
+    m.pending = Some(t);
+    m.score(Some(Frame { mhz: 2500, ..b }));
+    if m.last.verdict != 3 || m.last.delay != 60 {
+        return false;
+    }
+    m.pending = Some(c);
+    m.score(Some(end));
+    if m.last.delay != 60 || m.lanes[1][3].counts != [1, 1, 1] {
+        return false;
+    }
+    let mut data = [0; COUNT * 16];
+    m.save(&mut data);
+    m.load(&data);
+    if m.lanes[1][3].counts != [1, 1, 1] || m.allowed(3, 2) {
+        return false;
+    }
+    let at = (COUNT + 3) * 8;
+    data[at + 4] = 5;
+    m.load(&data);
+    if !m.allowed(3, 2) {
+        return false;
+    }
+    data[at + 4] = 2;
+    for stamp in [seconds() - 14 * 86400, seconds() + 3600] {
+        data[at..at + 4].copy_from_slice(&stamp.to_le_bytes());
+        m.load(&data);
+        if !m.allowed(3, 2) {
+            return false;
+        }
     }
     let mut s = t;
     s.during.sum = 80;

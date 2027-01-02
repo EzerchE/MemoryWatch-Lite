@@ -705,7 +705,7 @@ impl Target {
         CloseHandle(h);
     }
     pub unsafe fn restore(&mut self) {
-        if self.cooling.active && self.lease.cpu.eco {
+        if self.cooling.active && self.lease.until!=0 {
             self.cooling.feedback.restored(false);
         }
         self.lease.restore();

@@ -8,6 +8,8 @@ pub(crate) struct Cooling {
     pub active: bool,
     pub feedback: thermal_feedback::Feedback,
     id: u32,
+    control: bool,
+    core: u32,
     pub applied: u32,
     retry: u64,
 }
@@ -38,6 +40,7 @@ impl CpuLease {
 
 impl Target {
     pub fn describe_cooling(&self, t: &mut Text) {
+        self.cooling.feedback.summary(t);
         if self.cooling.active {
             let _ = writeln!(
                 t,
@@ -47,6 +50,8 @@ impl Target {
                         "Retrying EcoQoS restore",
                         "EcoQoS geri alma yeniden deneniyor"
                     )
+                } else if self.cooling.control {
+                    loc!("Measuring without EcoQoS", "EcoQoS olmadan ölçülüyor")
                 } else if self.lease.cpu.eco {
                     loc!("Temporary EcoQoS for heat", "Isı için geçici EcoQoS")
                 } else {
@@ -95,12 +100,7 @@ impl Target {
             self.restore();
             return;
         }
-        if self.lease.handle != 0
-            || now < self.cooling.retry.max(self.lease.cooldown)
-            || e.startup.observing()
-            || e.mode == 2
-            || !self.enabled()
-        {
+        if self.lease.handle != 0 || e.startup.observing() || e.mode == 2 || !self.enabled() {
             return;
         }
         let Some((id, born)) = ev.hot_candidate(now) else {
@@ -113,14 +113,26 @@ impl Target {
             return;
         };
         let prior = self.policy.apps[i].trial.start;
-        if !self.cooling.feedback.allowed(i, self.safe_power, now)
+        let core = ev.hot_core();
+        let control = now < self.cooling.retry && self.cooling.feedback.control(i, born, core);
+        if (!control
+            && (now < self.cooling.retry.max(self.lease.cooldown)
+                || !self.cooling.feedback.allowed(i, self.safe_power)))
             || (prior != 0 && now.saturating_sub(prior) <= 1800000)
             || !self.cool_allowed(i, now, model)
             || !self.seen[i].minimized()
         {
             return;
         }
-        let h = OpenProcess(if cfg!(qa) { 0x101400 } else { 0x101600 }, 0, id);
+        let h = OpenProcess(
+            if control || cfg!(qa) {
+                0x101400
+            } else {
+                0x101600
+            },
+            0,
+            id,
+        );
         if h == 0 {
             return;
         }
@@ -138,7 +150,13 @@ impl Target {
         self.slot = i;
         self.cooling.active = true;
         self.cooling.id = id;
-        self.cooling.retry = now + 300000;
+        self.cooling.control = control;
+        self.cooling.core = core;
+        if !control {
+            self.cooling.retry = now + 300000;
+        } else {
+            self.cooling.feedback.consume();
+        }
         let l = &mut self.lease;
         l.handle = h;
         l.keep = false;
@@ -171,7 +189,7 @@ impl Target {
             // Restore before further checks. A short final slice is normal when
             // earlier timer dispatches ran slightly late.
             let l = &mut self.lease;
-            let intact = qos(h) == Some(ECO);
+            let intact = qos(h) == Some(if self.cooling.control { AUTO } else { ECO });
             l.restore();
             let ok = intact
                 && !l.failed
@@ -208,15 +226,24 @@ impl Target {
             return;
         }
         if l.until == 0 {
-            if cfg!(qa) || !l.cpu.eco_only(h) {
+            let rejected = if self.cooling.control {
+                qos(h) != Some(AUTO)
+            } else {
+                cfg!(qa) || !l.cpu.eco_only(h)
+            };
+            if rejected {
                 self.restore();
                 return;
             }
-            self.cooling.applied = self.cooling.applied.saturating_add(1);
-            self.cooling.feedback.start(i, now);
+            if !self.cooling.control {
+                self.cooling.applied = self.cooling.applied.saturating_add(1);
+                l.cooldown = now + 300000;
+            }
+            self.cooling
+                .feedback
+                .start(i, now, a.born, self.cooling.core, self.cooling.control);
             l.until = now + 8000;
-            l.cooldown = now + 300000;
-        } else if qos(h) != Some(ECO) {
+        } else if qos(h) != Some(if self.cooling.control { AUTO } else { ECO }) {
             self.restore();
             return;
         }

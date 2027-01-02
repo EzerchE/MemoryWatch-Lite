@@ -6,6 +6,31 @@ Compare matched workloads with and without each change on the same hardware, wit
 
 These are evaluation criteria. Live does not time user actions or collect system-wide disk traces.
 
+## v0.62.0 Persistent thermal history and matched comparisons
+
+Windows desktop on AC with a read-only QA observer. The second run simulated sign-in and showed the panel for about 75 seconds. The observer had no permission to apply thermal EcoQoS to user applications.
+
+| Run | Mean private resident KiB | Sampled peak KiB | Snapshot peak KiB | Peak sampled commit KiB | CPU ms | Highest Windows zone | Passive pairs |
+|---|---:|---:|---:|---:|---:|---:|---:|
+| Manual, 60 s | 1210 | 1480 | 1928 | 2108 | 140.63 | 61 °C | 1 |
+| Sign-in, 120 s | 1278 | 1696 | 1908 | 2312 | 250.00 | 94 °C | 2 |
+| Follow-up, 36 s | 1463 | 1492 | 1896 | 2048 | 31.25 | 58 °C | 0 |
+
+The 94 °C maximum came from a Windows thermal zone. The system did not report thermal throttling during the test. No sustained hot CPU candidate was identified. The lower follow-up maximum cannot be credited to the monitor.
+
+Passive pairs cover adjacent readings of temperature, frequency, system load and foreground replies. No live thermal intervention or treated versus untreated pair occurred. These runs measure monitoring overhead. They cannot establish a temperature reduction. The 1–2 MiB target covers private resident memory. Commit and shared pages are separate. The release executable is 304.5 KiB. One update check took 908 ms elapsed and 15.62 ms of CPU time.
+
+The isolated Windows history probes wrote and restored per-app outcomes across two processes. They verified AC and battery separation, the remaining retry block, migration from the preceding MW59 format and older layouts, and checksum rejection. No machine reboot. The new record adds 36 eight-byte entries. The Rust tests rejected invalid risk levels, future timestamps and 14-day-old entries.
+
+| Synthetic case | Outcome |
+|---|---|
+| Both intervals from 87 to 85 °C | Zero net change, mixed |
+| Treated 87 to 85 °C, untreated 87 to 87 °C, stable frequency and replies | −2 °C net, favorable |
+| Treated CPU frequency falls from 3000 to 2500 MHz while cooling | Adverse, counted once |
+| Different process creation time, power, excessive load difference, baseline temperature or frequency mismatch, expired comparison | Rejected |
+
+The isolated Windows EcoQoS round trip passed. A separate idle memory fixture skipped its comparison because the workload context differed. The normal-priority memory control passed. The observational thermal control always follows treatment, so residual effects and unrelated changes in workload or cooling can bias the estimate.
+
 ## v0.61.0 Thermal feedback
 
 Isolated Windows desktop monitoring on AC. The second run simulated sign-in and displayed the panel for about 75 seconds. The read-only QA observer could not apply thermal hints to desktop applications.
