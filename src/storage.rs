@@ -38,6 +38,7 @@ pub(super) struct Cost {
     typical_cost:u32,
     count:u32,
     hot:u8,
+    slow:u8,
     restored:u8,
     #[cfg(qa)]
     delayed:u32,
@@ -59,6 +60,7 @@ impl Cost {
         self.typical_us=us;
         self.typical_cost=cost;
     }
+    pub(super) fn busy(&self,now:u64)->bool {self.fresh(now) && (self.slow>=2 || self.hot>=2)}
     pub(super) fn expensive(&self,now:u64)->Option<bool> {
         (self.at!=0 && now.wrapping_sub(self.at)<=5000 && self.count>=4)
             .then_some(self.cost>=20 && self.cost>=self.typical_cost.saturating_mul(2))
@@ -96,6 +98,9 @@ impl Cost {
         let high=self.count>=4 && ios as u64*1000>=ms*4 && cost>=20 &&
             (cost>=self.typical_cost.saturating_mul(3).max(60) ||
              self.latency>=self.typical_us.saturating_mul(2).max(1000));
+        let slow=reads as u64*1000>=ms*4 && self.latency>=10000 &&
+            (self.latency>=30000 || (self.count>=4 && self.latency>=self.typical_us.saturating_mul(2)));
+        self.slow=if !slow {0} else if previous==a.time {self.slow.saturating_add(1)}else{1};
         self.hot=if !high {0} else if previous==a.time {self.hot.saturating_add(1)} else {1};
         #[cfg(qa)]
         if self.hot>=2 {self.delayed=self.delayed.saturating_add(1);}
@@ -158,5 +163,12 @@ pub(super) fn tests()->bool {
     loaded.load(&[255;12],0);
     if loaded.count!=0 {return false;}
     c.observe(Raw::default());
-    c.wait(r.time)==0
+    if c.wait(r.time)!=0 || c.busy(r.time) {return false;}
+    c.observe(r);
+    step(&mut c,&mut r,30000,0);
+    if c.busy(r.time){return false;}
+    step(&mut c,&mut r,30000,0);
+    if !c.busy(r.time) || c.busy(r.time+12001){return false;}
+    step(&mut c,&mut r,200,0);
+    !c.busy(r.time)
 }

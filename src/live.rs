@@ -223,6 +223,8 @@ unsafe fn run_live(quit: H, observer: &mut focus::Observer) -> u32 {
                 &observer.evidence,
                 observer.target.cooling.applied,
                 observer.target.cooling.feedback.pairs,
+                observer.target.balance.metrics,
+                observer.target.balance.gpu.peak_kib,
                 observer.target.timing.metrics(),
                 (observer.target.comparison.pairs,observer.target.comparison.skipped),
             );

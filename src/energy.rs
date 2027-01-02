@@ -4,6 +4,8 @@ use super::*;
 #[cfg(tray)]
 pub(super) mod frequency;
 #[cfg(tray)]
+pub(crate) mod gpu;
+#[cfg(tray)]
 #[link(name = "powrprof", kind = "raw-dylib")]
 extern "system" {
     fn CallNtPowerInformation(level: u32, input: H, il: u32, out: *mut u32, len: u32) -> i32;
@@ -218,7 +220,8 @@ pub struct Energy {
     changed: bool,
     checkpoint: bool,
     pub loaded: [bool; 2],
-    prev: super::performance::Snapshot,
+    pub(crate) prev: super::performance::Snapshot,
+    constrained:bool,
     switches: u32,
     quiet: u8,
     pub mode: u8,
@@ -514,7 +517,7 @@ impl Energy {
         }
     }
     pub fn eco(&self) -> bool {
-        self.saving() || self.reading.dc || self.mode == 1
+        self.constrained || self.saving() || self.reading.dc || self.mode == 1
     }
     pub fn service_ms(&self) -> u64 {
         if self.saving() || self.mode == 1 && self.reading.dc {
@@ -554,7 +557,7 @@ impl Energy {
         true
     }
     #[cfg(tray)]
-    pub unsafe fn refresh(&mut self, now: u64, idle: bool, enabled: bool, pressure: bool) {
+    pub unsafe fn refresh(&mut self, now: u64, idle: bool, pressure: bool) {
         if self.last != 0 && now.saturating_sub(self.last) < 15000 {
             return;
         }
@@ -611,6 +614,10 @@ impl Energy {
         self.heat.sample(now,zone_key,temp,self.load,meta.1,meta.2,source,history::day(),mhz);
         self.record(r, now, idle);
         if self.heat.risk || self.heat.throttled(){self.cause=3;self.cool=0;}
+    }
+    #[cfg(tray)]
+    pub unsafe fn finish(&mut self,enabled:bool,busy:bool){
+        self.constrained=busy;
         self.apply(enabled && self.eco());
         self.eco_samples += self.owned as u32;
         self.reduced += (self.saving() || self.mode == 1) as u32;

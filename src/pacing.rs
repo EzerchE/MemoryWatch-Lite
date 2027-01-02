@@ -50,6 +50,7 @@ pub struct Timing {
 }
 impl Timing {
     pub fn storage(&mut self,now:u64,disk:Option<(u64,u32)>)->bool {self.io.sample(now,disk)}
+    pub fn disk_busy(&self,now:u64)->bool {self.io.busy(now)}
     pub fn paging(&self,now:u64)->Option<bool> {self.io.expensive(now)}
     pub fn save_disk(&self,b:&mut [u8]) {self.io.save(b)}
     pub fn load_disk(&mut self,b:&[u8],age:u32) {self.io.load(b,age)}

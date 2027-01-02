@@ -6,6 +6,8 @@ pub(crate) mod profiles;
 mod recurrence;
 #[path="cooling.rs"]
 mod cooling;
+#[path="balance.rs"]
+mod balance;
 #[path="pacing.rs"]
 mod pacing;
 #[path="comparison.rs"]
@@ -328,6 +330,7 @@ pub struct Latest {
 }
 
 pub struct Target {
+    pub balance:balance::Balance,
     pub cooling: cooling::Cooling,
     pub latest: Latest,
     coach: recurrence::Coach,
@@ -511,7 +514,7 @@ impl Target {
         if self.prefs & NO_TRIALS == 0 && self.enabled() { 2u8.saturating_sub(self.used) } else { 0 }
     }
     fn can_learn(&self, now: u64, power: u8) -> bool {
-        !self.timing.pause(now) && self.trials() != 0 && now >= self.next_trial && now < self.safe_until
+        !self.balance.constrained(now) && !self.timing.pause(now) && self.trials() != 0 && now >= self.next_trial && now < self.safe_until
             && power != 0 && self.safe_power == power
     }
     fn charge_trial(&mut self, now: u64) {
@@ -664,6 +667,7 @@ impl Target {
         }
     }
     pub fn interrupt(&mut self) {
+        self.balance.reset();
         self.cooling.feedback.interrupt();
         self.comparison.cancel();
         self.reset_discovery();
@@ -755,6 +759,7 @@ impl Target {
     }
     pub unsafe fn clear(&mut self) {
         self.restore();
+        self.balance.reset();
         self.cooling.feedback=Default::default();
         self.cooling.applied=0;
         self.survey = Default::default();
@@ -828,8 +833,9 @@ impl Target {
             return;
         }
         let now = GetTickCount64();
+        if self.balance.protect(now){self.restore();return;}
         if self.cooling.active { self.cool_tick(now, model); return; }
-        let pressure = model.engine.cpu_pressure(now);
+        let pressure = model.engine.cpu_pressure(now) || self.balance.cpu(now);
         if self.lease.handle == 0 {
             if now < self.lease.cooldown
                 || !self.seen.iter().any(|s| s.id != 0)
@@ -1319,6 +1325,7 @@ pub unsafe fn probe(t: &mut Target, model: &mut habits::Model) -> u32 {
             return 134;
         }
     }
+    if !balance::tests() || !energy::gpu::tests(&mut t.balance.gpu){return 161;}
     if !cooling::tests(&mut t.lease) || !recurrence::tests() || !discovery::tests() {
         return 131;
     }

@@ -25,7 +25,7 @@ try {
     $env:MWL_CORE_TEST='1'
     $env:MWL_ZONE_TEST='2'
     $line=& "$PSScriptRoot\passive.ps1" -Seconds 21 | Where-Object {$_ -match '^switches='}
-    if($line -notmatch 'sensor=0 ' -or $line -notmatch 'temp_cpu=700 temp_gpu=1015 ' -or $line -notmatch 'fallback=1 cool_matches=0 cool_applied=0 cool_pairs=0\s*$' -or $line -notmatch 'heat_limited=0 '){
+    if($line -notmatch 'sensor=0 ' -or $line -notmatch 'temp_cpu=700 temp_gpu=1015 ' -or $line -notmatch 'fallback=1 cool_matches=0 cool_applied=0 cool_pairs=0 gpu_samples=' -or $line -notmatch 'heat_limited=0 '){
         $line.Substring($line.Length-365)
         throw 'Missing CPU fallback or invalid thermal limit'
     }

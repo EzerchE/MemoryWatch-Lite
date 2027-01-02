@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.63.0
+
+- Combine CPU, GPU engine running time, system volume read latency, paging and RAM pressure on the existing monitoring schedule.
+- Reduce optional discovery and request monitor EcoQoS under sustained pressure. Pause background changes during GPU or disk pressure and keep existing eligibility and restoration safeguards.
+- Report simultaneous pressure signals in English and Turkish. Add synthetic aggregation, malformed data, burst rejection and disk recovery tests.
+
 ## 0.62.0
 
 - Compare a completed EcoQoS hint with one read-only observation of the same process under similar conditions during cooldown. Only matched benefits can shorten waits.

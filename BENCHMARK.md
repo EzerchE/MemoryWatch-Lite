@@ -6,6 +6,23 @@ Compare matched workloads with and without each change on the same hardware, wit
 
 These are evaluation criteria. Live does not time user actions or collect system-wide disk traces.
 
+## v0.63.0 Combined pressure and GPU sampling
+
+Isolated read-only Windows desktop observations on AC. The second run simulated sign-in with the panel shown for about 75 seconds. A separate QA run sampled private resident memory inside the GPU query before releasing its buffer.
+
+| Run | Mean private resident KiB | Sampled peak KiB | Process snapshot peak KiB | Peak sampled commit KiB | CPU ms | GPU intervals | Busiest GPU engine |
+|---|---:|---:|---:|---:|---:|---:|---:|
+| Manual, 60 s | 1266 | 1532 | 1968 | 2148 | 31.25 | 3 | 7% |
+| Sign-in, 120 s | 1030 | 1456 | 1964 | 2448 | 484.38 | 7 | 9% |
+| GPU check, 40 s | 1528 | 1616 | 1884 | 2204 | 46.88 | 2 | 9% |
+
+GPU query peak was 1624 KiB in the instrumented run. The 1–2 MiB target covers private resident memory. Shared pages, commit and the short-lived update process are separate. The release executable is 311.5 KiB. One update check took 846 ms elapsed and 78.12 ms CPU time.
+
+The monitor queries the GPU Engine counter set using Windows Perflib. It takes the maximum across engine totals, with process rows matched between snapshots. A temporary 192 KiB buffer, 256 nonzero process-engine rows and 64 engine totals bound the work. A missing provider, invalid response or capacity overflow discards that sample and triggers a retry delay. No GPU usage is inferred from temperature. Newly active contexts can be underestimated.
+
+The Rust fixtures reordered rows and combined two loads on a single engine to reach 90% while another engine measured 60%. They rejected a malformed row, required consecutive high CPU or GPU samples, accepted immediate low-memory signals, detected all four flags together and checked disk recovery and expiry. The separate EcoQoS and rollback checks passed. An idle memory comparison was skipped due to unmatched context. Its independent normal-priority control passed.
+
+The panel run detected RAM pressure and one foreground window stall. Their causal relationship is unknown. No sustained GPU, disk or simultaneous multi-resource pressure was observed. No user app priority was changed by the QA observer. No stress load was injected. These measurements do not demonstrate a frame-rate, latency or throughput improvement.
 ## v0.62.0 Persistent thermal history and matched comparisons
 
 Windows desktop on AC with a read-only QA observer. The second run simulated sign-in and showed the panel for about 75 seconds. The observer had no permission to apply thermal EcoQoS to user applications.

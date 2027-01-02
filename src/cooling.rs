@@ -100,7 +100,7 @@ impl Target {
             self.restore();
             return;
         }
-        if self.lease.handle != 0 || e.startup.observing() || e.mode == 2 || !self.enabled() {
+        if self.balance.protect(now) || self.lease.handle != 0 || e.startup.observing() || e.mode == 2 || !self.enabled() {
             return;
         }
         let Some((id, born)) = ev.hot_candidate(now) else {

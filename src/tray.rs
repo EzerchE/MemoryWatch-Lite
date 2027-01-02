@@ -392,7 +392,7 @@ impl Tray {
             19=>update::admin_report(w,observer.services.measured,observer.services.hosts),
             500..=505|510..=515=>observer.history.trim(w,item),
             7|400..=419|430..=437=>{observer.target.change(w,item);if !observer.target.enabled(){observer.energy.apply(false);}},
-            8=>{if setup::message(w,loc!("Adaptive Windows assistant. Remembers separate plugged-in and battery usage profiles locally. Automatic changes require two days of verified gains on the current power source. Measures CPU cost. Details shows detected component temperatures from Windows, HWiNFO shared memory and optional LibreHardwareMonitor logs. Compares heat forecasts before delaying a warning. Optional Core Temp display. Compares similar intervals with and without thermal EcoQoS and remembers app outcomes separately on AC and battery. Volume latency, estimated paging cost, compression CPU, response latency and commit pressure adjust trial timing. Windows manages the page file. Two automatic trials per session. Disable it in Settings. Status > Details shows the last trial and its return outcome when measured. Protects VPN and remote workloads. Checks indirect use and sustained cost before suggesting startup changes. Adapts CPU and memory priority under pressure. Adapts to battery and heat. Native Rust updates at sign-in. Optional sustained service load analysis. See Settings to opt out. Noncommercial use.\n\nSupport development at buymeacoffee.com/ezerche?","Windows için uyarlanabilir performans yardımcısı. Kayıtlı priz ve pil profillerine göre enerji ve tepki süresini dengeler. Otomatik müdahale için aynı güç kaynağında iki gün doğrulanmış fayda gerekir. CPU maliyetini ölçer. Ayrıntılar bölümünde Windows, HWiNFO paylaşımlı belleği ve varsa LibreHardwareMonitor günlüklerinden alınan bileşen sıcaklıklarını gösterir. Isı tahminlerini karşılaştırır. Core Temp verisini de gösterebilir. Benzer koşullarda EcoQoS etkisini müdahalesiz ölçümle karşılaştırır. Uygulama sonuçlarını priz ve pil için ayrı saklar. Disk gecikmesi, tahmini sayfalama maliyeti, sıkıştırma yükü ve sanal bellek baskısı deneme zamanını belirler. Disk belleğini Windows yönetir. Oturumda iki otomatik deneme. Ayarlar’dan kapatılabilir. Durum > Ayrıntılar son müdahaleyi ve ölçülebildiğinde dönüş sonucunu gösterir. VPN ve uzak erişimi korur. Başlangıç önerilerinde dolaylı kullanımı ve sürekli yükü değerlendirir. Ayarlar üzerinden kapatılabilir. Ticari kullanıma izin verilmez.\n\nGeliştirmeyi buymeacoffee.com/ezerche adresinden desteklemek ister misiniz?"),true){setup::support(w);}},
+            8=>{if setup::message(w,loc!("Adaptive Windows assistant. Remembers separate plugged-in and battery usage profiles locally. Automatic changes require two days of verified gains on the current power source. Measures CPU cost. Details shows detected component temperatures from Windows, HWiNFO shared memory and optional LibreHardwareMonitor logs. Compares heat forecasts before delaying a warning. Optional Core Temp display. Checks CPU, GPU engines, disk reads and memory together. Pauses app changes under graphics or disk pressure. Volume latency, estimated paging cost, compression CPU, response latency and commit pressure adjust trial timing. Windows manages the page file. Two automatic trials per session. Disable it in Settings. Status > Details shows the last trial and its return outcome when measured. Protects VPN and remote workloads. Checks indirect use and sustained cost before suggesting startup changes. Adapts CPU and memory priority under pressure. Adapts to battery and heat. Native Rust updates at sign-in. Optional sustained service load analysis. See Settings to opt out. Noncommercial use.\n\nSupport development at buymeacoffee.com/ezerche?","Windows için uyarlanabilir performans yardımcısı. Kayıtlı priz ve pil profillerine göre enerji ve tepki süresini dengeler. Otomatik müdahale için aynı güç kaynağında iki gün doğrulanmış fayda gerekir. CPU maliyetini ölçer. Ayrıntılar bölümünde Windows, HWiNFO paylaşımlı belleği ve varsa LibreHardwareMonitor günlüklerinden alınan bileşen sıcaklıklarını gösterir. Isı tahminlerini karşılaştırır. Core Temp verisini de gösterebilir. CPU, GPU, disk okuma ve bellek baskısını birlikte izler. Grafik veya disk baskısında uygulama müdahalelerini durdurur. Disk gecikmesi, tahmini sayfalama maliyeti, sıkıştırma yükü ve sanal bellek baskısı deneme zamanını belirler. Disk belleğini Windows yönetir. Oturumda iki otomatik deneme. Ayarlar’dan kapatılabilir. Durum > Ayrıntılar son müdahaleyi ve ölçülebildiğinde dönüş sonucunu gösterir. VPN ve uzak erişimi korur. Başlangıç önerilerinde dolaylı kullanımı ve sürekli yükü değerlendirir. Ayarlar üzerinden kapatılabilir. Ticari kullanıma izin verilmez.\n\nGeliştirmeyi buymeacoffee.com/ezerche adresinden desteklemek ister misiniz?"),true){setup::support(w);}},
             _=>{}
         }
         let exit = item == 1 || self.handoff;
@@ -456,17 +456,22 @@ impl Tray {
                 let opening = observer.energy.startup.observing();
                 observer
                     .energy
-                    .refresh(now, observer.stalls.idle, observer.target.enabled(), pressure);
+                    .refresh(now, observer.stalls.idle, pressure);
                 if observer.energy.samples != previous {
                     observer.energy.devices.refresh(now,observer.signals.lhm);
                     observer.evidence.tick(now, opening && !observer.energy.startup.invalid, &observer.energy, pressure);
                     observer.target.incidents(&observer.evidence, &observer.energy, now);
+                    observer.target.balance_load(&mut observer.energy,now,pressure);
                     observer.target.cool(&observer.evidence, &observer.energy, now, &observer.model);
                 }
                 observer.save_energy(now);
                 if observer.energy.mode == 2 {
                     observer.target.workload_until = now + 5000;
                     observer.target.restore();
+                }
+                else if previous!=observer.energy.samples && observer.target.balance.constrained(now)
+                    && !observer.energy.heat_guard(now) && observer.target.deadline().is_none() {
+                    observer.target.tick(&observer.model);
                 }
                 observer
                     .stalls
@@ -500,7 +505,7 @@ impl Tray {
                         let scans=observer.target.discovery().0;
                         let start=cost::clock();
                         // Leave monitoring and restoration deadlines running while cooling.
-                        if !observer.energy.heat_guard(now){
+                        if !observer.energy.heat_guard(now) && !observer.target.balance.constrained(now){
                             observer.target.discover(&observer.model, observer.session, now);
                         }
                         let (rounds,_,matches,_)=observer.target.discovery();
@@ -511,7 +516,7 @@ impl Tray {
                         }
                         observer
                             .hint
-                            .update(now, risk || observer.model.should_yield(now, s));
+                            .update(now, risk || observer.target.balance.memory(now) || observer.model.should_yield(now, s));
                     }
                 }
                 if let Some((w, p, stall)) = observer.stalls.response.take() {
