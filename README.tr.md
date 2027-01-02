@@ -1,4 +1,4 @@
-# MemoryWatch Lite v0.45.0
+# MemoryWatch Lite v0.46.0
 
 MemoryWatch Lite, prizde ve pilde çalışma alışkanlıklarınızı ayrı öğrenen hafif bir Windows yardımcısıdır. Rust ile geliştirilen uygulama, sakin dönemlerde kendi iş yükünü azaltır ve yoğun kullanımda geçici arka plan ayarlarını geri almayı dener.
 
@@ -6,9 +6,15 @@ MemoryWatch Lite, prizde ve pilde çalışma alışkanlıklarınızı ayrı öğ
 
 ## Otomatik müdahale ne zaman yapılır?
 
-Diğer uygulamalara müdahalede varsayılan kural **Yalnız doğrulanmış** seçeneğidir. Aynı uygulama ve kaynak türü (işlemci veya bellek) için son 14 gün içinde aynı güç kaynağında en az iki ayrı UTC gününde olumlu karşılaştırma ve başarılı geri dönüş gerekir. Son denemenin dönüşü de başarılı olmalıdır. Bu dönemde etkisiz veya olumsuz dönüş günü bulunmamalıdır. Kısa vadeli net puanın en az iki olması, sistem yükünün sürmesi ve mevcut güvenlik kontrollerinin geçilmesi gerekir. Son deneme belirsiz kalırsa veya dönüş ölçülemezse otomatik tekrar durur. Geçmiş sonuçlar ileride kazancı garanti etmez.
+Tekrarlanan müdahaleler için doğrulanmış fayda gerekir. Aynı uygulama ve kaynak türü (işlemci veya bellek) için son 14 gün içinde aynı güç kaynağında en az iki ayrı UTC gününde olumlu karşılaştırma ve başarılı geri dönüş gerekir. Son denemenin dönüşü de başarılı olmalıdır. Bu dönemde etkisiz veya olumsuz dönüş günü bulunmamalıdır. Kısa vadeli net puanın en az iki olması, sistem yükünün sürmesi ve mevcut güvenlik kontrollerinin geçilmesi gerekir. Son deneme belirsiz kalırsa veya dönüş ölçülemezse otomatik tekrar durur. Geçmiş sonuçlar ileride kazancı garanti etmez.
 
-**Ayarlar → Bu oturumda en fazla 6 denemeye izin ver** varsayılan olarak kapalıdır. Açıldığında yeterli kanıtı olmayan uygun uygulamalarda geri alınabilir ölçümler yapılabilir. Altı deneme tüm uygulamalar için ortaktır. Seçeneği kapatıp açmak hakkı yenilemez. Kayıtlı ve henüz doğrulanmamış her profil için UTC günü başına en fazla bir deneme yapılabilir. Olumsuz bir dönüş 14 günlük pencerede kaldığı sürece bu denemeleri de engeller. Durum paneli kalan hakkı gösterir. Çıkış, duraklatma veya optimizasyonu kapatma izni sonlandırır. İzin verilmezse yeni profiller yalnızca izlenir. Başka bir oturumda kanıt toplamaya devam etmek için seçeneği başka bir gün yeniden açabilirsiniz.
+**Ayarlar → Otomatik öğrenme denemeleri** izleme ve otomatik optimizasyon etkinken varsayılan olarak açıktır. Yalnız doğrulanmış müdahaleleri kullanmak için kapatabilirsiniz. Tercihiniz kaydedilir. Yeni profiller onay penceresi açılmadan sınanabilir. İzleyici oturumu başına tüm uygulamalar için toplam iki deneme vardır. Aralarında en az 30 dakika beklenir. Ayarı kapatıp açmak sayacı sıfırlamaz. Durum paneli kalan hakkı gösterir. İzleyici yeniden başladığında yeni oturum başlar.
+
+Deneme için sistem yükü sürmeli, uygun uygulama küçültülmüş olmalı, güç verisi güncel olmalı ve ağ uç noktası denetimi geçilmelidir. Açılış gözlemi, sıcaklık veya pil koruması sürerken deneme yapılmaz. Kontrol döneminde takılma görülmemeli ve sayfa hatası artışı 64’ü aşmamalıdır. Bellek için değişim 1 MiB altında olmalıdır. İşlemci için ortalaması en az 32 ms olan en az üç yanıt gerekir. Kayıtlı ancak doğrulanmamış uygulama ve kaynak türü başına UTC gününde en fazla bir deneme yapılır. Son 14 günde bir olumsuz veya iki etkisiz dönüş günü denemeyi engeller. Son kısa vadeli sonuç olumsuzsa profil süresi dolana kadar deneme yapılmaz. Hariç tutmalar, iş yükü koruması ve geri alma kuralları geçerlidir.
+
+## Kayıpsız model sıkıştırması
+
+Rust izleyici uygulama geçiş sayaçlarını 576 bayt yerine 168 baytta saklar. Gerektiğinde tek satır açılır. Model içinde 408 bayt kazanılır. Windows’un bellek sıkıştırma ayarları ve diğer uygulamaların bellek içeriği değiştirilmez. [Tasarım, alternatifler ve kaynaklar](COMPRESSION.md)
 
 Prizdeki onay pile aktarılmaz. Diğer güç kaynağındaki ilk başarılı sonuç o kaynak türü için olumlu geçmişi yeniden başlatır. v0.44 kayıtlarından bekleme süreleri, olumsuz sonuçlar ve sayaçlar korunur. Önceki olumlu günlerin güç kaynağı bilinmediği için yeniden doğrulama gerekir. Ek zamanlayıcı, servis veya profil alanı gerekmez. İzleyicinin kendi enerji yönetimi bağımsızdır.
 
@@ -24,7 +30,7 @@ Prizdeki onay pile aktarılmaz. Diğer güç kaynağındaki ilk başarılı sonu
 
 **Durum** paneli ilk sonucu ve dönüş kontrolünü ayrı gösterir. Aynı çalışan pencereye 3–30 dakika sonra döndüğünüzde RAM kazancının korunması, özel yerleşik belleğin ilk ölçümden en az 1 MiB düşük kalması demektir. İşlemcide sorunsuz dönüş, ilk iyileşmenin ardından pencerenin takılma algılanmadan yanıt verdiğini gösterir. Kalıcı CPU tasarrufunu kanıtlamaz.
 
-Her günün ölçülebilen en olumsuz dönüşü sayılır. Otomatik müdahale için yukarıdaki doğrulama kuralları geçerlidir. İki etkisiz gün isteğe bağlı denemeler arasında en az dört saat bekletir.
+Her UTC müdahale gününün ölçülebilen en olumsuz dönüşü sayılır.
 
 Yeni biçim mevcut 272 baytlık günlük kayıt alanını kullanır. Eski sürümler yeni biçimi okuyamaz.
 
@@ -136,7 +142,7 @@ Eski sürüm açıksa menüsünden çıkın. **MemoryWatchLite.exe** dosyasını
 
 Kurulu kopya için **Oturum açıldığında başlat** açıksa **Oturum açıldığında otomatik güncelle** varsayılan olarak açıktır. Eski sürümün tanınan başlangıç kaydı v0.20 ilk kez çalışınca güncellenir. Sonraki oturum açılışında MemoryWatch başladıktan yaklaşık 90 saniye sonra GitHub bir kez kontrol edilir. Daha yeni ve doğrulanmış bir sürüm varsa ek onay olmadan yüklenir. Yalnızca MemoryWatch yeniden başlar. **Ayarlar → Oturum açıldığında otomatik güncelle** ile kapatabilirsiniz. Windows başlangıcını kapatıp yeniden açmak otomatik güncellemeyi yeniden etkinleştirir.
 
-Taşınabilir kullanımda ve elle açılışta otomatik kontrol yapılmaz. **Güncellemeleri denetle ve yükle** elle kontrol eder. v0.12 ve öncesinden bir kez elle geçin. Eski sürüm v0.45.0’a geçerken kendi güncelleyicisini kullanır. Bundan sonra aynı EXE kısa süreli bir Rust işlemi olarak Windows WinHTTP ve CNG ile GitHub bildirimini, imzayı, SHA-256 özetini ve EXE sürümünü doğrular. Güncel sürümde yalnızca küçük bildirim indirilir. Otomatik kontrol sessizdir. Çevrimdışıysanız bir sonraki oturumda tekrar denenir. Uygulama güncellemek için PowerShell çalıştırmaz.
+Taşınabilir kullanımda ve elle açılışta otomatik kontrol yapılmaz. **Güncellemeleri denetle ve yükle** elle kontrol eder. v0.12 ve öncesinden bir kez elle geçin. Eski sürüm v0.46.0’a geçerken kendi güncelleyicisini kullanır. Bundan sonra aynı EXE kısa süreli bir Rust işlemi olarak Windows WinHTTP ve CNG ile GitHub bildirimini, imzayı, SHA-256 özetini ve EXE sürümünü doğrular. Güncel sürümde yalnızca küçük bildirim indirilir. Otomatik kontrol sessizdir. Çevrimdışıysanız bir sonraki oturumda tekrar denenir. Uygulama güncellemek için PowerShell çalıştırmaz.
 
 Doğrulama başarısızsa güncelleme yapılmaz. Yeni sürüm başlatılamazsa veya açılışta kapanırsa yardımcı işlem eski sürüme dönmeyi dener. Açılış doğrulanamazsa yedek EXE'nin yanında kalır. Elle geri yüklemeden önce Live'ı kapatın. Sürekli çalışan güncelleme servisi veya zamanlanmış görev yoktur.
 
@@ -254,4 +260,4 @@ Windows hangi sayfaların RAM'den çıkarılacağına karar verir. Yeniden okuma
 
 İlk gözlemde, geçişler veya enerji öğrenmesi sürerken yaklaşık beş dakikada bir ve normal çıkışta değişiklikler kaydedilir. Son kayıttan itibaren geçen her tam hafta için geçiş ağırlıkları yükleme sırasında yarıya iner. 30 günlük veya daha eski kayıtlar yüklenmez. Tahminler uygulama bu oturumda tekrar görüldüğünde kullanılabilir. Öğrenmeyi kapatmak geçmişi siler, izlemeyi ve otomatik optimizasyonu siz tekrar açana kadar durdurur. **İzleyicinin bellek önceliğini ayarla** yalnızca izleyicinin kendi bellek önceliğini yönetir. v0.33.0 geçmişi korunur. Enerji profilleri ilk kez v0.34.0 ile kaydedilir. Doğrudan kullanım geçmişi ve uyumlu alışkanlık kayıtları korunur. İlişki çiftleri ve işlem kimlikleri diske yazılmaz.
 
-[Ölçümler](https://github.com/EzerchE/MemoryWatch-Lite/blob/v0.45.0/BENCHMARK.md) · [Geliştirici araçları](https://github.com/EzerchE/MemoryWatch-Lite/blob/v0.45.0/DIAGNOSTICS.tr.md) · [Ticari olmayan kullanım lisansı](https://github.com/EzerchE/MemoryWatch-Lite/blob/v0.45.0/LICENSE) · [Türkçe lisans çevirisi](LICENSE.tr.txt) · [Kahve ısmarla](https://buymeacoffee.com/ezerche)
+[Ölçümler](https://github.com/EzerchE/MemoryWatch-Lite/blob/v0.46.0/BENCHMARK.md) · [Geliştirici araçları](https://github.com/EzerchE/MemoryWatch-Lite/blob/v0.46.0/DIAGNOSTICS.tr.md) · [Ticari olmayan kullanım lisansı](https://github.com/EzerchE/MemoryWatch-Lite/blob/v0.46.0/LICENSE) · [Türkçe lisans çevirisi](LICENSE.tr.txt) · [Kahve ısmarla](https://buymeacoffee.com/ezerche)

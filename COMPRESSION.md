@@ -1,0 +1,25 @@
+# Memory compression in MemoryWatch Lite v0.46
+
+## What actually shrank
+
+The prediction model maintains 24 rows of 24 transition counters. On a normal update a row whose total has reached 32 is halved before incrementing one entry. Import rejects totals above 32. Eviction only removes counts. These invariants allow an exact representation using one bit per observed transition and one separator per counter. A row needs at most 32 + 24 = 56 bits. Zero padding is deterministic.
+
+The Rust implementation stores 24 × 7 = 168 bytes instead of 576 bytes. It decodes only the row being accessed into a temporary 24-byte array. Prediction, decay and eviction use the original counter values. The existing on-disk format remains readable. No codec library, heap dictionary, timer or accelerator is required. The new encoding is always used because its maximum size is fixed and smaller than the raw row. Waiting for memory pressure would require retaining space for both layouts.
+
+The coding tests cover all ordered pairs of counter positions for each split of a budget of 32 plus distributed rows of every total from zero to 32. Prediction, eviction and persistence have separate integration tests. This saves 408 bytes inside one structure. Page allocation, code size and Windows working-set decisions prevent translating that figure into a guaranteed reduction in physical RAM. See [measurements](BENCHMARK.md).
+
+## Techniques reviewed
+
+| Technique | Trade-off and decision |
+|---|---|
+| Windows memory manager and memory priority | [Windows manages physical memory](https://learn.microsoft.com/en-us/windows-hardware/drivers/kernel/windows-kernel-mode-memory-manager). [ProcessMemoryPriority](https://learn.microsoft.com/en-us/windows/desktop/api/processthreadsapi/nf-processthreadsapi-setprocessinformation) influences which pages Windows may trim. It does not select the store codec or force a particular compression ratio. The monitor keeps reversible priority hints and leaves global settings unchanged. |
+| Page combining and disposable caches | [MMAgent](https://learn.microsoft.com/en-us/powershell/module/mmagent/enable-mmagent?view=windowsserver2025-ps) describes sharing identical pages. [OfferVirtualMemory](https://learn.microsoft.com/en-us/windows/desktop/api/memoryapi/nf-memoryapi-offervirtualmemory) allows data to be discarded. Only the owner can decide which data it can rebuild. Neither is a safe general-purpose compressor for another program’s live data. |
+| XPRESS, XPRESS Huffman, MSZIP, LZMS | The [Windows Compression API](https://learn.microsoft.com/en-us/windows/desktop/cmpapi/using-the-compression-api) works on supplied buffers. Higher ratios can require more memory and computation. A general codec has no guaranteed win on a 24-byte row. |
+| LZ4 and Zstandard | [LZ4](https://github.com/lz4/lz4) favors speed. [Zstandard](https://github.com/meta/zstd) supports multiple levels and trained dictionaries. Consider these for future large, owned cold blocks only after accounting for workspace, headers, decode latency and the uncompressed fallback. |
+| Compressed swap and staged recompression | Linux [zswap](https://docs.kernel.org/admin-guide/mm/zswap.html) trades CPU for swap I/O. [zram](https://docs.kernel.org/admin-guide/blockdev/zram.html) can recompress idle or poorly compressed pages. Both rely on kernel integration. No Windows driver ships here. |
+| Experimental hot and cold page policies | [Ariadne](https://arxiv.org/abs/2502.12826) studies different treatment by access frequency and compression unit size on mobile systems. [Zswap Boost](https://inno-open.oss-accelerate.aliyuncs.com/open/paper/atc26-zswap-boost.pdf) studies Linux compressed swap overhead. The transferable idea is to bound work on the return path. Their results cannot be extrapolated to a Windows notebook. |
+| Upscaling and frame generation | [Frame generation and super resolution](https://developer.nvidia.com/blog/now-available-nvidia-dlss-3-for-unreal-engine-5/) reconstruct visual output. A predicted byte is unsafe for application state. Prediction can decide when to prepare a block, but decoding must be bit-exact. This release never reconstructs process memory from a model. |
+
+## When stronger compression would be useful
+
+For a future app-owned cache, compare fixed-size chunks under similar pressure with and without a second compression pass. Include codec workspace, CPU time, faults, energy, and high-percentile time to resume the foreground application. Keep the original if round-trip validation fails or the compressed representation is larger. Skip recompression during active use, thermal stress or low battery. None of these prospective system-level savings is claimed for this release.

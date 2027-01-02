@@ -69,6 +69,24 @@ impl Pair {
         self.broken |= self.replies[0].stall || self.idle.window != self.start.window;
         self.replies = Default::default();
     }
+    // Suppress exploratory changes when the control already looks unstable.
+    fn stable(&self, b: Point, cpu: bool) -> bool {
+        let a = self.start;
+        !self.broken && self.idle.at != 0 && a.at != 0 && a.window != 0
+            && (14500..=17500).contains(&a.at.saturating_sub(self.idle.at))
+            && (9500..=12000).contains(&b.at.saturating_sub(a.at))
+            && a.window == b.window && a.system.power != 0
+            && self.idle.system.power == a.system.power && a.system.power == b.system.power
+            && a.system.total != 0 && a.system.total == b.system.total
+            && b.system.available.abs_diff(a.system.available) <= (a.system.total / 40).clamp(64,512)
+            && b.faults.checked_sub(a.faults).is_some_and(|n| n <= 64)
+            && !self.replies[0].stall
+            && if cpu { self.replies[0].mean().is_some_and(|ms| ms >= 32) }
+               else { a.ram.abs_diff(b.ram) < 1024 }
+    }
+    pub unsafe fn ready(&self, h: H, cpu: bool) -> bool {
+        self.stable(Point::read(h),cpu)
+    }
     pub unsafe fn mark(&mut self, h: H) {
         self.boundary = Point::read(h);
     }
@@ -203,6 +221,15 @@ pub fn tests() -> bool {
         boundary: sample(25100, 17000),
         ..Default::default()
     };
+    let mut control = p.boundary;
+    if p.stable(control,false) || p.stable(control,true) {return false;}
+    control.ram = p.start.ram;
+    if !p.stable(control,false) {return false;}
+    p.replies[0] = Replies {n:3,sum:96,stall:false};
+    if !p.stable(control,true) {return false;}
+    control.faults = 65;
+    if p.stable(control,true) {return false;}
+    p.replies[0] = Replies::default();
     let mut c = sample(35100, 15000);
     c.system.available += 128;
     if p.compare(c, false) != Flat || p.compare(c, true) != Unknown {

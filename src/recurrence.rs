@@ -126,6 +126,14 @@ impl Coach {
 
 impl Target {
     pub fn incidents(&mut self, ev: &evidence::Monitor, e: &energy::Energy, now: u64) {
+        let (ac, dc, _, _, cause, _, _, _) = e.status(now);
+        self.safe_power = if ac {2} else if dc {1} else {0};
+        self.safe_until = if ac != dc && cause == 0 && e.mode != 2 && !e.startup.observing() {
+            now + 45_000
+        } else { 0 };
+        if self.safe_until == 0 && self.lease.calibrating && self.lease.handle != 0 {
+            unsafe { self.restore(); }
+        }
         self.opening.refresh(ev, e, now);
         if !self.enabled() { return; }
         for (cpu, episode) in [(true, e.health.cpu.episodes), (false, e.health.memory.episodes)] {

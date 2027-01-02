@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.46.0
+
+- Enable guarded learning trials by default with a persistent opt-out, two exploratory changes per session and at least 30 minutes between them. Repeated interventions still require verified evidence.
+- Reject unstable controls and require fresh power context and endpoint checks for exploration.
+- Pack the 24 × 24 transition table losslessly in 168 bytes. The persistent format stays compatible with v0.45.
+
 ## 0.45.0
 
 - Require repeated matched gains and successful returns on the current power source before automatically changing another app’s priority.

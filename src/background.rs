@@ -51,6 +51,7 @@ const APPS: [(&str, &str); COUNT] = [
     ("honeyview", "Honeyview"),
     ("windjview", "WinDjView"),
 ];
+const NO_TRIALS: u32 = 1 << 29;
 const OFF: u32 = 1 << 31;
 const ALL: u32 = (1 << APPS.len()) - 1;
 const FIRST: i32 = 400;
@@ -332,7 +333,9 @@ pub struct Target {
     seen: [Seen; SLOTS],
     extra: [dynamic::Candidate; dynamic::EXTRA],
     prefs: u32,
-    calibration: bool,
+    safe_until: u64,
+    next_trial: u64,
+    safe_power: u8,
     used: u8,
     lease: Lease,
     slot: usize,
@@ -470,7 +473,7 @@ impl Target {
     pub fn load(&mut self) {
         self.coach = Default::default();
         self.prefs = unsafe { setup::prefs(None) }
-            .filter(|p| p & !(ALL | OFF | dynamic::GROUP) == 0)
+            .filter(|p| p & !(ALL | OFF | NO_TRIALS | dynamic::GROUP) == 0)
             .unwrap_or(OFF | ALL);
     }
     pub fn enabled(&self) -> bool {
@@ -494,7 +497,15 @@ impl Target {
         (self.lease.next != 0).then_some(self.lease.next)
     }
     pub fn trials(&self) -> u8 {
-        if self.calibration && self.enabled() { 6u8.saturating_sub(self.used) } else { 0 }
+        if self.prefs & NO_TRIALS == 0 && self.enabled() { 2u8.saturating_sub(self.used) } else { 0 }
+    }
+    fn can_learn(&self, now: u64, power: u8) -> bool {
+        self.trials() != 0 && now >= self.next_trial && now < self.safe_until
+            && power != 0 && self.safe_power == power
+    }
+    fn charge_trial(&mut self, now: u64) {
+        self.used = self.used.saturating_add(1);
+        self.next_trial = now.saturating_add(1_800_000);
     }
     pub fn counts(&self) -> (u32, u32, u32) {
         (self.observed, self.checks, self.lease.count)
@@ -541,9 +552,9 @@ impl Target {
             wide::<48>(loc!("Excluded apps", "Hariç tutulan uygulamalar")).as_ptr(),
         );
         tray::AppendMenuW(m,
-            if !active || !self.enabled() || self.used >= 6 { 1 }
-            else if self.calibration { 8 } else { 0 },
-            419, wide::<64>(loc!("Allow up to 6 trials this session", "Bu oturumda en fazla 6 denemeye izin ver")).as_ptr());
+            if !active || !self.enabled() { 1 }
+            else if self.prefs & NO_TRIALS == 0 { 8 } else { 0 },
+            419, wide::<64>(loc!("Automatic learning trials", "Otomatik öğrenme denemeleri")).as_ptr());
     }
     #[cfg(all(qa, setup_probe))]
     pub unsafe fn test_settings() -> bool {
@@ -554,14 +565,19 @@ impl Target {
         if !t.enabled() || !t.accepts(0) {
             return false;
         }
+        if t.trials() != 2 || t.can_learn(1000,2) {return false;}
+        t.safe_until = 5000;
+        t.safe_power = 2;
+        if !t.can_learn(1000,2) || t.can_learn(1000,1) || t.can_learn(5000,2) {return false;}
+        t.charge_trial(1000);
+        t.change(0,419);
+        if t.trials() != 0 {return false;}
+        t.load();
         if t.trials() != 0 {return false;}
         t.change(0,419);
-        if t.trials() != 6 {return false;}
-        t.used = 5;
-        t.change(0,419);
-        t.change(0,419);
-        if t.trials() != 1 {return false;}
-        t.used = 6;
+        t.safe_until = 2_000_000;
+        if t.trials() != 1 || t.can_learn(1800999,2) || !t.can_learn(1801000,2) {return false;}
+        t.charge_trial(1801000);
         if t.trials() != 0 {return false;}
         t.change(0, FIRST);
         t.change(0, FIRST + 9);
@@ -591,11 +607,6 @@ impl Target {
         restored.enabled() && !restored.accepts(0) && !restored.accepts(9) && !restored.accepts(12)
     }
     pub unsafe fn change(&mut self, w: H, item: i32) {
-        if item == 419 {
-            self.restore();
-            self.calibration = self.enabled() && self.used < 6 && !self.calibration;
-            return;
-        }
         if (430..438).contains(&item) {
             let j = (item - 430) as usize;
             if self.extra[j].id != 0 {
@@ -607,7 +618,7 @@ impl Target {
             }
             return;
         }
-        let bit = if item == 418 {
+        let bit = if item == 419 { NO_TRIALS } else if item == 418 {
             dynamic::GROUP
         } else if item == 7 {
             OFF
@@ -619,7 +630,6 @@ impl Target {
         self.restore();
         self.interrupt();
         self.seen.fill(Seen::default());
-        if bit == OFF { self.calibration = false; }
         self.prefs ^= bit;
         if setup::prefs(Some(self.prefs)) != Some(self.prefs) {
             self.prefs |= OFF;
@@ -729,7 +739,7 @@ impl Target {
         self.survey = Default::default();
         self.coach = Default::default();
         self.latest = Default::default();
-        self.calibration = false;
+        self.safe_until = 0;
         self.profiles = Default::default();
         self.opening = Default::default();
         self.outcomes = 0;
@@ -835,7 +845,7 @@ impl Target {
                 let token = if i < COUNT { [0;16] } else {
                     identity_key::token(h, app.born, &self.extra[i-COUNT].name).unwrap_or_default()
                 };
-                let prior = self.profiles.permit(i, token, cpu, context.power, self.trials() > 0);
+                let prior = self.profiles.permit(i, token, cpu, context.power, self.can_learn(now, context.power));
                 let Some(prior_bonus) = prior else {
                     CloseHandle(h);
                     continue;
@@ -921,7 +931,7 @@ impl Target {
             return;
         }
         // A failed local endpoint check is never evidence of inactivity.
-        if (self.slot >= COUNT || self.coach.guarded() || self.opening.guarded())
+        if (self.lease.calibrating || self.slot >= COUNT || self.coach.guarded() || self.opening.guarded())
             && self.lease.next != 0
             && now >= self.lease.next
             && !endpoints::offline(app.id)
@@ -936,16 +946,22 @@ impl Target {
             let power = performance::read().power;
             if power != self.lease.power || (self.lease.until == 0 &&
                 self.profiles.permit(self.slot, self.lease.token, self.lease.cpu_mode,
-                    power, self.trials() > 0).map(|n| n == 0) != Some(self.lease.calibrating)) {
+                    power, self.can_learn(now, power)).map(|n| n == 0) != Some(self.lease.calibrating)) {
                 self.restore();
                 return;
             }
         }
+        if self.lease.calibrating && self.lease.control && self.lease.until == 0
+            && self.lease.next != 0 && now >= self.lease.next
+            && !self.lease.pair.ready(self.lease.handle, self.lease.cpu_mode) {
+            self.restore();
+            self.lease.cooldown = now + 120000;
+            return;
+        }
         self.lease.step(now);
         if self.lease.count != before {
             if self.lease.calibrating {
-                self.used = self.used.saturating_add(1);
-                if self.used >= 6 { self.calibration = false; }
+                self.charge_trial(now);
             }
             let app_name = if self.slot < COUNT { APPS[self.slot].1 }
                 else { label(&self.extra[self.slot-COUNT].name) };

@@ -1,4 +1,4 @@
-# MemoryWatch Lite v0.45.0
+# MemoryWatch Lite v0.46.0
 
 A lightweight Windows assistant written in Rust. It learns your plugged-in and battery routines separately, reduces its own work during quiet periods and tries to restore temporary background priorities during bursts.
 
@@ -6,9 +6,15 @@ A lightweight Windows assistant written in Rust. It learns your plugged-in and b
 
 ## When can an app be optimized automatically?
 
-**Verified only** is the default for changes to other applications. The same app and resource (CPU or memory) need improved comparisons followed by successful returns on at least two separate UTC days in the last 14 days on the current power source. The latest trial must have a successful return, with no flat or adverse return day in the window. A short-term net score of two or more, current pressure and all existing safety checks are also required. A missing return or inconclusive new trial stops automatic repeats. Historical results cannot guarantee future gains.
+Repeated interventions still require verified benefits. The same app and resource (CPU or memory) need improved comparisons followed by successful returns on at least two separate UTC days in the last 14 days on the current power source. The latest trial must have a successful return, with no flat or adverse return day in the window. A short-term net score of two or more, current pressure and all existing safety checks are also required. A missing return or inconclusive new trial stops automatic repeats. Historical results cannot guarantee future gains.
 
-**Settings → Allow up to 6 trials this session** is optional and off by default. It permits reversible measurements on eligible apps without enough evidence. The budget covers all apps together and toggling the setting does not refill it. An unproven profile can be tried at most once per UTC day while retained. An adverse return blocks even these trials for the remainder of its 14-day window. Status shows the remaining budget. Exit, pause or disabling optimization cancels permission. Without trials, new profiles stay observational. To build new evidence across separate app sessions, enable trials again on another day.
+**Settings → Automatic learning trials** is on by default when monitoring and automatic optimization are enabled. Switch it off to keep only verified interventions. The preference persists. New profiles can be tested without prompts. A maximum of two exploratory changes per monitor session is shared across apps, spaced at least 30 minutes apart. Toggling the setting does not refill the budget. Status shows trials left. Restarting the monitor starts a new session.
+
+An exploratory change requires ongoing pressure, a minimized eligible process, fresh power data, no active heat or battery guard and a successful network endpoint check. Startup observation blocks exploration. The untreated period must be stable, with at most 64 extra process faults and no observed stall. Memory trials need less than 1 MiB drift. CPU trials need at least three responses averaging 32 ms or more. Unproven profiles are limited to one attempt per retained resource per UTC day. Adverse returns or two flat return days block exploration while in the 14-day window. A last adverse short-term result also blocks exploration until that lane expires. Existing exclusions, workload protection and rollback apply.
+
+## Lossless model compression
+
+The Rust monitor stores the transition counters in 168 bytes instead of 576. It expands one row at a time. This saves 408 bytes inside the model. It does not change the Windows memory compressor or rewrite other processes’ pages. [Design, alternatives and sources](COMPRESSION.md)
 
 Power changes never transfer approval. A new success on the other power source starts a fresh positive history for that resource. Upgrading from v0.44 retains cooldowns, negative evidence and counters. Older positive days lack power attribution and must be revalidated. No new timer, service or profile bytes. The monitor’s own energy settings are independent.
 
@@ -24,7 +30,7 @@ Power changes never transfer approval. A new success on the other power source s
 
 **Status** separates the immediate result from the return check. When you reopen the same running window after 3–30 minutes, a retained RAM gain means at least 1 MiB of the original reduction remains. A responsive CPU return means the earlier improvement was followed by replies without a detected stall. It cannot establish lasting CPU savings.
 
-Each day uses the least favorable measured return. Automatic decisions follow the stricter verification rules above. Two flat days impose at least four hours between optional trials.
+The least favorable measured return counts once per UTC intervention day.
 
 The new format reuses the existing 272-byte daily history area. Older builds cannot read the new format.
 
@@ -136,7 +142,7 @@ Exit any older monitor. Download **MemoryWatchLite.exe** to a writable local fol
 
 With **Start at Windows sign-in** enabled, the installed copy defaults to **Auto-update at sign-in**. On first run v0.20 upgrades its recognized older startup entry. From the next sign-in it checks GitHub once about 90 seconds after launch. A newer verified release installs without another prompt. Only MemoryWatch restarts. Turn this off under **Settings → Auto-update at sign-in**. Disabling and re-enabling Windows startup enables automatic updates again.
 
-Portable and manual launches skip automatic checks. Use **Check and update** for a manual check. Upgrade from v0.12 or earlier manually once. The previous release uses its own updater to reach v0.45.0. Subsequent updates use the same EXE as a short-lived Rust worker with Windows WinHTTP and CNG. It verifies the pinned signature, SHA-256 digest and EXE version. An up-to-date check downloads just the manifest. Automatic checks are silent and retry next sign-in if offline. The app launches no PowerShell for updates.
+Portable and manual launches skip automatic checks. Use **Check and update** for a manual check. Upgrade from v0.12 or earlier manually once. The previous release uses its own updater to reach v0.46.0. Subsequent updates use the same EXE as a short-lived Rust worker with Windows WinHTTP and CNG. It verifies the pinned signature, SHA-256 digest and EXE version. An up-to-date check downloads just the manifest. Automatic checks are silent and retry next sign-in if offline. The app launches no PowerShell for updates.
 
 If verification fails the running copy stays in place. If the replacement fails to launch or exits during startup, the helper attempts to restore the previous copy. If startup remains uncertain, it leaves the backup beside the EXE. Exit Live before recovering a backup manually. No update service, scheduled task or periodic network check is installed.
 
@@ -254,6 +260,6 @@ Windows decides which pages to reclaim. Reading them back can cause delays. A fo
 
 Changes are saved at first observation, about every five minutes during switching or energy learning and on normal exit. On load, weights halve per full week since the last save. Records at least 30 days old are ignored. Predictions require the destination to be observed again this session. Turning learning off erases the summary and pauses monitoring and automatic optimization until you turn it on again. **Monitor memory hints** controls the monitor's own memory priority. Upgrading preserves compatible v0.33.0 history. Power profile storage starts with v0.34.0. Relationship pairs and process IDs stay in memory.
 
-The 1–2 MiB design target covers private resident memory. [Measurements](https://github.com/EzerchE/MemoryWatch-Lite/blob/v0.45.0/BENCHMARK.md) describe test conditions and limits. [Developer diagnostics](https://github.com/EzerchE/MemoryWatch-Lite/blob/v0.45.0/DIAGNOSTICS.md) remain in the source repository.
+The 1–2 MiB design target covers private resident memory. [Measurements](https://github.com/EzerchE/MemoryWatch-Lite/blob/v0.46.0/BENCHMARK.md) describe test conditions and limits. [Developer diagnostics](https://github.com/EzerchE/MemoryWatch-Lite/blob/v0.46.0/DIAGNOSTICS.md) remain in the source repository.
 
-[Noncommercial license](https://github.com/EzerchE/MemoryWatch-Lite/blob/v0.45.0/LICENSE) · [Support development](https://buymeacoffee.com/ezerche)
+[Noncommercial license](https://github.com/EzerchE/MemoryWatch-Lite/blob/v0.46.0/LICENSE) · [Support development](https://buymeacoffee.com/ezerche)

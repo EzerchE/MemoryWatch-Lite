@@ -46,7 +46,7 @@ impl Lane {
             let (_, flat, bad) = self.evidence(now);
             if bad != 0 { return None; }
             if rank > 0 && flat == 0 && self.proof == (power | 4) { return Some(rank); }
-            if self.at / 1440 == now / 1440 { return None; }
+            if flat >= 2 || self.last == 3 || self.at / 1440 == now / 1440 { return None; }
         }
         trial.then_some(0)
     }
@@ -125,7 +125,7 @@ pub struct Profiles {
 }
 
 impl Profiles {
-    // Zero is a user-enabled calibration, positive ranks require verified returns.
+    // Zero is a bounded automatic trial, positive ranks require verified returns.
     pub fn permit(&self, slot: usize, token: [u8;16], cpu: bool, power: u8, trial: bool) -> Option<u64> {
         let now = minute();
         let lane = if slot < COUNT {

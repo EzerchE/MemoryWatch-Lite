@@ -6,6 +6,24 @@ Compare matched workloads with and without each change on the same hardware, wit
 
 These are evaluation criteria. Live does not time user actions or collect system-wide disk traces.
 
+## v0.46.0 automatic learning and lossless transition counters
+
+An isolated Rust monitor ran on a live Windows desktop on AC for 120 seconds. The offline sign-in argument simulated startup without a reboot. Eight scans matched 953 process observations. There were 13 foreground switches, two predictions with no hits and one memory pressure event. Startup observation did not settle within the test. The passive trial made no changes to other programs.
+
+| Trial | Mean private resident KiB | Peak sampled KiB | Peak commit KiB | CPU ms |
+|---|---:|---:|---:|---:|
+| Simulated sign-in, 120 s | 1051 | 1556 | 2272 | 453.1 |
+| Visible panel, 50 s within that run | 1124 | 1588 | 2272 | 234.4 |
+| Manual launch, panel closed, 30 s repeat | 1435 | 1444 | 2068 | 15.6 |
+
+CPU averaged 0.38% of one logical processor over 120 seconds. Private resident samples stayed under 2 MiB. Commit is a separate metric and exceeded 2 MiB. The x64 EXE is 242,176 bytes. A separate short-lived updater check took 508 ms with 78.12 ms CPU, 13,052 KiB peak total working set and 2,884 KiB sampled commit. An initial closed-panel sample sequence of 1408, 0 and 528 KiB over 20 seconds included a zero reading. We repeated it rather than infer an improvement.
+
+The first controlled Windows idle process trial restored priority but the measurement windows did not match. The second 35-second trial also returned inconclusive (137) after rollback. This fixture exercises the priority mechanism directly, independently from automatic eligibility.
+
+The Rust transition model occupied 2,632 bytes compared with 3,040 in v0.45. Its count matrix occupies 168 bytes instead of 576. The round-trip tests exercised 19,041 input cases, including repeated inputs. This is a 408-byte structural saving. Working set fluctuated much more. No system-level compression gain is inferred.
+
+Tests exercised default learning permission, persistent opt-out, the trial budget, spacing, fresh power data, control stability and verified returns. Passive desktop tests cannot change external priorities. No natural qualifying trial or multi-day benefit was demonstrated.
+
 ## v0.45.0 verified background optimization
 
 An isolated Rust monitor ran on a live Windows desktop on AC for 120 seconds. The offline sign-in argument simulated startup without a reboot. Five scans matched 375 process observations. The system settled after 32 seconds. There were nine app switches and one memory hint applied to the monitor itself and restored. The passive trial made no changes to other programs.

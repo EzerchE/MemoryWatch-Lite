@@ -4,6 +4,37 @@ const N: usize = 24;
 const GAP: u64 = 300_000;
 type Name = [u8; 64];
 
+// Every transition row has 24 counters with a combined maximum of 32.
+// Unary runs with zero separators need at most 56 bits. The zero row is
+// all zeroes. Expand only the row being read, never the whole table.
+#[derive(Clone, Copy, Default)]
+struct Packed([u8; 7]);
+impl Packed {
+    fn encode(row: [u8; N]) -> Self {
+        let mut bits = 0u64;
+        let mut offset = 0;
+        for count in row {
+            bits |= ((1u64 << count) - 1) << offset;
+            offset += count as u32 + 1;
+        }
+        let mut packed = Self::default();
+        packed.0.copy_from_slice(&bits.to_le_bytes()[..7]);
+        packed
+    }
+    fn decode(self) -> [u8; N] {
+        let mut raw = [0; 8];
+        raw[..7].copy_from_slice(&self.0);
+        let mut bits = u64::from_le_bytes(raw);
+        let mut row = [0; N];
+        for value in &mut row {
+            if bits == 0 { break; }
+            *value = bits.trailing_ones() as u8;
+            bits >>= *value + 1;
+        }
+        row
+    }
+}
+
 pub enum Change {
     Start,
     Same,
@@ -15,7 +46,7 @@ pub struct Model {
     names: [Name; N],
     ids: [u64; N],
     recent: [u64; N],
-    counts: [[u8; N]; N],
+    counts: [Packed; N],
     current: usize, // one-based, zero means no active context
     previous: usize,
     last_wall: u64,
@@ -32,7 +63,7 @@ impl Model {
         self.names.fill([0; 64]);
         self.ids.fill(0);
         self.recent.fill(0);
-        self.counts.fill([0; N]);
+        self.counts.fill(Packed::default());
         self.break_chain();
         self.changes = 0;
         self.forecasts = 0;
@@ -64,9 +95,13 @@ impl Model {
         self.patterns[i] = Default::default();
         self.ids[i] = id;
         self.names[i] = key;
-        self.counts[i].fill(0);
-        for row in &mut self.counts {
-            row[i] = 0;
+        self.counts[i] = Packed::default();
+        for packed in &mut self.counts {
+            let mut row = packed.decode();
+            if row[i] != 0 {
+                row[i] = 0;
+                *packed = Packed::encode(row);
+            }
         }
         if self.previous == i + 1 {
             self.previous = 0;
@@ -78,7 +113,7 @@ impl Model {
         for i in 0..N {
             let row = &mut bytes[i * 32..][..32];
             row[..8].copy_from_slice(&self.ids[i].to_le_bytes());
-            row[8..].copy_from_slice(&self.counts[i]);
+            row[8..].copy_from_slice(&self.counts[i].decode());
         }
     }
     #[cfg(tray)]
@@ -88,9 +123,8 @@ impl Model {
             let row = &bytes[i * 32..][..32];
             self.ids[i] = u64::from_le_bytes(row[..8].try_into().unwrap());
             if row[8..].iter().map(|&v| v as u32).sum::<u32>() <= 32 {
-                for j in 0..N {
-                    self.counts[i][j] = row[j + 8] >> (age / 7).min(7);
-                }
+                let values = core::array::from_fn(|j| row[j + 8] >> (age / 7).min(7));
+                self.counts[i] = Packed::encode(values);
             }
         }
     }
@@ -98,7 +132,7 @@ impl Model {
         if self.previous == 0 {
             return None;
         }
-        let row = &self.counts[self.current.checked_sub(1)?];
+        let row = self.counts[self.current.checked_sub(1)?].decode();
         let total = row.iter().map(|&v| v as u32).sum::<u32>();
         if total < 4 {
             return None;
@@ -169,13 +203,14 @@ impl Model {
         }
         let next = self.index(key);
         if self.current != 0 {
-            let row = &mut self.counts[self.current - 1];
+            let mut row = self.counts[self.current - 1].decode();
             if row.iter().map(|&v| v as u32).sum::<u32>() >= 32 {
                 for v in row.iter_mut() {
                     *v /= 2;
                 }
             }
             row[next] += 1;
+            self.counts[self.current - 1] = Packed::encode(row);
             self.changes += 1;
         }
         self.recent[next] = wall;
@@ -256,6 +291,22 @@ impl Model {
 #[cfg(selftest)]
 #[inline(never)]
 pub fn tests() -> bool {
+    if size_of::<[Packed; N]>() != 168 {return false;}
+    for i in 0..N {
+        for j in 0..N {
+            for n in 0..=32u8 {
+                let mut row = [0;N];
+                row[i] = n;
+                row[j] += 32-n;
+                if Packed::encode(row).decode() != row {return false;}
+            }
+        }
+    }
+    for n in 0..=32 {
+        let mut row = [0;N];
+        for i in 0..n { row[(i*7)%N] += 1; }
+        if Packed::encode(row).decode() != row {return false;}
+    }
     let mut model: Model = unsafe { zeroed() };
     let app = |id: u8| {
         let mut k = [0; 64];
@@ -338,8 +389,8 @@ pub fn tests() -> bool {
         model.observe(app(i as u8), i as u64, i as u64);
     }
     if model.names[0] != app((N + 1) as u8)
-        || model.counts[0] != [0; N]
-        || model.counts[N - 1][0] != 1
+        || model.counts[0].decode() != [0; N]
+        || model.counts[N - 1].decode()[0] != 1
     {
         return false;
     }
