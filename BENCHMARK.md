@@ -6,6 +6,26 @@ Compare matched workloads with and without each change on the same hardware, wit
 
 These are evaluation criteria. Live does not time user actions or collect system-wide disk traces.
 
+## v0.53.0 adaptive check intervals
+
+The isolated v0.52.0 and v0.53.0 monitors ran sequentially on the same live Windows desktop on AC. Both used the same QA launch flags and external sampler. The 120-second runs simulated sign-in and exercised the visible panel without a reboot. The manual runs kept it closed. Other apps received no priority changes.
+
+| Version and trial | Mean private resident KiB | Peak sampled KiB | Peak inside snapshots KiB | Peak sampled commit KiB | CPU ms | Window probes | App switches |
+|---|---:|---:|---:|---:|---:|---:|---:|
+| v0.52.0 sign-in, 120 s | 1288 | 1588 | 1876 | 2600 | 406.25 | 56 | 15 |
+| v0.53.0 sign-in, 120 s | 1418 | 1604 | 1852 | 2276 | 125.00 | 22 | 6 |
+| v0.52.0 manual, 60 s | 1330 | 1500 | 1896 | 2040 | 31.25 | 31 | 6 |
+| v0.53.0 manual, 60 s | 802 | 1416 | 1836 | 2052 | 62.50 | 22 | 0 |
+| v0.53.0 idle, 90 s | 1428 | 1452 | 1864 | 1948 | 0 recorded | 0 | 0 |
+
+Sign-in CPU time averaged 0.34% and 0.10% of one logical processor respectively. Manual CPU time averaged 0.05% and 0.10%. The CPU timer reported no increment in the idle sample despite six energy checks. This cannot establish zero CPU cost. Commit exceeded 2 MiB. The private resident target excludes shared pages and the transient updater. The production EXE is 267,264 bytes. One updater check took 800 ms and 46.88 ms CPU with a peak total working set of 12,988 KiB and 2,788 KiB maximum sampled commit.
+
+The new scheduler extended five routine waits at sign-in, one during manual launch and six during the idle run. No full context pass was skipped on the live desktop. Startup evidence scans differed (six versus three), as did foreground use. The observed CPU differences cannot be attributed solely to the new policy.
+
+A deterministic 120-second QA replay of fast replies, stable RAM, 20% CPU and quiet disk activity passed with 34 probes and 18 full context passes, including 12 lightweight replacements. A fixed two-second probe and four-second analysis schedule would yield 60 and 30. This is an operation count, not a CPU benchmark. Pressure, late samples, slow replies and stall confirmation deadlines were also exercised.
+
+Isolated setup, history, update, rollback and priority checks passed. The normal priority control held throughout. The temporary reduction was restored, but the comparison windows did not match, so no gain was scored.
+
 ## v0.52.0 memory priority comparisons
 
 An isolated Rust monitor ran on a live Windows desktop with a simulated sign-in. No reboot or user app priority changes were needed. The installed monitor and its history were left alone.

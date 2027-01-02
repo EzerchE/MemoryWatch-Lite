@@ -166,6 +166,8 @@ unsafe fn live_loop(
             0 => return 0,
             1 => {
                 let low = !state.pressure;
+                observer.stalls.wake(GetTickCount64());
+                observer.target.wake_discovery();
                 if low {
                     observer.target.tick(&observer.model);
                 } else {

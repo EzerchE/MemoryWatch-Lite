@@ -1,4 +1,10 @@
-# Memory compression in MemoryWatch Lite v0.52
+# Memory compression in MemoryWatch Lite v0.53
+
+## Cost-aware monitoring
+
+A bounded streak tracks routine replies up to 16 ms. Three qualifying checks permit a four-second interval. Five permit replacing one full context pass with a system snapshot when the previous pass was 4.0–4.4 seconds ago. The snapshot must show less than 70% CPU, at most 96 MiB change in free memory and 128 MiB change in commit headroom, with both above reserve. The monitor requires a valid previous trend, two disk samples, recent throughput below 8 MiB/s and no protected workload. The next pass cannot skip again at the same age. The existing nine-second validity gate still rejects delayed samples.
+
+Pressure, pending interventions, recent stalls, expensive paging and suspicious measurements prevent longer waits. Low-memory notifications, service work and rollback deadlines retain their own scheduling. Activity within one window may take up to the idle interval to notice. Foreground and pressure events shorten the routine wait. The frequency policy uses no additional persistent data.
 
 ## Comparing memory priority on return
 

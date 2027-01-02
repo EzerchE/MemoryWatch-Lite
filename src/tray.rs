@@ -373,7 +373,7 @@ impl Tray {
             19=>update::admin_report(w,observer.services.measured,observer.services.hosts),
             500..=505|510..=515=>observer.history.trim(w,item),
             7|400..=419|430..=437=>{observer.target.change(w,item);if !observer.target.enabled(){observer.energy.apply(false);}},
-            8=>{if setup::message(w,loc!("Adaptive Windows assistant. Remembers separate plugged-in and battery usage profiles locally. Automatic changes require two days of verified gains on the current power source. Compares normal and reduced memory priority on matched returns. Volume latency, estimated paging cost, compression CPU, response latency and commit pressure adjust trial timing. Windows manages the page file. Two automatic trials per session. Disable it in Settings. Status > Details shows the last trial and its return outcome when measured. Protects VPN and remote workloads. Checks indirect use and sustained cost before suggesting startup changes. Adapts CPU and memory priority under pressure. Adapts to battery and heat. Native Rust updates at sign-in. Optional sustained service load analysis. See Settings to opt out. Noncommercial use.\n\nSupport development at buymeacoffee.com/ezerche?","Windows için uyarlanabilir performans yardımcısı. Kayıtlı priz ve pil profillerine göre enerji ve tepki süresini dengeler. Otomatik müdahale için aynı güç kaynağında iki gün doğrulanmış fayda gerekir. Benzer dönüşlerde normal ve düşük bellek önceliğini karşılaştırır. Disk gecikmesi, tahmini sayfalama maliyeti, sıkıştırma yükü ve sanal bellek baskısı deneme zamanını belirler. Disk belleğini Windows yönetir. Oturumda iki otomatik deneme. Ayarlar’dan kapatılabilir. Durum > Ayrıntılar son müdahaleyi ve ölçülebildiğinde dönüş sonucunu gösterir. VPN ve uzak erişimi korur. Başlangıç önerilerinde dolaylı kullanımı ve sürekli yükü değerlendirir. Ayarlar üzerinden kapatılabilir. Ticari kullanıma izin verilmez.\n\nGeliştirmeyi buymeacoffee.com/ezerche adresinden desteklemek ister misiniz?"),true){setup::support(w);}},
+            8=>{if setup::message(w,loc!("Adaptive Windows assistant. Remembers separate plugged-in and battery usage profiles locally. Automatic changes require two days of verified gains on the current power source. Adapts checks to recent activity and compares memory priority on return. Volume latency, estimated paging cost, compression CPU, response latency and commit pressure adjust trial timing. Windows manages the page file. Two automatic trials per session. Disable it in Settings. Status > Details shows the last trial and its return outcome when measured. Protects VPN and remote workloads. Checks indirect use and sustained cost before suggesting startup changes. Adapts CPU and memory priority under pressure. Adapts to battery and heat. Native Rust updates at sign-in. Optional sustained service load analysis. See Settings to opt out. Noncommercial use.\n\nSupport development at buymeacoffee.com/ezerche?","Windows için uyarlanabilir performans yardımcısı. Kayıtlı priz ve pil profillerine göre enerji ve tepki süresini dengeler. Otomatik müdahale için aynı güç kaynağında iki gün doğrulanmış fayda gerekir. Kontrol sıklığını etkinliğe uyarlar ve dönüşlerde bellek önceliğini karşılaştırır. Disk gecikmesi, tahmini sayfalama maliyeti, sıkıştırma yükü ve sanal bellek baskısı deneme zamanını belirler. Disk belleğini Windows yönetir. Oturumda iki otomatik deneme. Ayarlar’dan kapatılabilir. Durum > Ayrıntılar son müdahaleyi ve ölçülebildiğinde dönüş sonucunu gösterir. VPN ve uzak erişimi korur. Başlangıç önerilerinde dolaylı kullanımı ve sürekli yükü değerlendirir. Ayarlar üzerinden kapatılabilir. Ticari kullanıma izin verilmez.\n\nGeliştirmeyi buymeacoffee.com/ezerche adresinden desteklemek ister misiniz?"),true){setup::support(w);}},
             _=>{}
         }
         let exit = item == 1 || self.handoff;
@@ -442,26 +442,35 @@ impl Tray {
                 observer
                     .stalls
                     .poll(now, observer.session, &observer.energy);
+                let mut urgent=pressure || observer.target.deadline().is_some()
+                    || observer.hint.deadline().is_some() || observer.energy.mode==2
+                    || observer.target.timing.pause(now) || observer.target.timing.paging(now)==Some(true)
+                    || observer.model.engine.cpu_pressure(now);
                 let ctx = &mut observer.model.engine.context;
                 if observer.stalls.idle {
                     ctx.inactive();
                     observer.graph.interrupt();
                 } else if ctx.due(now) {
-                    observer.signals.update(ctx, observer.session, now);
-                    observer.history.dirty |= observer.target.timing.storage(now,observer.signals.read);
-                    let s = performance::transition();
-                    ctx.sample(s, now);
-                    if ctx.protect(now) {
-                        observer.target.restore();
+                    let s=performance::transition();
+                    let (age,stable)=ctx.stable(s,now);
+                    urgent |= !stable;
+                    if !observer.stalls.thin(age,!urgent) {
+                        observer.signals.update(ctx, observer.session, now);
+                        observer.history.dirty |= observer.target.timing.storage(now,observer.signals.read);
+                        ctx.sample(s, now);
+                        if ctx.protect(now) {
+                            observer.target.restore();
+                        }
+                        let risk = ctx.imminent(s, now);
+                        urgent |= risk || ctx.protect(now) || observer.target.timing.paging(now)==Some(true);
+                        observer.dependencies(now, s.total);
+                        observer
+                            .target
+                            .discover(&observer.model, observer.session, now);
+                        observer
+                            .hint
+                            .update(now, risk || observer.model.should_yield(now, s));
                     }
-                    let risk = ctx.imminent(s, now);
-                    observer.dependencies(now, s.total);
-                    observer
-                        .target
-                        .discover(&observer.model, observer.session, now);
-                    observer
-                        .hint
-                        .update(now, risk || observer.model.should_yield(now, s));
                 }
                 if let Some((w, p, stall)) = observer.stalls.response.take() {
                     observer.target.timing.reply(GetTickCount64(),observer.stalls.latency_ms,stall);
@@ -484,6 +493,8 @@ impl Tray {
                         &mut observer.history,
                     );
                 }
+                observer.stalls.adapt(now,&observer.energy,urgent || observer.target.deadline().is_some()
+                    || observer.hint.deadline().is_some());
                 #[cfg(qa)]
                 panel::trial(self.data.window, observer, pressure, now);
                 panel::refresh(observer, pressure);

@@ -88,6 +88,8 @@ impl Observer {
             return;
         }
         self.stalls.interrupt();
+        self.stalls.wake(GetTickCount64());
+        self.target.wake_discovery();
         let mut pid = 0;
         let mut awake = 0;
         if w != 0

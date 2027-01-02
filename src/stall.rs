@@ -1,5 +1,7 @@
 //! Foreground responsiveness. No window text, input contents or persistent log.
 use super::*;
+#[path="cadence.rs"]
+mod cadence;
 use performance::Snapshot;
 #[link(name = "user32", kind = "raw-dylib")]
 extern "system" {
@@ -43,6 +45,7 @@ fn signals(thread: Option<u64>, cpu: Option<u64>, s: Snapshot) -> u8 {
 }
 #[derive(Default)]
 pub struct Detector {
+    pub cadence:cadence::Cadence,
     due: u64,
     window: H,
     pid: u32,
@@ -210,6 +213,7 @@ impl Detector {
 
 #[cfg(all(qa, stall_probe))]
 pub unsafe fn probe() -> u32 {
+    if !cadence::tests() {return 169;}
     use core::sync::atomic::{AtomicIsize, Ordering::SeqCst};
     static WINDOW: AtomicIsize = AtomicIsize::new(0);
     #[link(name = "kernel32", kind = "raw-dylib")]

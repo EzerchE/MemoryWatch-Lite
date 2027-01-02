@@ -171,6 +171,18 @@ impl Context {
         self.rapid = 0;
         self.reset_trend();
     }
+    #[cfg(tray)]
+    pub fn stable(&self,s:Snapshot,now:u64)->(u64,bool) {
+        let age=now.saturating_sub(self.at);
+        let safe=self.fresh(now) && !self.idle && !self.protect(now) &&
+            !self.commit_risk && self.risk<32 && self.hot==0 &&
+            self.disk_samples>=2 && self.disk_last<8192 &&
+            s.total>0 && s.total==self.last.total && s.available>s.reserve(128) &&
+            s.commit_left>s.reserve(256) && s.available.abs_diff(self.last.available)<=96 &&
+            s.commit_left.abs_diff(self.last.commit_left)<=128 &&
+            s.load(self.last).is_some_and(|p|p<70);
+        (age,safe)
+    }
     pub fn due(&self, now: u64) -> bool {
         self.at == 0 || now.saturating_sub(self.at) >= 4000
     }

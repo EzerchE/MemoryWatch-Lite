@@ -65,6 +65,10 @@ pub unsafe fn transition() -> Snapshot {
     s
 }
 impl Snapshot {
+    #[cfg(stall_probe)]
+    pub fn routine_fixture(now:u64)->Self {
+        Self{total:8000,available:2000,commit_left:3000,kernel:now*10,idle:now*8,..Self::default()}
+    }
     pub fn load(self, old: Self) -> Option<u64> {
         if old.kernel == 0 || self.kernel == 0 {
             return None;

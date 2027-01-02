@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.53.0
+
+- Adapt the existing responsiveness timer to repeated fast replies and idle checks.
+- Skip one expensive context pass only after checking current CPU and memory conditions. Back off empty app discovery scans.
+- Resume faster checks after foreground or pressure changes. Keep stall confirmation and priority restoration deadlines independent.
+
 ## 0.52.0
 
 - Compare normal and temporarily reduced memory priority on matched application returns.

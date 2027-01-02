@@ -1,8 +1,14 @@
-# MemoryWatch Lite v0.52.0
+# MemoryWatch Lite v0.53.0
 
 A lightweight Windows assistant written in Rust. It learns your plugged-in and battery routines separately, reduces its own work during quiet periods and tries to restore temporary background priorities during bursts.
 
 [Download for Windows x64](https://github.com/EzerchE/MemoryWatch-Lite/releases/latest/download/MemoryWatchLite.exe) · [Buy me a coffee](https://buymeacoffee.com/ezerche) · [Türkçe](https://github.com/EzerchE/MemoryWatch-Lite/blob/main/README.tr.md)
+
+## Automatic check intervals
+
+During active use, three consecutive fast window replies without warning signs can stretch routine checks to four seconds. After five, a cheap memory and CPU check can replace one full analysis when the last disk samples were quiet. Full checks normally resume within eight seconds. After two idle polls the next idle check can be 15 seconds away. Repeated empty discovery scans back off from 30 to 60 and then 120 seconds when no tracked process needs observation.
+
+A foreground change or Windows memory pressure transition brings the next routine check forward to within two seconds. Pending stall confirmations and priority restoration have independent deadlines. **Status → Details** shows the current active and idle settings. Short stalls between samples may go unseen. These decisions use session counters and add no timer, service or history record. [Measurements and limits](BENCHMARK.md)
 
 ## Does keeping normal memory priority help?
 
@@ -128,7 +134,7 @@ Checks appear in severity order with text labels. Red indicates critical conditi
 
 ## Plugged-in and battery profiles
 
-Two local profiles track CPU load and app switching pace separately. After four valid active intervals per source, bounded averages adapt to changing habits. Power transitions and long gaps skip the comparison. Unusually rapid switches or high load request early restoration and defer new background priority hints. During quiet periods idle checks may stretch to 8 seconds on AC or 15 on battery. Pending stall confirmations keep their deadlines. The profiles survive normal exit and restart. The status header indicates when a usable profile has been restored. **Details** reports both restored flags and sample counts. If local history is unavailable, the window reports session-only learning.
+Two local profiles track CPU load and app switching pace separately. After four valid active intervals per source, bounded averages adapt to changing habits. Power transitions and long gaps skip the comparison. Unusually rapid switches or high load request early restoration and defer new background priority hints. Repeated quiet idle checks may stretch to 15 seconds on either source. Pending stall confirmations keep their deadlines. The profiles survive normal exit and restart. The status header indicates when a usable profile has been restored. **Details** reports both restored flags and sample counts. If local history is unavailable, the window reports session-only learning.
 
 Quiet mode requires two low-load intervals without switching, or one when idle. The monitor can request EcoQoS for itself. Routine active stall checks move from 2 seconds to 3 on AC or 4 on battery. Service surveys move from 15 minutes to 20 or 30 respectively. Switching apps ends quiet mode. Above the learned average, CPU margins are 12 percentage points on AC and 18 on battery (thresholds bounded to 55–90%). Switching margins are one and two switches per 15 seconds respectively (thresholds bounded to 3–10). Either threshold can trigger protection. Windows power plans stay unchanged.
 
@@ -176,7 +182,7 @@ Exit any older monitor. Download **MemoryWatchLite.exe** to a writable local fol
 
 With **Start at Windows sign-in** enabled, the installed copy defaults to **Auto-update at sign-in**. On first run v0.20 upgrades its recognized older startup entry. From the next sign-in it checks GitHub once about 90 seconds after launch. A newer verified release installs without another prompt. Only MemoryWatch restarts. Turn this off under **Settings → Auto-update at sign-in**. Disabling and re-enabling Windows startup enables automatic updates again.
 
-Portable and manual launches skip automatic checks. Use **Check and update** for a manual check. Upgrade from v0.12 or earlier manually once. The previous release uses its own updater to reach v0.52.0. Subsequent updates use the same EXE as a short-lived Rust worker with Windows WinHTTP and CNG. It verifies the pinned signature, SHA-256 digest and EXE version. An up-to-date check downloads just the manifest. Automatic checks are silent and retry next sign-in if offline. The app launches no PowerShell for updates.
+Portable and manual launches skip automatic checks. Use **Check and update** for a manual check. Upgrade from v0.12 or earlier manually once. The previous release uses its own updater to reach v0.53.0. Subsequent updates use the same EXE as a short-lived Rust worker with Windows WinHTTP and CNG. It verifies the pinned signature, SHA-256 digest and EXE version. An up-to-date check downloads just the manifest. Automatic checks are silent and retry next sign-in if offline. The app launches no PowerShell for updates.
 
 If verification fails the running copy stays in place. If the replacement fails to launch or exits during startup, the helper attempts to restore the previous copy. If startup remains uncertain, it leaves the backup beside the EXE. Exit Live before recovering a backup manually. No update service, scheduled task or periodic network check is installed.
 
@@ -236,7 +242,7 @@ These signals can correlate by chance. They can only suppress an action. A linke
 
 Open **Status → Details** to see the session count and latest incident. The last line for a stall shows the app when available, seconds since detection, resource clues and available RAM at confirmation. **Busy UI** means the window thread used at least 80% of one logical processor. **High CPU** means at least 85% system load. **Low RAM** uses the same 5% reserve described below. These clues can overlap. **Unclear** means no measured signal crossed a threshold or data was unavailable. None establishes a root cause.
 
-With **Learn app switches** on, the monitor sends a [Windows WM_NULL message](https://learn.microsoft.com/en-us/windows/win32/api/winuser/nf-winuser-sendmessagetimeoutw) every two to three seconds during activity. Two 180 ms timeouts on the same foreground window, with a 300 ms pause, count as one episode. After 20 seconds without input it checks the last input time every 5–15 seconds until activity resumes. Pausing learning clears the result and stops probing. No input content, window titles or incident files are collected.
+With **Learn app switches** on, the monitor sends a [Windows WM_NULL message](https://learn.microsoft.com/en-us/windows/win32/api/winuser/nf-winuser-sendmessagetimeoutw) every two to four seconds during activity. Two 180 ms timeouts on the same foreground window, with a 300 ms pause, count as one episode. After 20 seconds without input it checks the last input time every 5–15 seconds until activity resumes. Pausing learning clears the result and stops probing. No input content, window titles or incident files are collected.
 
 Very short stalls between samples, a frozen tab inside a responsive browser and delays in inaccessible windows can go undetected. Probing never changes the app's priority. Browsers remain outside automatic optimization.
 
@@ -294,6 +300,6 @@ Windows decides which pages to reclaim. Reading them back can cause delays. A fo
 
 Changes are saved at first observation, about every five minutes during switching, disk or energy learning and on normal exit. On load, weights halve per full week since the last save. Records at least 30 days old are ignored. Predictions require the destination to be observed again this session. Turning learning off erases the summary and pauses monitoring and automatic optimization until you turn it on again. **Monitor memory hints** controls the monitor's own memory priority. Upgrading preserves compatible v0.33.0 history. Power profile storage starts with v0.34.0. Relationship pairs and process IDs stay in memory.
 
-The 1–2 MiB design target covers private resident memory. [Measurements](https://github.com/EzerchE/MemoryWatch-Lite/blob/v0.52.0/BENCHMARK.md) describe test conditions and limits. [Developer diagnostics](https://github.com/EzerchE/MemoryWatch-Lite/blob/v0.52.0/DIAGNOSTICS.md) remain in the source repository.
+The 1–2 MiB design target covers private resident memory. [Measurements](https://github.com/EzerchE/MemoryWatch-Lite/blob/v0.53.0/BENCHMARK.md) describe test conditions and limits. [Developer diagnostics](https://github.com/EzerchE/MemoryWatch-Lite/blob/v0.53.0/DIAGNOSTICS.md) remain in the source repository.
 
-[Noncommercial license](https://github.com/EzerchE/MemoryWatch-Lite/blob/v0.52.0/LICENSE) · [Support development](https://buymeacoffee.com/ezerche)
+[Noncommercial license](https://github.com/EzerchE/MemoryWatch-Lite/blob/v0.53.0/LICENSE) · [Support development](https://buymeacoffee.com/ezerche)

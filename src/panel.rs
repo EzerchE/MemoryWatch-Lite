@@ -859,7 +859,7 @@ pub unsafe fn details(o: &focus::Observer) {
         "Balance {} | Active checks {} s\n",
         "Denge {} | Etkin denetim {} sn\n",
         mode,
-        o.energy.interval() / 1000
+        o.stalls.cadence.active_ms(o.energy.interval()) / 1000
     );
     let (_, _, _, _, _, _, ac, dc) = o.energy.status(now);
     let _ = local_write!(
@@ -868,7 +868,7 @@ pub unsafe fn details(o: &focus::Observer) {
         "Profil örnekleri (en çok 12) | Priz {} | Pil {} | Boşta denetim {} sn\n",
         ac,
         dc,
-        o.energy.idle_ms() / 1000
+        o.stalls.cadence.idle_ms(o.energy.idle_ms()) / 1000
     );
     let _ = local_write!(
         t,

@@ -106,6 +106,8 @@ impl Evidence {
 #[derive(Default)]
 pub(super) struct Survey {
     due: u64,
+    empty:u8,
+    routine:u64,
     evidence: [Evidence; SLOTS],
     automatic: u32,
     pub rounds: u32,
@@ -219,6 +221,10 @@ pub(super) unsafe fn family_ok(id: u32, require_shell: bool) -> bool {
     clean
 }
 impl Target {
+    pub fn wake_discovery(&mut self) {
+        self.survey.empty=0;
+        self.survey.due=self.survey.due.min(self.survey.routine);
+    }
     pub fn discovery(&self) -> (u32, u32, u32, u32) {
         let s = &self.survey;
         (s.rounds, s.windows, s.matches, s.qualified)
@@ -241,6 +247,7 @@ impl Target {
             return;
         }
         self.survey.due = now + 30000;
+        self.survey.routine=self.survey.due;
         if model.engine.context.protect(now) {
             self.reset_discovery();
             return;
@@ -331,6 +338,11 @@ impl Target {
                 }
             }
         }
+        // Only back off when no candidate needs its 30-second evidence sequence.
+        if found==0 && self.survey.matches==0 && self.seen.iter().all(|s|s.id==0) {
+            self.survey.empty=(self.survey.empty+1).min(3);
+            self.survey.due=now+match self.survey.empty {3=>120000,2=>60000,_=>30000};
+        } else {self.survey.empty=0;}
         // Re-evaluate already present pressure without adding a timer.
         if self.seen.iter().any(|s| s.id != 0) {
             self.tick(model)
