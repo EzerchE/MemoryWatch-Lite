@@ -1,4 +1,4 @@
-//! Fixed application slots only. Transient discoveries never inherit another process's results.
+//! Independent built-in slots and bounded installation identities.
 use super::*;
 use benefit::ResultKind;
 
@@ -55,6 +55,8 @@ impl Lane {
 
 #[derive(Default)]
 pub struct Profiles {
+    installed: [Installed; DYNAMIC],
+    dynamic_loaded: usize,
     lanes: [[Lane; 2]; COUNT],
     pub dirty: bool,
     restored: u32,
@@ -102,9 +104,14 @@ impl Profiles {
             if app.iter().any(|l| l.live(now)) { learned += 1; }
             blocked += app.iter().filter(|l| l.bonus(now).is_none()).count();
         }
+        let dynamic = self.installed.iter().filter(|a| a.lanes.iter().any(|l| l.live(now))).count();
+        for app in &self.installed {
+            blocked += app.lanes.iter().filter(|l| l.bonus(now).is_none()).count();
+        }
         let _ = local_write!(t, "App profiles {} | Restored {} | Paused actions {}",
             "Uygulama profili {} | Yüklenen {} | Bekleyen işlem {}",
-            learned, self.restored.count_ones(), blocked);
+            learned + dynamic, self.restored.count_ones() as usize + self.dynamic_loaded, blocked);
+        let _ = local_write!(t, " | Dynamic {}/8", " | Dinamik {}/8", dynamic);
         if self.last_slot > 0 {
             let _ = write!(t, " | {}", APPS[self.last_slot - 1].1);
         }
@@ -176,4 +183,132 @@ pub fn tests() -> bool {
     if b.allows(app,false,60000) || !b.valid(app,false,60000) {return false;}
     b.active = false;
     !b.valid(app,false,60000)
+}
+
+const DYNAMIC: usize = 8;
+pub const EXTRA_BYTES: usize = 32 * DYNAMIC;
+
+#[derive(Default, Clone, Copy)]
+struct Installed {
+    token: identity_key::Token,
+    lanes: [Lane; 2],
+}
+
+impl Installed {
+    fn latest(&self) -> u32 { self.lanes[0].at.max(self.lanes[1].at) }
+    fn replaceable(&self, now: u32) -> bool {
+        self.lanes.iter().all(|l| l.bonus(now).is_some())
+    }
+}
+
+impl Profiles {
+    pub fn save_dynamic(&self, data: &mut [u8]) {
+        let now = minute();
+        data.fill(0);
+        for (app, b) in self.installed.iter().zip(data.chunks_exact_mut(32)) {
+            if !app.lanes.iter().any(|l| l.live(now)) { continue; }
+            b[..16].copy_from_slice(&app.token);
+            for (l, row) in app.lanes.iter().zip(b[16..].chunks_exact_mut(8)) {
+                if l.live(now) {
+                    row[..4].copy_from_slice(&l.at.to_le_bytes());
+                    row[4..].copy_from_slice(&[l.wins,l.losses,l.flat,l.last]);
+                }
+            }
+        }
+    }
+
+    pub fn load_dynamic(&mut self, data: &[u8]) {
+        self.installed = Default::default();
+        self.dynamic_loaded = 0;
+        let now = minute();
+        for (app, b) in self.installed.iter_mut().zip(data.chunks_exact(32)) {
+            let key: identity_key::Token = b[..16].try_into().unwrap();
+            if key == [0;16] || data.chunks_exact(32).filter(|r| r[..16] == key).count() != 1 {
+                continue;
+            }
+            for (lane, row) in app.lanes.iter_mut().zip(b[16..].chunks_exact(8)) {
+                let l = Lane {at: u32::from_le_bytes(row[..4].try_into().unwrap()),
+                    wins: row[4], losses: row[5], flat: row[6], last: row[7]};
+                if l.live(now) && l.wins + l.losses + l.flat <= 15
+                    && match l.last {
+                        1 => l.wins > 0,
+                        2 => l.flat > 0,
+                        3 => l.losses > 0,
+                        _ => true,
+                    } {
+                    *lane = l;
+                }
+            }
+            if app.latest() != 0 {
+                app.token = key;
+                self.dynamic_loaded += 1;
+            }
+        }
+    }
+
+    pub fn dynamic_bonus(&self, token: [u8;16], cpu: bool) -> Option<u64> {
+        if token == [0;16] { return None; }
+        let now = minute();
+        if let Some(app) = self.installed.iter().find(|a| a.token == token) {
+            return app.lanes[cpu as usize].bonus(now);
+        }
+        self.installed.iter().any(|a| a.replaceable(now)).then_some(0)
+    }
+
+    pub fn dynamic_record(&mut self, token: [u8;16], cpu: bool, result: ResultKind) {
+        if token == [0;16] {return;}
+        let now = minute();
+        let index = self.installed.iter().position(|a| a.token == token).or_else(|| {
+            self.installed.iter().enumerate().filter(|(_,a)| a.replaceable(now))
+                .min_by_key(|(_,a)| a.latest()).map(|(i,_)| i)
+        });
+        let Some(i) = index else {return;};
+        let app = &mut self.installed[i];
+        if app.token != token {
+            *app = Installed {token, ..Default::default()};
+        }
+        app.lanes[cpu as usize].update(now, result);
+        self.dirty = true;
+    }
+
+    pub fn outcome(&mut self, slot: usize, token: [u8;16], cpu: bool, result: ResultKind) {
+        if slot < COUNT { self.record(slot, cpu, result); }
+        else { self.dynamic_record(token, cpu, result); }
+    }
+}
+
+#[cfg(history_probe)]
+#[inline(never)]
+pub fn dynamic_tests() -> bool {
+    use ResultKind::*;
+    let mut p = Profiles::default();
+    let mut data = [0; EXTRA_BYTES];
+    for i in 1..=8 { p.dynamic_record([i;16],true,Worse); }
+    if p.dynamic_bonus([9;16],true).is_some() || p.dynamic_bonus([0;16],false).is_some() {return false;}
+    p.dynamic_record([9;16],true,Better);
+    p.save_dynamic(&mut data);
+    p.load_dynamic(&data);
+    if p.dynamic_loaded != 8 || p.dynamic_bonus([1;16],true).is_some()
+        || p.dynamic_bonus([1;16],false) != Some(0) {return false;}
+    data[32..48].fill(1);
+    data[64+31] = 99;
+    data[96+24..96+28].copy_from_slice(&(minute() - MONTH).to_le_bytes());
+    p.load_dynamic(&data);
+    if p.dynamic_loaded != 4 || p.dynamic_bonus([1;16],true) != Some(0) {return false;}
+    p.dynamic_record([9;16],false,Flat);
+    p.save_dynamic(&mut data);
+    p.load_dynamic(&data);
+    if p.dynamic_bonus([9;16],false).is_some() || p.dynamic_bonus([9;16],true) != Some(0) {
+        return false;
+    }
+    p.dynamic_record([10;16], true, Better);
+    p.dynamic_record([10;16], true, Better);
+    p.save_dynamic(&mut data);
+    for row in data.chunks_exact_mut(32) {
+        if row[..16] == [10;16] {
+            row[24..28].copy_from_slice(&(minute() - 20).to_le_bytes());
+        }
+    }
+    p.load_dynamic(&data);
+    p.dynamic_bonus([10;16], true) == Some(60) && p.dynamic_bonus([10;16], false) == Some(0)
 }

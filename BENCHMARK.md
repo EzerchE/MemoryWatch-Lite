@@ -6,6 +6,20 @@ Compare matched workloads with and without each change on the same hardware, wit
 
 These are evaluation criteria. Live does not time user actions or collect system-wide disk traces.
 
+## v0.41.0 dynamic application profiles
+
+The isolated monitor ran on a live Windows desktop on AC with the offline sign-in argument. This simulated sign-in without rebooting. During 120 seconds the monitor saw 627 matched process observations in six scans and settled at 78 seconds. Its own memory hint was applied and restored once. No background trial or natural dynamic profile update occurred. No speedup or lasting memory saving is inferred.
+
+| Trial | Mean private resident KiB | Peak sampled KiB | Peak commit KiB | CPU ms |
+|---|---:|---:|---:|---:|
+| Sign-in path, 120 s | 1316 | 1692 | 2248 | 343.8 |
+| Visible panel, 50 s within that run | 1616 | 1692 | 2248 | 171.9 |
+| Manual launch, 20 s | 1416 | 1440 | 2024 | 31.3 |
+
+CPU averaged 0.29% of one logical processor in the longer run. Private resident samples stayed under 2 MiB. The last three samples were unusually low (440–596 KiB), lowering the mean. Commit exceeded 2 MiB. The 224,256-byte EXE also runs a separate short-lived update worker. One manifest check took 826 ms elapsed and 62.5 ms CPU with 13,032 KiB peak total working set and 2,848 KiB sampled commit.
+
+Separate writer and reader processes used the same real QA executable metadata and a controlled adverse CPU outcome. The reader recovered the CPU pause without affecting memory eligibility. Controlled tests exercised different paths with the same file name, changed file identity and timestamps, positive ranking, expired and duplicate records, full-table cooldown protection, migration from v0.40.0 and corruption rejection. A failed first check exposed an inverted flat/adverse counter validation. Both cases passed after correction. The isolated priority restoration test passed. The idle performance comparison lacked a matched context and was skipped.
+
 ## v0.40.0 persistent application profiles and sign-in phases
 
 An isolated monitor observed a live Windows desktop on AC using the offline sign-in argument. This simulates the launch path, without rebooting Windows or changing startup settings. In 120 seconds it recorded a 30-second settling interval and 230 matched process observations across three scans. No sustained CPU or memory episode, slow flag or external intervention occurred. CPU time averaged 0.17% of one logical processor. No startup speedup or energy gain is inferred.

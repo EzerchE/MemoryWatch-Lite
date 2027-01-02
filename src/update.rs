@@ -222,7 +222,7 @@ unsafe fn download(path: &[u16], out: &mut [u8]) -> Result<usize> {
         pos += n as usize;
     }
 }
-unsafe fn digest(b: &[u8]) -> Result<Digest> {
+pub(crate) unsafe fn digest(b: &[u8]) -> Result<Digest> {
     let mut alg = 0;
     if BCryptOpenAlgorithmProvider(&mut alg, wide::<12>("SHA256").as_ptr(), 0, 0) != 0 {
         return Err(24);

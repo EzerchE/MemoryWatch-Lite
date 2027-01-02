@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.41.0
+
+- Restore separate CPU and memory outcomes for up to eight dynamically discovered installations. Bind results to a metadata fingerprint, recheck before trial and protect active cooldowns.
+- Show active dynamic profile counts in Turkish and English. Migrate older records and keep live process identities and per-session exclusions out of the new storage.
+
 ## 0.40.0
 
 - Compare first-minute and later sign-in CPU samples. Restrict trials during slow sign-in to one recent, matching, verified offline candidate.

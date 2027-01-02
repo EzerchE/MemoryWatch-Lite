@@ -28,7 +28,7 @@ extern "system" {
 
 // Restrict generic candidates to installed desktop programs. Reject packaged,
 // shared, OS and common sensitive workloads even if they happen to be idle.
-fn location(path: &[u16], name: &[u8; 64]) -> bool {
+pub(super) fn location(path: &[u16], name: &[u8; 64]) -> bool {
     let n = label(name);
     if index(n).is_some() || !workload::general(n) || stem(path) != Some(*name) {
         return false;

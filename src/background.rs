@@ -1,3 +1,5 @@
+#[path = "identity_key.rs"]
+pub(crate) mod identity_key;
 #[path = "profiles.rs"]
 pub(crate) mod profiles;
 #[path = "recurrence.rs"]
@@ -154,6 +156,7 @@ struct Return {
 // A trial belongs to one verified window. No observations survive a context break.
 #[derive(Default, Clone, Copy)]
 struct Trial {
+    token: [u8; 16],
     start: u64,
     returned: u64,
     mode: usize,
@@ -414,7 +417,7 @@ impl Target {
         // A later verified stall or rebound overrides a favorable short window.
         if active && age <= 8000 && (stall || (matched && a.trial.effect == benefit::ResultKind::Worse))
             && t.effect != benefit::ResultKind::Worse {
-            self.profiles.record(i, t.mode == 1, benefit::ResultKind::Worse);
+            self.profiles.outcome(i, t.token, t.mode == 1, benefit::ResultKind::Worse);
         }
         let scored = a.observe(now, stall);
         if scored {
@@ -656,7 +659,7 @@ impl Target {
                 Unknown => 3,
             }];
             *n = n.saturating_add(1);
-            self.profiles.record(self.slot, self.lease.cpu_mode, effect);
+            self.profiles.outcome(self.slot, self.lease.token, self.lease.cpu_mode, effect);
             self.coach.finish(effect, GetTickCount64());
             t.effect = effect;
         }
@@ -775,7 +778,16 @@ impl Target {
                     CloseHandle(h);
                     continue;
                 };
-                let Some(prior_bonus) = self.profiles.bonus(i, cpu) else {
+                // Resolve file identity only after the live process passes eligibility.
+                let mut token = [0; 16];
+                let prior = if i < COUNT {
+                    self.profiles.bonus(i, cpu)
+                } else {
+                    token = identity_key::token(h, app.born, &self.extra[i-COUNT].name)
+                        .unwrap_or_default();
+                    self.profiles.dynamic_bonus(token, cpu)
+                };
+                let Some(prior_bonus) = prior else {
                     CloseHandle(h);
                     continue;
                 };
@@ -794,6 +806,7 @@ impl Target {
                 best = score;
                 self.opening.choose();
                 self.coach.choose(app, cpu, bonus);
+                self.lease.token = token;
                 self.lease.cpu_mode = cpu;
                 self.lease.light_cpu = cpu && i >= COUNT;
                 self.lease.load = performance::transition();
@@ -841,6 +854,8 @@ impl Target {
                 || !discovery::family_ok(app.id, self.slot >= COUNT)
                 || (self.slot >= COUNT
                     && (self.check_id(self.lease.handle, self.slot, app.id) != Some(app.born)
+                        || identity_key::token(self.lease.handle, app.born,
+                            &self.extra[self.slot-COUNT].name) != Some(self.lease.token)
                         || discovery::private_mib(self.lease.handle).unwrap_or(0)
                             < dynamic::FLOOR))
                 || !discovery::ordinary(self.lease.handle)
@@ -870,6 +885,7 @@ impl Target {
             self.coach.applied();
             self.lease.pending = true;
             self.policy.apps[self.slot].trial = Trial {
+                token: self.lease.token,
                 start: now,
                 owner: app,
                 reference: self.lease.pair.reference(),
@@ -966,6 +982,7 @@ impl CpuLease {
     }
 }
 struct Lease {
+    token: [u8; 16],
     pair: benefit::Pair,
     pending: bool,
     effect: benefit::ResultKind,
