@@ -132,6 +132,9 @@ unsafe fn snapshot(o: &focus::Observer, pressure: bool) -> View {
                     "Temporarily lowered my own memory priority.",
                     "Kendi bellek önceliğimi geçici olarak düşürdüm.",
                 )
+            } else if pressure && e.health.memory.sustained() {
+                l("Sustained pressure. Watching recovery without closing apps.",
+                  "Bellek baskısı sürüyor. Uygulama kapatmadan toparlanmayı izliyorum.")
             } else if pressure && o.hint.disabled {
                 l(
                     "Low memory. Monitor memory hints are disabled.",
@@ -171,6 +174,9 @@ unsafe fn snapshot(o: &focus::Observer, pressure: bool) -> View {
                     "A temporary background priority change is active.",
                     "Geçici arka plan önceliği ayarı etkin.",
                 )
+            } else if busy && e.health.cpu.sustained() {
+                l("Sustained CPU load. Monitoring recovery.",
+                  "İşlemci yükü uzun süredir yüksek. Toparlanmayı izliyorum.")
             } else if busy {
                 l(
                     "Watching high load. No priority change is active.",
@@ -679,6 +685,8 @@ pub unsafe fn details(o: &focus::Observer) {
             let _ = writeln!(t);
         };
     }
+    o.energy.health.describe(&mut t, now);
+    line!();
     o.energy.describe(&mut t, now);
     line!();
     o.graph.describe(&mut t, now);

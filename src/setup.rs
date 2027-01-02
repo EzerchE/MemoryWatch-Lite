@@ -218,6 +218,12 @@ unsafe fn manage(dst: &Path, change: Option<bool>, migrate: bool) -> Option<bool
     .map(|v| v != 0)
 }
 #[inline(never)]
+pub unsafe fn sign_in_launch() -> bool {
+    let p = GetCommandLineW();
+    let cmd = core::slice::from_raw_parts(p, lstrlenW(p) as usize);
+    ends(cmd, AUTO) || ends(cmd, LOCAL)
+}
+#[inline(never)]
 pub unsafe fn automatic(upgrade: bool) -> bool {
     if cfg!(qa) {
         return false;

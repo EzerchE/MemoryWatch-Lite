@@ -137,6 +137,7 @@ impl Trend {
 #[derive(Default)]
 #[cfg_attr(selftest, allow(dead_code))]
 pub struct Energy {
+    pub health: super::health::Health,
     profiles: [Profile; 2],
     changed: bool,
     checkpoint: bool,
@@ -442,7 +443,7 @@ impl Energy {
         }
     }
     #[cfg(tray)]
-    pub unsafe fn refresh(&mut self, now: u64, idle: bool, enabled: bool) {
+    pub unsafe fn refresh(&mut self, now: u64, idle: bool, enabled: bool, pressure: bool) {
         if self.last != 0 && now.saturating_sub(self.last) < 15000 {
             return;
         }
@@ -468,6 +469,7 @@ impl Energy {
         let r = Reading::from_raw(flags, b[0], b[4] as i32, temp);
         let s = performance::transition();
         self.train(r, now, idle, s.load(self.prev).map(|v| v as u32));
+        self.health.sample(now, self.load, (s.total > 0).then_some(s.available), pressure);
         self.prev = s;
         self.record(r, now, idle);
         self.apply(enabled && self.eco());

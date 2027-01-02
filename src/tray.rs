@@ -373,7 +373,7 @@ impl Tray {
             19=>update::admin_report(w,observer.services.measured,observer.services.hosts),
             500..=505|510..=515=>observer.history.trim(w,item),
             7|400..=418|430..=437=>{observer.target.change(w,item);if !observer.target.enabled(){observer.energy.apply(false);}},
-            8=>{if setup::message(w,loc!("Adaptive Windows assistant. Remembers separate plugged-in and battery usage profiles locally. Left-click for live status and actions. Protects VPN and remote workloads. Checks indirect use and sustained cost before suggesting startup changes. Adapts CPU and memory priority under pressure. Adapts to battery and heat. Native Rust updates at sign-in. Optional sustained service load analysis. See Settings to opt out. Noncommercial use.\n\nSupport development at buymeacoffee.com/ezerche?","Windows için uyarlanabilir performans yardımcısı. Kayıtlı priz ve pil profillerine göre enerji ve tepki süresini dengeler. Durum ve önlemler için simgeye sol tıklayın. VPN ve uzak erişimi korur. Başlangıç önerilerinde dolaylı kullanımı ve sürekli yükü değerlendirir. Ayarlar üzerinden kapatılabilir. Ticari kullanıma izin verilmez.\n\nGeliştirmeyi buymeacoffee.com/ezerche adresinden desteklemek ister misiniz?"),true){setup::support(w);}},
+            8=>{if setup::message(w,loc!("Adaptive Windows assistant. Remembers separate plugged-in and battery usage profiles locally. Open Status > Details for sign-in load and sustained CPU and memory events. Protects VPN and remote workloads. Checks indirect use and sustained cost before suggesting startup changes. Adapts CPU and memory priority under pressure. Adapts to battery and heat. Native Rust updates at sign-in. Optional sustained service load analysis. See Settings to opt out. Noncommercial use.\n\nSupport development at buymeacoffee.com/ezerche?","Windows için uyarlanabilir performans yardımcısı. Kayıtlı priz ve pil profillerine göre enerji ve tepki süresini dengeler. Açılış yükü ve uzun süren işlemci ve bellek olayları için Durum > Ayrıntılar bölümünü açın. VPN ve uzak erişimi korur. Başlangıç önerilerinde dolaylı kullanımı ve sürekli yükü değerlendirir. Ayarlar üzerinden kapatılabilir. Ticari kullanıma izin verilmez.\n\nGeliştirmeyi buymeacoffee.com/ezerche adresinden desteklemek ister misiniz?"),true){setup::support(w);}},
             _=>{}
         }
         let exit = item == 1 || self.handoff;
@@ -427,7 +427,7 @@ impl Tray {
             if observer.active() && now >= observer.stalls.deadline() {
                 observer
                     .energy
-                    .refresh(now, observer.stalls.idle, observer.target.enabled());
+                    .refresh(now, observer.stalls.idle, observer.target.enabled(), pressure);
                 observer.save_energy(now);
                 if observer.energy.mode == 2 {
                     observer.target.workload_until = now + 5000;

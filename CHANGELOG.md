@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.36.0
+
+- Summarize peak sampled CPU, minimum available RAM and pressure observations during the first five minutes of a sign-in launch.
+- Count sustained CPU and memory-pressure events independently using existing samples. Show bilingual details and live status. No new timer, background worker or disk log.
+
 ## 0.35.0
 
 - Use per-source CPU and switching history for quiet periods and bursts. Adapt monitor EcoQoS, stall checks and service surveys without changing Windows power plans.

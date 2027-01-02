@@ -6,6 +6,18 @@ Compare matched workloads with and without each change on the same hardware, wit
 
 These are evaluation criteria. Live does not time user actions or collect system-wide disk traces.
 
+## v0.36.0 sign-in and sustained load
+
+A 120-second isolated monitor on a live Windows desktop on battery used the offline sign-in argument. This simulated the launch path, without a reboot or actual login. Eight health samples yielded seven valid startup CPU intervals, no sustained episodes, no detected stalls and no external priority changes. A separate 20-second manual launch produced two health samples and zero startup intervals. The full five-minute cutoff, missing data, streak reset across long gaps and repeat episode counting were tested with controlled inputs. No performance gain or battery life gain is inferred.
+
+| Trial | Mean private resident KiB | Peak sampled KiB | Peak commit KiB | CPU ms |
+|---|---:|---:|---:|---:|
+| Sign-in path, 120 s | 1546 | 1612 | 2236 | 484.4 |
+| Visible panel, 50 s within that run | 1598 | 1612 | 2236 | 265.6 |
+| Manual, 20 s | 1412 | 1436 | 1980 | 15.6 |
+
+The monitor used 0.40% of one logical processor on average in the longer run. Private resident memory stayed below 2 MiB in these samples. Commit exceeded 2 MiB. The final x64 file is 202,240 bytes. A separate transient manifest check took 823 ms elapsed and 15.6 ms CPU with a peak total working set of 13,076 KiB. The isolated idle fixture comparison lacked a matched context and was skipped.
+
 ## v0.35.0 adaptive scheduling and bilingual controls
 
 One 140-second Windows desktop run on AC with an isolated Rust monitor. The native status panel opened without activation around 23 seconds and closed around 98 seconds. The test checks visibility, painting, no minimization and closure. Independent readers sampled the same process.
