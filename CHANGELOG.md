@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.68.0
+
+- Score missed growth and foreground stalls alongside hits and false alarms. Use one reference opportunity per growth streak.
+- Adjust thresholds in both directions from the balance of false alarms and misses, independently per profile and category.
+- Show precision, missed counts and recall for eligible observations. Preserve v0.67.0 calibration while excluding legacy outcomes from these metrics.
+
 ## 0.67.0
 
 - Score sustained private commit growth and 15-second foreground freeze forecasts separately. Skip incomplete observations.

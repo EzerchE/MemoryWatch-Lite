@@ -6,6 +6,22 @@ Compare matched workloads with and without each change on the same hardware, wit
 
 These are evaluation criteria. Live does not time user actions or collect system-wide disk traces.
 
+## v0.68.0 Precision, recall and adaptive thresholds
+
+Read-only Windows desktop QA observer on AC. Panel trials simulated sign-in and requested about 75 seconds of panel display. No restart or deliberate pressure on user applications.
+
+| Run | Mean private resident KiB | Sampled peak KiB | Snapshot peak KiB | GPU query peak KiB | Peak sampled commit KiB | CPU ms |
+|---|---:|---:|---:|---:|---:|---:|
+| 60 s, tray | 1505 | 1544 | 1980 | 1652 | 2140 | 15.625 |
+| 120 s, incomplete panel trial | 1171 | 2140 | 1892 | 2200 | 2872 | 375 |
+| 120 s, panel retry | 1173 | 1556 | 1904 | 1648 | 2464 | 546.875 |
+
+The tray trial was quiet with no foreground probes or group scans. The first panel trial exited with QA code 34, so successful panel display throughout that trial was unverified. Its diagnostic output showed 56 group observations and 41 learning updates. The temporary GPU query peak reached 2.15 MiB. The 1–2 MiB goal is not a hard ceiling. The retry passed the panel check and recorded 54 foreground probes, 42 group observations, 31 learning updates and 9 profiles. None of the trials recorded scored warnings or eligible missed events. Live precision, recall and improvement remain unmeasured.
+
+Controlled Rust checks exercised two false alarms, two misses and two additional misses, moving the growth floor from 64 to 80, back to 64 and then to 48 MiB. A separate sequence of three continuing growth episodes produced two early misses and one timely hit. The two late warnings earned no extra hits. A confirmed stall after two successful probes counted once. Interrupted context, group changes, rolling history, per-profile isolation and v0.67.0 record migration were also tested. These are deterministic fixtures. The matched idle comparison was flat.
+
+The 328.5 KiB executable includes the updater. One separate update check took 62.5 ms CPU over 759 ms, with 13,072 KiB peak total working set and 2,916 KiB sampled commit. The 1–2 MiB target covers private resident memory of the monitor.
+
 ## v0.67.0 Warning precision and adaptive thresholds
 
 Read-only QA observer on a live Windows desktop on AC. The second run simulated sign-in with about 75 seconds of panel display. No reboot or deliberately induced pressure on user apps.

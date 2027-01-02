@@ -310,7 +310,7 @@ impl Model {
         cool_pairs:u32,
         balance:[u32;5],
         gpu_peak_kib:u32,
-        groups:[u32;5],learning:[u32;8],
+        groups:[u32;5],learning:[u32;10],
         timing:(u32,u32,usize,usize,u64,[u32;6]),
         pairs:(u32,u32),
     ) {
@@ -344,7 +344,7 @@ impl Model {
         );
         write(GetStdHandle(-11i32 as u32), &text.buf[..text.len]);
         text.len=0;
-        let _=writeln!(text," cool_matches={} cool_applied={} cool_pairs={} gpu_samples={} gpu_peak={} pressure_mask={} combined={} app_pauses={} gpu_peak_kib={} app_intervals={} app_cpu={} app_gpu={} app_read={} app_ram={} app_gpu_valid={} app_io_valid={} groups={} group_max={} group_mib={} group_fg={} group_gpu={} group_updates={} group_profiles={} group_leaks={} group_risks={} group_growth_scored={} group_growth_hits={} group_freeze_scored={} group_freeze_hits={}",evidence.hot_matches,cool_applied,cool_pairs,balance[0],balance[1],balance[2],balance[3],balance[4],gpu_peak_kib,evidence.load_stats[4],evidence.load_stats[0],evidence.load_stats[1],evidence.load_stats[2],evidence.load_stats[3],evidence.load_stats[5],evidence.load_stats[6],groups[0],groups[1],groups[2],groups[3],groups[4],learning[0],learning[1],learning[2],learning[3],learning[4],learning[5],learning[6],learning[7]);
+        let _=writeln!(text," cool_matches={} cool_applied={} cool_pairs={} gpu_samples={} gpu_peak={} pressure_mask={} combined={} app_pauses={} gpu_peak_kib={} app_intervals={} app_cpu={} app_gpu={} app_read={} app_ram={} app_gpu_valid={} app_io_valid={} groups={} group_max={} group_mib={} group_fg={} group_gpu={} group_updates={} group_profiles={} group_leaks={} group_risks={} group_growth_scored={} group_growth_hits={} group_freeze_scored={} group_freeze_hits={} group_growth_missed={} group_freeze_missed={}",evidence.hot_matches,cool_applied,cool_pairs,balance[0],balance[1],balance[2],balance[3],balance[4],gpu_peak_kib,evidence.load_stats[4],evidence.load_stats[0],evidence.load_stats[1],evidence.load_stats[2],evidence.load_stats[3],evidence.load_stats[5],evidence.load_stats[6],groups[0],groups[1],groups[2],groups[3],groups[4],learning[0],learning[1],learning[2],learning[3],learning[4],learning[5],learning[6],learning[7],learning[8],learning[9]);
         write(GetStdHandle(-11i32 as u32), &text.buf[..text.len]);
     }
 }

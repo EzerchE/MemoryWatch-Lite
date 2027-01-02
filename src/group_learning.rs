@@ -2,15 +2,23 @@
 use super::*;
 const N: usize = 16;
 const BASE: usize = N * 28;
-pub(crate) const BYTES: usize = BASE + N * 4;
+const PRIOR: usize = BASE + N * 4;
+pub(crate) const BYTES: usize = PRIOR + N * 4;
 // Chronological bit queue. One score per episode, last eight completed outcomes.
 #[derive(Default, Clone, Copy)]
 struct Score {
     bits: u8,
+    miss: u8,
+    tracked: u8,
     n: u8,
 }
 impl Score {
     fn push(&mut self, hit: bool) {
+        self.record(hit, false)
+    }
+    fn record(&mut self, hit: bool, missed: bool) {
+        self.miss = (self.miss << 1) | missed as u8;
+        self.tracked = (self.tracked + 1).min(8);
         self.bits = (self.bits << 1) | hit as u8;
         self.n = (self.n + 1).min(8);
     }
@@ -18,14 +26,37 @@ impl Score {
         if n > 8 || (bits as u16) >> n != 0 {
             return Self::default();
         }
-        Self { bits, n }
+        Self {
+            bits,
+            n,
+            ..Self::default()
+        }
     }
     fn hits(self) -> u32 {
         self.bits.count_ones()
     }
-    fn level(self) -> u32 {
-        // Two excess false alarms per level. Keep both original safety floors.
-        (self.n as u32).saturating_sub(2 * self.hits()) / 2
+    fn restore(&mut self, miss: u8, tracked: u8) {
+        if tracked <= self.n && (miss as u16) >> tracked == 0 && miss & self.bits == 0 {
+            self.miss = miss;
+            self.tracked = tracked;
+        }
+    }
+    // Exclude legacy forecasts from displayed metrics. They had no missed-event tracking.
+    fn counts(self) -> (u32, u32, u32) {
+        let hits = (self.bits & ((1u16 << self.tracked) - 1) as u8).count_ones();
+        let missed = self.miss.count_ones();
+        (hits, self.tracked as u32 - hits - missed, missed)
+    }
+    fn level(self) -> i32 {
+        let misses = self.miss.count_ones() as i32;
+        let false_alarms = self.n as i32 - self.hits() as i32 - misses;
+        ((false_alarms - misses) / 2).clamp(-1, 4)
+    }
+    fn mib(self) -> u32 {
+        (64 + 16 * self.level()) as u32
+    }
+    fn ms(self) -> u64 {
+        (40 + 8 * self.level()) as u64
     }
 }
 
@@ -49,6 +80,7 @@ struct Slot {
     seen: bool,
     pending: bool,
     warned: bool,
+    assessed: bool,
 }
 #[derive(Default)]
 pub(crate) struct Engine {
@@ -59,6 +91,7 @@ pub(crate) struct Engine {
     context: Option<(u64, u64, u32)>,
     deadline: u64,
     replies: u8,
+    prior: [u64; 2],
     rising: u8,
     until: u64,
     follow: u64,
@@ -66,7 +99,7 @@ pub(crate) struct Engine {
     pub(super) leak_pid: u32,
     leak: u32,
     #[cfg(qa)]
-    pub stats: [u32; 8],
+    pub stats: [u32; 10],
 }
 fn blend(old: u32, new: u32) -> u32 {
     ((old as u64 * 7 + new as u64 + 4) / 8) as u32
@@ -82,8 +115,16 @@ impl Engine {
             r[24..26].copy_from_slice(&p.cpu.to_le_bytes());
             r[26..].copy_from_slice(&p.count.to_le_bytes());
         }
-        for (p, r) in self.slots.iter().zip(b[BASE..].chunks_exact_mut(4)) {
+        for (p, r) in self.slots.iter().zip(b[BASE..PRIOR].chunks_exact_mut(4)) {
             r.copy_from_slice(&[p.growth.bits, p.growth.n, p.freeze.bits, p.freeze.n]);
+        }
+        for (p, r) in self.slots.iter().zip(b[PRIOR..].chunks_exact_mut(4)) {
+            r.copy_from_slice(&[
+                p.growth.miss,
+                p.growth.tracked,
+                p.freeze.miss,
+                p.freeze.tracked,
+            ]);
         }
     }
     pub fn load(&mut self, b: &[u8], today: u32) {
@@ -115,6 +156,10 @@ impl Engine {
                 count: u16::from_le_bytes(r[26..].try_into().unwrap()),
                 ..Slot::default()
             };
+            if let Some(a) = b.get(PRIOR + i * 4..PRIOR + i * 4 + 4) {
+                p.growth.restore(a[0], a[1]);
+                p.freeze.restore(a[2], a[3]);
+            }
         }
     }
     pub(super) fn start(&mut self) {
@@ -151,6 +196,7 @@ impl Engine {
                 p.last = 0;
                 p.pending = false;
                 p.warned = false;
+                p.assessed = false;
                 p.steps = 0;
                 p.gain = 0;
             }
@@ -177,12 +223,20 @@ impl Engine {
                 && p.members == s.signature
                 && (15000..=45000).contains(&now.wrapping_sub(p.last));
             let delta = s.commit.saturating_sub(p.previous);
-            if core::mem::take(&mut p.pending) && contiguous {
+            // Resolve the first eligible opportunity before evaluating this sample.
+            let resolving = core::mem::take(&mut p.pending) && contiguous;
+            if resolving && p.warned {
                 p.growth.push(delta >= 8);
                 #[cfg(qa)]
                 {
                     self.stats[4] += 1;
                     self.stats[5] += (delta >= 8) as u32;
+                }
+            } else if resolving && !p.warned && delta >= 8 {
+                p.growth.record(false, true);
+                #[cfg(qa)]
+                {
+                    self.stats[8] += 1;
                 }
             }
             if contiguous && delta >= 8 {
@@ -192,7 +246,15 @@ impl Engine {
                     self.follow = now + 135000;
                     self.retry = now + 600000;
                 }
-                let minimum = 64 + 16 * p.growth.level();
+                let minimum = p.growth.mib();
+                let opportunity = p.steps >= 3
+                    && p.gain >= 48
+                    && s.commit.saturating_sub(p.commit) >= 48.max(p.commit / 10);
+                let first = opportunity && !p.assessed;
+                if first {
+                    p.pending = true;
+                    p.assessed = true;
+                }
                 if p.warned
                     || (p.steps >= 3
                         && p.gain >= minimum
@@ -200,7 +262,6 @@ impl Engine {
                 {
                     if !p.warned {
                         p.warned = true;
-                        p.pending = true;
                         #[cfg(qa)]
                         {
                             self.stats[2] += 1;
@@ -213,6 +274,7 @@ impl Engine {
                 }
             } else {
                 p.warned = false;
+                p.assessed = false;
                 p.steps = 0;
                 p.gain = 0;
             }
@@ -255,6 +317,7 @@ impl Engine {
         self.rising = 0;
         self.until = 0;
         self.deadline = 0;
+        self.prior = [0; 2];
         self.replies = 0;
     }
     pub(super) fn finish(&mut self) {
@@ -262,6 +325,7 @@ impl Engine {
             if !p.seen {
                 p.pending = false;
                 p.warned = false;
+                p.assessed = false;
                 p.steps = 0;
                 p.last = 0;
                 p.gain = 0;
@@ -285,6 +349,22 @@ impl Engine {
         if !matches!(self.context,Some((_,_,p)) if p==pid) {
             self.clear_risk();
             return;
+        }
+        // Require a prediction opportunity in the same uninterrupted foreground context.
+        if stall && (self.deadline == 0 || now > self.deadline) {
+            if self.prior[0] != 0 && now.wrapping_sub(self.prior[0]) <= 15000 {
+                self.slots[self.current].freeze.record(false, true);
+                self.dirty = true;
+                #[cfg(qa)]
+                {
+                    self.stats[9] += 1;
+                }
+            }
+            self.clear_risk();
+            return;
+        }
+        if !stall {
+            self.prior = [self.prior[1], now];
         }
         // Recovery ends the precaution immediately. Keep scoring until the horizon.
         if self.deadline != 0 {
@@ -310,10 +390,11 @@ impl Engine {
             return;
         }
         if self.loaded != pid || stall || ms <= 30 {
-            self.clear_risk();
+            self.rising = 0;
+            self.until = 0;
             return;
         }
-        let limit = 40 + 8 * self.slots[self.current].freeze.level() as u64;
+        let limit = self.slots[self.current].freeze.ms();
         if ms >= limit && ms < 80 && ms > prev {
             self.rising = self.rising.saturating_add(1);
             if self.rising == 2 {
@@ -346,30 +427,50 @@ impl Engine {
             n
         );
         for growth in [true, false] {
-            let (mut hits, mut total) = (0, 0);
+            let (mut hits, mut false_alarms, mut missed) = (0, 0, 0);
             for s in &self.slots {
                 let score = if growth { s.growth } else { s.freeze };
-                hits += score.hits();
-                total += score.n as u32;
+                let (h, f, m) = score.counts();
+                hits += h;
+                false_alarms += f;
+                missed += m;
             }
-            if total > 0 {
+            let total = hits + false_alarms;
+            if total + missed > 0 {
                 let label = if growth {
                     loc!("Growth precision", "Büyüme isabeti")
                 } else {
                     loc!("Freeze precision", "Donma isabeti")
                 };
-                let _ = writeln!(t, "{} {}/{} ({}%)", label, hits, total, hits * 100 / total);
+                let _ = write!(t, "{} ", label);
+                if total > 0 {
+                    let _ = write!(t, "{}/{} ({}%)", hits, total, hits * 100 / total);
+                } else {
+                    let _ = write!(t, "—");
+                }
+                let _ = write!(
+                    t,
+                    " | {} {} | {} ",
+                    loc!("Missed", "Kaçan"),
+                    missed,
+                    loc!("Recall", "Yakalama")
+                );
+                if hits + missed > 0 {
+                    let _ = writeln!(t, "{}%", hits * 100 / (hits + missed));
+                } else {
+                    let _ = writeln!(t, "—");
+                }
             }
         }
         if fresh && self.context.is_some() {
             let p = &self.slots[self.current];
-            if p.growth.level() + p.freeze.level() > 0 {
+            if p.growth.level() != 0 || p.freeze.level() != 0 {
                 let _ = writeln!(
                     t,
                     "{} +{} MiB / {} ms",
                     loc!("Foreground thresholds", "Ön plan eşikleri"),
-                    64 + 16 * p.growth.level(),
-                    40 + 8 * p.freeze.level()
+                    p.growth.mib(),
+                    p.freeze.ms()
                 );
             }
         }
@@ -397,6 +498,15 @@ impl Engine {
         }
     }
     #[cfg(qa)]
+    pub fn legacy_scores(&self) -> bool {
+        let p = self.slots[0];
+        p.id == 99
+            && p.growth.bits == 1
+            && p.growth.n == 3
+            && p.growth.counts() == (0, 0, 0)
+            && p.freeze.level() == 2
+    }
+    #[cfg(qa)]
     pub fn migrated(&self) -> bool {
         let p = self.slots[0];
         p.id == 99 && p.commit == 123 && p.growth.n == 0 && p.freeze.n == 0
@@ -406,8 +516,18 @@ impl Engine {
         if seed {
             self.slots[0] = Slot {
                 id: 99,
-                growth: Score { bits: 1, n: 3 },
-                freeze: Score { bits: 0, n: 4 },
+                growth: Score {
+                    bits: 1,
+                    n: 3,
+                    miss: 2,
+                    tracked: 3,
+                },
+                freeze: Score {
+                    bits: 0,
+                    n: 4,
+                    miss: 0,
+                    tracked: 4,
+                },
                 pending: true,
                 day: history::day(),
                 count: 5,
@@ -425,6 +545,7 @@ impl Engine {
             && !p.pending
             && p.growth.bits == 1
             && p.growth.n == 3
+            && p.growth.counts() == (1, 1, 1)
             && p.freeze.level() == 2
             && p.count == 5
             && p.commit == 123
@@ -490,7 +611,7 @@ pub(super) fn tests(e: &mut Engine) -> bool {
     e.reply(9, 114000, 52, 45, false);
     e.reply(9, 115000, 60, 52, false);
     e.reply(9, 116000, 180, 60, true);
-    if e.slots[0].freeze.hits() != 1 || e.slots[0].freeze.level() != 0 {
+    if e.slots[0].freeze.hits() != 1 || e.slots[0].freeze.level() != 1 {
         return false;
     }
     e.reply(9, 117000, 45, 10, false);
@@ -498,6 +619,14 @@ pub(super) fn tests(e: &mut Engine) -> bool {
     e.clear_risk();
     e.reply(9, 119000, 180, 60, true);
     if e.slots[0].freeze.n != 3 {
+        return false;
+    }
+    // Two successful probes allow an unwarned confirmed stall to count once.
+    e.reply(9, 119100, 10, 0, false);
+    e.reply(9, 119200, 10, 10, false);
+    e.reply(9, 119500, 180, 10, true);
+    e.reply(9, 119600, 180, 180, true);
+    if e.slots[0].freeze.counts() != (1, 2, 1) || e.slots[0].freeze.ms() != 40 {
         return false;
     }
     s.signature = 8;
@@ -530,7 +659,55 @@ pub(super) fn tests(e: &mut Engine) -> bool {
     if e.slots[1].pending || e.slots[1].growth.n != 2 {
         return false;
     }
+    // A shadow opportunity can mature into a late warning. Do not score it twice.
+    for cycle in 0..3 {
+        for i in 0..7 {
+            s.commit = 300 + cycle * 15 + 16 * i;
+            e.start();
+            e.observe(456, s, 400000 + (cycle * 7 + i) as u64 * 15000, 40);
+            e.finish();
+            if i == 3 && (e.leak > 0) != (cycle == 2) {
+                return false;
+            }
+        }
+    }
+    if e.slots[2].growth.counts() != (1, 0, 2) || e.slots[2].growth.mib() != 48 {
+        return false;
+    }
+    // A changed membership cancels the unannounced reference opportunity.
+    for i in 0..5 {
+        s.commit = 300 + 16 * i;
+        s.signature = if i == 4 { 12 } else { 11 };
+        e.start();
+        e.observe(789, s, 800000 + i as u64 * 15000, 40);
+        e.finish();
+    }
+    if e.slots[3].growth.n != 0 {
+        return false;
+    }
+    let mut mixed = Score::default();
+    mixed.push(false);
+    mixed.push(false);
+    if mixed.mib() != 80 {
+        return false;
+    }
+    mixed.record(false, true);
+    mixed.record(false, true);
+    if mixed.mib() != 64 || mixed.counts() != (0, 2, 2) {
+        return false;
+    }
+    mixed.record(false, true);
+    mixed.record(false, true);
+    if mixed.mib() != 48 || mixed.ms() != 32 {
+        return false;
+    }
     let mut score = Score::default();
+    for _ in 0..8 {
+        score.record(false, true);
+    }
+    if score.ms() != 32 {
+        return false;
+    }
     for _ in 0..10 {
         score.push(false);
     }
