@@ -1,8 +1,18 @@
-# MemoryWatch Lite v0.68.0
+# MemoryWatch Lite v0.69.0
 
 A lightweight Windows assistant written in Rust. It learns your plugged-in and battery routines separately, reduces its own work during quiet periods and tries to restore temporary background priorities during bursts.
 
 [Download for Windows x64](https://github.com/EzerchE/MemoryWatch-Lite/releases/latest/download/MemoryWatchLite.exe) · [Buy me a coffee](https://buymeacoffee.com/ezerche) · [Türkçe](https://github.com/EzerchE/MemoryWatch-Lite/blob/main/README.tr.md)
+
+## Automatic threshold selection
+
+**Status → Details** shows completed comparisons for the current foreground profile, the category using an F1 choice and the active thresholds. The two counts refer to growth and freezes, respectively. Learning continues locally across restarts.
+
+For each category the monitor scores six possible thresholds against the same observed outcomes. Growth candidates cover 48 to 128 MiB in 16 MiB steps at the first eligible point in a streak. For freezes, two rising replies from 32 through 79 ms during unusual demand start a 15-second comparison. The lower reply determines which latency floors from 32 to 72 ms in 8 ms steps would have warned at that point. The comparison uses existing observations and issues no extra actions. A later live warning can still occur.
+
+Each profile keeps up to 20 completed comparisons per category. Selection needs at least 12 observations spanning two UTC dates with at least three events and three non-events. F1 balances precision and recall. Switching requires an improvement of at least five percentage points over the current threshold. A clear incumbent can also be retained. The eight-outcome adjustment below applies while evidence is insufficient. After 14 days without a completed comparison in a category, its comparison history expires on load or the next valid observation.
+
+Each completed comparison uses four bits for the number of thresholds crossed and whether the event followed. The additional 480 bytes across 16 profiles include selection and date information. Existing v0.68.0 scores are retained. Scores on past observations do not guarantee future accuracy.
 
 ## How reliable are the warnings?
 
@@ -10,9 +20,9 @@ A lightweight Windows assistant written in Rust. It learns your plugged-in and b
 
 - **Growth** is evaluated once per streak. The first opportunity requires three successive increases of at least 8 MiB each, at least 48 MiB total and a rise above baseline of at least 48 MiB and 10%. A further 8 MiB on the next complete sample of the same group counts as continuation. A warning at the opportunity is a hit if growth continues and a false alarm otherwise. Continuation without that warning is a miss, even if a later sample triggers a warning. Caches can also grow this way.
 - **Freeze** requires a confirmed foreground stall within 15 seconds of a forecast. An unwarned stall counts as missed only with two successful probes in the previous 15 seconds in the same observed context. A false alarm requires at least two successful probes during the window and a successful observation at or after its end. Window switches, lost context, excessive gaps and interrupted measurements cancel pending assessments.
-- **Adjustment** uses the last eight scored outcomes per category per profile. Every two more false alarms than misses raise the corresponding floor by 16 MiB or 8 ms. Two more misses than false alarms lower it one step below default. Bounds are 48–128 MiB and 32–72 ms. The relative growth check and independent slow-window protection stay active.
+- **Short-term adjustment** uses the last eight scored outcomes per category per profile. Every two more false alarms than misses raise the corresponding floor by 16 MiB or 8 ms. Two more misses than false alarms lower it one step below default. Bounds are 48–128 MiB and 32–72 ms. The relative growth check and independent slow-window protection stay active.
 
-The monitor reuses existing probes. Events outside observed intervals may go undetected. v0.67.0 results still inform thresholds until they roll off. Displayed metrics start with v0.68.0 because earlier versions did not track misses. The added history costs 64 bytes across all profiles.
+The monitor reuses existing probes. Events outside observed intervals may go undetected. v0.67.0 results still inform thresholds until they roll off. Displayed metrics start with v0.68.0 because earlier versions did not track misses.
 
 ## Early warnings for app groups
 
@@ -22,7 +32,7 @@ By default the monitor looks for three successive increases of at least 8 MiB ea
 
 After four samples, an unusually busy foreground group with elevated CPU, read activity or private resident RAM and two rising replies in the default 40–79 ms range can pause optional work for up to 15 seconds. This is a precaution. Slow responses and actual stalls have separate safeguards.
 
-Up to 16 local profiles share 576 bytes in the history record. They store an unencrypted executable path fingerprint combined with size class and foreground state, day, count and smoothed CPU, read, private resident and commit values. Known paths may be matched. Profiles aged 14 days or more are ignored on load. Member identities, growth streaks and response timings stay in memory.
+Up to 16 local profiles share 1,056 bytes in the history record. They store an unencrypted executable path fingerprint combined with size class and foreground state, day, count and smoothed CPU, read, private resident and commit values. Known paths may be matched. Profiles aged 14 days or more are ignored on load. Member identities, growth streaks and response timings stay in memory.
 
 ## How much does the whole app use?
 
@@ -288,7 +298,7 @@ Exit any older monitor. Download **MemoryWatchLite.exe** to a writable local fol
 
 With **Start at Windows sign-in** enabled, the installed copy defaults to **Auto-update at sign-in**. On first run v0.20 upgrades its recognized older startup entry. From the next sign-in it checks GitHub once about 90 seconds after launch. A newer verified release installs without another prompt. Only MemoryWatch restarts. Turn this off under **Settings → Auto-update at sign-in**. Disabling and re-enabling Windows startup enables automatic updates again.
 
-Portable and manual launches skip automatic checks. Use **Check and update** for a manual check. Upgrade from v0.12 or earlier manually once. The previous release uses its own updater to reach v0.68.0. Subsequent updates use the same EXE as a short-lived Rust worker with Windows WinHTTP and CNG. It verifies the pinned signature, SHA-256 digest and EXE version. An up-to-date check downloads just the manifest. Automatic checks are silent and retry next sign-in if offline. The app launches no PowerShell for updates.
+Portable and manual launches skip automatic checks. Use **Check and update** for a manual check. Upgrade from v0.12 or earlier manually once. The previous release uses its own updater to reach v0.69.0. Subsequent updates use the same EXE as a short-lived Rust worker with Windows WinHTTP and CNG. It verifies the pinned signature, SHA-256 digest and EXE version. An up-to-date check downloads just the manifest. Automatic checks are silent and retry next sign-in if offline. The app launches no PowerShell for updates.
 
 If verification fails the running copy stays in place. If the replacement fails to launch or exits during startup, the helper attempts to restore the previous copy. If startup remains uncertain, it leaves the backup beside the EXE. Exit Live before recovering a backup manually. No update service, scheduled task or periodic network check is installed.
 
@@ -406,6 +416,6 @@ Windows decides which pages to reclaim. Reading them back can cause delays. A fo
 
 Changes are saved at first observation, about every five minutes during switching, disk or energy learning and on normal exit. On load, weights halve per full week since the last save. Records at least 30 days old are ignored. Predictions require the destination to be observed again this session. Turning learning off erases the summary and pauses monitoring and automatic optimization until you turn it on again. **Monitor memory hints** controls the monitor's own memory priority. Upgrading preserves compatible v0.33.0 history. Power profile storage starts with v0.34.0. Relationship pairs and process IDs stay in memory.
 
-The 1–2 MiB design target covers private resident memory. [Measurements](https://github.com/EzerchE/MemoryWatch-Lite/blob/v0.68.0/BENCHMARK.md) describe test conditions and limits. [Developer diagnostics](https://github.com/EzerchE/MemoryWatch-Lite/blob/v0.68.0/DIAGNOSTICS.md) remain in the source repository.
+The 1–2 MiB design target covers private resident memory. [Measurements](https://github.com/EzerchE/MemoryWatch-Lite/blob/v0.69.0/BENCHMARK.md) describe test conditions and limits. [Developer diagnostics](https://github.com/EzerchE/MemoryWatch-Lite/blob/v0.69.0/DIAGNOSTICS.md) remain in the source repository.
 
-[Noncommercial license](https://github.com/EzerchE/MemoryWatch-Lite/blob/v0.68.0/LICENSE) · [Support development](https://buymeacoffee.com/ezerche)
+[Noncommercial license](https://github.com/EzerchE/MemoryWatch-Lite/blob/v0.69.0/LICENSE) · [Support development](https://buymeacoffee.com/ezerche)

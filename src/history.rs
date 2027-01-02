@@ -50,6 +50,7 @@ const V62:usize=V59+16*background::COUNT;
 const GROUPS:usize=V62-4;
 const V66:usize=V62+448;
 const V67:usize=V66+64;
+const V68:usize=V67+64;
 const LEN:usize=V62+evidence::families::BYTES;
 fn intact(b: &[u8]) -> bool {
     let n = b.len();
@@ -66,7 +67,8 @@ fn intact(b: &[u8]) -> bool {
         || (n == V62 && b[..4] == *b"MW62")
         || (n == V66 && b[..4] == *b"MW66")
         || (n == V67 && b[..4] == *b"MW67")
-        || (n == LEN && b[..4] == *b"MW68")
+        || (n == V68 && b[..4] == *b"MW68")
+        || (n == LEN && b[..4] == *b"MW69")
         || (n == V45 && (b[..4] == *b"MW43" || b[..4] == *b"MW45"))
         || (n == OLD && (b[..4] == *b"MW27" || b[..4] == *b"MW30")))
         && checksum(&b[..n - 4]).to_le_bytes() == b[n - 4..]
@@ -401,7 +403,8 @@ impl focus::Observer {
         }
         let ram = ram_mib / 1024;
         let same_device = ram != 0 && ram.to_le_bytes() == b[842..846];
-        let misses=b[..4]==*b"MW68";
+        let ranked=b[..4]==*b"MW69";
+        let misses=ranked || b[..4]==*b"MW68";
         let calibrated_groups=misses || b[..4]==*b"MW67";
         let groups=calibrated_groups || b[..4]==*b"MW66";
         let thermal=groups || b[..4]==*b"MW62";
@@ -415,7 +418,7 @@ impl focus::Observer {
             self.model.load_reuse(&b[REUSE..COMPARE],age);
             if paired {self.target.comparison.load(&b[COMPARE..HEAT]);}
             if thermal {self.target.cooling.feedback.load(&b[COOL..GROUPS]);}
-            if groups {let end=if misses{LEN}else if calibrated_groups{V67}else{V66};self.target.families.learning.load(&b[GROUPS..end-4],today);}
+            if groups {let end=if ranked{LEN}else if misses{V68}else if calibrated_groups{V67}else{V66};self.target.families.learning.load(&b[GROUPS..end-4],today);}
             if calibrated {let end=if compared {V59}else{V57};self.energy.heat.load(&b[HEAT..end-4],today);}
         }
         let returns = trusted || b[..4] == *b"MW43";
@@ -456,9 +459,13 @@ impl focus::Observer {
         if (!h.dirty && !self.target.profiles.dirty) || h.failed {
             return;
         }
-        let mut b = [0; LEN];
+        self.encode_history(now,&mut [0;LEN]);
+    }
+    #[inline(never)]
+    unsafe fn encode_history(&mut self,now:u64,b:&mut [u8;LEN]){
+        let h=&mut self.history;
         h.roll(day());
-        b[..4].copy_from_slice(b"MW68");
+        b[..4].copy_from_slice(b"MW69");
         b[4..8].copy_from_slice(&h.today.to_le_bytes());
         self.model.export(&mut b[8..776]);
         self.target.export(0, &mut b[776..806]);
@@ -487,7 +494,7 @@ impl focus::Observer {
         self.target.profiles.dirty = false;
         let check = checksum(&b[..LEN - 4]);
         b[LEN - 4..].copy_from_slice(&check.to_le_bytes());
-        h.failed = !write_record(&b);
+        h.failed = !write_record(b);
         h.saved = now;
         h.dirty = false;
     }
@@ -696,6 +703,10 @@ unsafe fn verify(o: &mut focus::Observer, a: [u8; 64], b: [u8; 64], raw: &mut [u
     if intact(raw) {return 144;}
     let full=raw;
     full[REUSE]^=1;
+    full[..4].copy_from_slice(b"MW68");
+    let prev=checksum(&full[..V68-4]);
+    full[V68-4..V68].copy_from_slice(&prev.to_le_bytes());
+    if !write_record(&full[..V68]) || !o.restore_history() || !o.target.families.learning.legacy68() {return 168;}
     full[..4].copy_from_slice(b"MW67");
     let prev=checksum(&full[..V67-4]);
     full[V67-4..V67].copy_from_slice(&prev.to_le_bytes());

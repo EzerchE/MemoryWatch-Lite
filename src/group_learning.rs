@@ -3,7 +3,155 @@ use super::*;
 const N: usize = 16;
 const BASE: usize = N * 28;
 const PRIOR: usize = BASE + N * 4;
-pub(crate) const BYTES: usize = PRIOR + N * 4;
+const V68: usize = PRIOR + N * 4;
+pub(crate) const BYTES: usize = V68 + 2 * N * WIDTH;
+// One nibble per completed opportunity. Low bits count thresholds crossed,
+// high bit says whether the event followed. No raw timings or identifiers.
+const WIDTH: usize = 15;
+#[derive(Default, Clone, Copy)]
+struct Comparison {
+    samples: [u8; 10],
+    n: u8,
+    today: u8,
+    day: u16,
+    selected: u8,
+}
+impl Comparison {
+    fn save(&self, b: &mut [u8]) {
+        b[..10].copy_from_slice(&self.samples);
+        b[10] = self.n;
+        b[11] = self.today;
+        b[12..14].copy_from_slice(&self.day.to_le_bytes());
+        b[14] = self.selected;
+    }
+    fn read(b: &[u8], day: u32) -> Self {
+        let c = Self {
+            samples: b[..10].try_into().unwrap(),
+            n: b[10],
+            today: b[11],
+            day: u16::from_le_bytes([b[12], b[13]]),
+            selected: b[14],
+        };
+        if c.n > 20
+            || c.today > c.n
+            || c.selected > 6
+            || (day as u16).wrapping_sub(c.day) >= 14
+            || (0..c.n).any(|i| !(1..=6).contains(&(c.at(i) & 7)))
+        {
+            return Self::default();
+        }
+        c
+    }
+    fn at(&self, i: u8) -> u8 {
+        (self.samples[(i / 2) as usize] >> (4 * (i % 2))) & 15
+    }
+    fn chosen(&self, base: u8) -> u8 {
+        if self.selected == 0 {
+            base
+        } else {
+            self.selected
+        }
+    }
+    fn record(&mut self, crossed: u8, event: bool, day: u32, base: u8) {
+        let d = day as u16;
+        if d.wrapping_sub(self.day) >= 14 {
+            *self = Self::default()
+        }
+        self.today = if d != self.day {
+            1
+        } else {
+            (self.today + 1).min(20)
+        };
+        self.day = d;
+        let mut next = crossed | ((event as u8) << 3);
+        for x in &mut self.samples {
+            let old = *x;
+            *x = (old << 4) | next;
+            next = old >> 4;
+        }
+        self.n = (self.n + 1).min(20);
+        if self.n < 12 || self.n == self.today {
+            self.selected = 0;
+            return;
+        }
+        let mut positives = 0u32;
+        let mut predicted = [0u32; 6];
+        let mut hits = [0u32; 6];
+        for i in 0..self.n {
+            let v = self.at(i);
+            let y = (v >> 3) as u32;
+            positives += y;
+            for k in 0..(v & 7) as usize {
+                predicted[k] += 1;
+                hits[k] += y;
+            }
+        }
+        if positives < 3 || self.n as u32 - positives < 3 {
+            self.selected = 0;
+            return;
+        }
+        // F1 = 2TP/(actual positives + predicted positives). Require five percentage points.
+        let f = |k: usize| 20000 * hits[k] / (positives + predicted[k]);
+        let current = self.chosen(base) as usize - 1;
+        let mut best = current;
+        for k in 0..6 {
+            if f(k) > f(best) || (f(k) == f(best) && k.abs_diff(current) < best.abs_diff(current)) {
+                best = k;
+            }
+        }
+        // Lock a clearly superior incumbent too, so the short window cannot displace it.
+        let decisive = best == current && (0..6).all(|k| k == best || f(best) >= f(k) + 500);
+        if decisive || f(best) >= f(current) + 500 {
+            self.selected = best as u8 + 1;
+        }
+    }
+}
+#[derive(Default)]
+struct Window {
+    first: u8,
+    crossed: u8,
+    end: u64,
+    replies: u8,
+}
+impl Window {
+    // The same initial pair and horizon for all candidates, independent of live alarms.
+    fn sample(
+        &mut self,
+        eligible: bool,
+        now: u64,
+        ms: u64,
+        prev: u64,
+        stall: bool,
+    ) -> Option<(u8, bool)> {
+        if self.end != 0 {
+            if !stall && now <= self.end {
+                self.replies = self.replies.saturating_add(1);
+            }
+            if stall || now >= self.end {
+                let valid = if stall {
+                    now <= self.end
+                } else {
+                    self.replies >= 2
+                };
+                let result = valid.then_some((self.crossed, stall));
+                *self = Self::default();
+                return result;
+            }
+        } else if eligible && !stall && (32..80).contains(&ms) && ms > prev {
+            if self.first != 0 {
+                self.crossed = 1 + (self.first - 32) / 8;
+                self.first = 0;
+                self.end = now + 15000;
+            } else {
+                self.first = ms as u8;
+            }
+        } else {
+            self.first = 0;
+        }
+        None
+    }
+}
+
 // Chronological bit queue. One score per episode, last eight completed outcomes.
 #[derive(Default, Clone, Copy)]
 struct Score {
@@ -52,9 +200,11 @@ impl Score {
         let false_alarms = self.n as i32 - self.hits() as i32 - misses;
         ((false_alarms - misses) / 2).clamp(-1, 4)
     }
+    #[cfg(qa)]
     fn mib(self) -> u32 {
         (64 + 16 * self.level()) as u32
     }
+    #[cfg(qa)]
     fn ms(self) -> u64 {
         (40 + 8 * self.level()) as u64
     }
@@ -75,12 +225,23 @@ struct Slot {
     previous: u32,
     gain: u32,
     steps: u8,
+    growth_cmp: Comparison,
+    freeze_cmp: Comparison,
+    crossed: u8,
     growth: Score,
     freeze: Score,
     seen: bool,
     pending: bool,
     warned: bool,
     assessed: bool,
+}
+impl Slot {
+    fn growth_limit(&self) -> u32 {
+        32 + 16 * self.growth_cmp.chosen((self.growth.level() + 2) as u8) as u32
+    }
+    fn freeze_limit(&self) -> u64 {
+        24 + 8 * self.freeze_cmp.chosen((self.freeze.level() + 2) as u8) as u64
+    }
 }
 #[derive(Default)]
 pub(crate) struct Engine {
@@ -89,6 +250,7 @@ pub(crate) struct Engine {
     loaded: u32,
     current: usize,
     context: Option<(u64, u64, u32)>,
+    window: Window,
     deadline: u64,
     replies: u8,
     prior: [u64; 2],
@@ -99,7 +261,7 @@ pub(crate) struct Engine {
     pub(super) leak_pid: u32,
     leak: u32,
     #[cfg(qa)]
-    pub stats: [u32; 10],
+    pub stats: [u32; 13],
 }
 fn blend(old: u32, new: u32) -> u32 {
     ((old as u64 * 7 + new as u64 + 4) / 8) as u32
@@ -118,13 +280,17 @@ impl Engine {
         for (p, r) in self.slots.iter().zip(b[BASE..PRIOR].chunks_exact_mut(4)) {
             r.copy_from_slice(&[p.growth.bits, p.growth.n, p.freeze.bits, p.freeze.n]);
         }
-        for (p, r) in self.slots.iter().zip(b[PRIOR..].chunks_exact_mut(4)) {
+        for (p, r) in self.slots.iter().zip(b[PRIOR..V68].chunks_exact_mut(4)) {
             r.copy_from_slice(&[
                 p.growth.miss,
                 p.growth.tracked,
                 p.freeze.miss,
                 p.freeze.tracked,
             ]);
+        }
+        for (p, r) in self.slots.iter().zip(b[V68..].chunks_exact_mut(2 * WIDTH)) {
+            p.growth_cmp.save(&mut r[..WIDTH]);
+            p.freeze_cmp.save(&mut r[WIDTH..]);
         }
     }
     pub fn load(&mut self, b: &[u8], today: u32) {
@@ -159,6 +325,11 @@ impl Engine {
             if let Some(a) = b.get(PRIOR + i * 4..PRIOR + i * 4 + 4) {
                 p.growth.restore(a[0], a[1]);
                 p.freeze.restore(a[2], a[3]);
+            }
+            let offset = V68 + i * WIDTH * 2;
+            if let Some(r) = b.get(offset..offset + 2 * WIDTH) {
+                p.growth_cmp = Comparison::read(&r[..WIDTH], today);
+                p.freeze_cmp = Comparison::read(&r[WIDTH..], today);
             }
         }
     }
@@ -205,6 +376,11 @@ impl Engine {
         if p.id != 0 && p.id != id && p.day == day && p.ram >= s.ram {
             return;
         }
+        for c in [&mut p.growth_cmp, &mut p.freeze_cmp] {
+            if c.n != 0 && (day as u16).wrapping_sub(c.day) >= 14 {
+                *c = Comparison::default();
+            }
+        }
         let cpu = s.cpu.min(65535) as u16;
         self.dirty = true;
         if p.id != id || day.wrapping_sub(p.day) >= 14 || p.count == 0 {
@@ -225,6 +401,14 @@ impl Engine {
             let delta = s.commit.saturating_sub(p.previous);
             // Resolve the first eligible opportunity before evaluating this sample.
             let resolving = core::mem::take(&mut p.pending) && contiguous;
+            if resolving {
+                p.growth_cmp
+                    .record(p.crossed, delta >= 8, day, (p.growth.level() + 2) as u8);
+                #[cfg(qa)]
+                {
+                    self.stats[10] += 1;
+                }
+            }
             if resolving && p.warned {
                 p.growth.push(delta >= 8);
                 #[cfg(qa)]
@@ -246,12 +430,14 @@ impl Engine {
                     self.follow = now + 135000;
                     self.retry = now + 600000;
                 }
-                let minimum = p.growth.mib();
+                let minimum = p.growth_limit();
                 let opportunity = p.steps >= 3
                     && p.gain >= 48
                     && s.commit.saturating_sub(p.commit) >= 48.max(p.commit / 10);
                 let first = opportunity && !p.assessed;
                 if first {
+                    p.crossed =
+                        ((p.gain.min(s.commit.saturating_sub(p.commit)) - 32) / 16).min(6) as u8;
                     p.pending = true;
                     p.assessed = true;
                 }
@@ -308,6 +494,11 @@ impl Engine {
         {
             self.stats[0] += 1;
             self.stats[1] = self.count();
+            self.stats[12] = self
+                .slots
+                .iter()
+                .map(|p| (p.growth_cmp.selected != 0) as u32 + (p.freeze_cmp.selected != 0) as u32)
+                .sum();
         }
     }
     fn count(&self) -> u32 {
@@ -316,6 +507,7 @@ impl Engine {
     pub(super) fn clear_risk(&mut self) {
         self.rising = 0;
         self.until = 0;
+        self.window = Window::default();
         self.deadline = 0;
         self.prior = [0; 2];
         self.replies = 0;
@@ -349,6 +541,22 @@ impl Engine {
         if !matches!(self.context,Some((_,_,p)) if p==pid) {
             self.clear_risk();
             return;
+        }
+        if let Some((crossed, hit)) = self.window.sample(
+            self.loaded == pid && self.deadline == 0,
+            now,
+            ms,
+            prev,
+            stall,
+        ) {
+            let p = &mut self.slots[self.current];
+            p.freeze_cmp
+                .record(crossed, hit, p.day, (p.freeze.level() + 2) as u8);
+            self.dirty = true;
+            #[cfg(qa)]
+            {
+                self.stats[11] += 1;
+            }
         }
         // Require a prediction opportunity in the same uninterrupted foreground context.
         if stall && (self.deadline == 0 || now > self.deadline) {
@@ -394,7 +602,7 @@ impl Engine {
             self.until = 0;
             return;
         }
-        let limit = self.slots[self.current].freeze.ms();
+        let limit = self.slots[self.current].freeze_limit();
         if ms >= limit && ms < 80 && ms > prev {
             self.rising = self.rising.saturating_add(1);
             if self.rising == 2 {
@@ -464,13 +672,30 @@ impl Engine {
         }
         if fresh && self.context.is_some() {
             let p = &self.slots[self.current];
-            if p.growth.level() != 0 || p.freeze.level() != 0 {
+            if p.growth_cmp.n + p.freeze_cmp.n > 0 {
+                let _ = writeln!(
+                    t,
+                    "{} {} / {} | {} {}",
+                    loc!("Compared growth / freeze", "Büyüme / donma karşılaştırması"),
+                    p.growth_cmp.n,
+                    p.freeze_cmp.n,
+                    loc!("F1 choice", "F1 seçimi"),
+                    match (p.growth_cmp.selected != 0, p.freeze_cmp.selected != 0) {
+                        (true, true) => loc!("Both", "İkisi de"),
+                        (true, false) => loc!("Growth", "Büyüme"),
+                        (false, true) => loc!("Freeze", "Donma"),
+                        _ => loc!("Learning", "Öğreniyor"),
+                    }
+                );
+            }
+            if p.growth.level() != 0 || p.freeze.level() != 0 || p.growth_cmp.n + p.freeze_cmp.n > 0
+            {
                 let _ = writeln!(
                     t,
                     "{} +{} MiB / {} ms",
                     loc!("Foreground thresholds", "Ön plan eşikleri"),
-                    p.growth.mib(),
-                    p.freeze.ms()
+                    p.growth_limit(),
+                    p.freeze_limit()
                 );
             }
         }
@@ -496,6 +721,11 @@ impl Engine {
                 )
             );
         }
+    }
+    #[cfg(qa)]
+    pub fn legacy68(&self) -> bool {
+        let p = self.slots[0];
+        p.growth.counts() == (1, 1, 1) && p.growth_cmp.n == 0 && p.freeze_cmp.n == 0
     }
     #[cfg(qa)]
     pub fn legacy_scores(&self) -> bool {
@@ -538,10 +768,21 @@ impl Engine {
                 last: 12000,
                 ..Slot::default()
             };
+            for i in 0..16 {
+                self.slots[0].growth_cmp.record(
+                    if i % 2 == 0 { 2 } else { 3 },
+                    i % 2 != 0,
+                    history::day() - 1 + i / 8,
+                    2,
+                );
+            }
             return true;
         }
         let p = self.slots[0];
         p.id == 99
+            && p.growth_cmp.n == 16
+            && p.growth_limit() == 80
+            && p.freeze_cmp.n == 0
             && !p.pending
             && p.growth.bits == 1
             && p.growth.n == 3
@@ -557,6 +798,59 @@ impl Engine {
 }
 #[cfg(qa)]
 pub(super) fn tests(e: &mut Engine) -> bool {
+    let mut c = Comparison::default();
+    for i in 0..20 {
+        c.record(if i % 2 == 0 { 2 } else { 3 }, i % 2 != 0, 40, 2);
+    }
+    if c.selected != 0 {
+        return false;
+    }
+    c.record(2, false, 41, 2);
+    if c.selected != 3 {
+        return false;
+    }
+    for i in 0..20 {
+        c.record(if i % 2 == 0 { 1 } else { 2 }, i % 2 != 0, 42 + i / 10, 2);
+    }
+    if c.selected != 2 || c.n != 20 {
+        return false;
+    }
+    c.record(1, true, 58, 2);
+    if c.n != 1 || c.selected != 0 {
+        return false;
+    }
+    let mut few = Comparison::default();
+    for i in 0..20 {
+        few.record(if i < 2 { 3 } else { 2 }, i < 2, 40 + i / 10, 2);
+    }
+    if few.selected != 0 {
+        return false;
+    }
+    let mut tight = Comparison::default();
+    for i in 0..20 {
+        tight.record(
+            if i < 16 {
+                3
+            } else if i == 16 {
+                2
+            } else {
+                1
+            },
+            i < 16,
+            40 + i / 10,
+            2,
+        );
+    }
+    if tight.selected != 0 {
+        return false;
+    }
+    let mut tied = Comparison::default();
+    for i in 0..16 {
+        tied.record(6, i % 2 == 0, 40 + i / 8, 2);
+    }
+    if tied.selected != 0 {
+        return false;
+    }
     let mut s = Total {
         n: 2,
         signature: 7,
@@ -618,7 +912,7 @@ pub(super) fn tests(e: &mut Engine) -> bool {
     e.reply(9, 118000, 60, 45, false);
     e.clear_risk();
     e.reply(9, 119000, 180, 60, true);
-    if e.slots[0].freeze.n != 3 {
+    if e.slots[0].freeze_cmp.n != 3 || e.slots[0].growth_cmp.n != 1 || e.slots[0].freeze.n != 3 {
         return false;
     }
     // Two successful probes allow an unwarned confirmed stall to count once.
@@ -682,7 +976,7 @@ pub(super) fn tests(e: &mut Engine) -> bool {
         e.observe(789, s, 800000 + i as u64 * 15000, 40);
         e.finish();
     }
-    if e.slots[3].growth.n != 0 {
+    if e.slots[3].growth_cmp.n != 0 || e.slots[3].growth.n != 0 {
         return false;
     }
     let mut mixed = Score::default();

@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.69.0
+
+- Compare six thresholds on matched observations per profile and category. Keep up to 20 results per category across restarts.
+- Select by F1 after sufficient multi-day evidence. Retain the short-term adjustment when evidence is sparse.
+- Show comparison counts, selected categories and current floors in English and Turkish. Preserve v0.68.0 history.
+
 ## 0.68.0
 
 - Score missed growth and foreground stalls alongside hits and false alarms. Use one reference opportunity per growth streak.

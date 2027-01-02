@@ -6,6 +6,21 @@ Compare matched workloads with and without each change on the same hardware, wit
 
 These are evaluation criteria. Live does not time user actions or collect system-wide disk traces.
 
+## v0.69.0 Multi-day threshold selection
+
+Read-only QA observer on a live Windows desktop. The panel test used simulated sign-in with about 75 seconds of panel display. No reboot or induced pressure on user applications.
+
+| Run | Mean private resident KiB | Sampled peak KiB | Snapshot peak KiB | GPU query peak KiB | Peak sampled commit KiB | CPU ms |
+|---|---:|---:|---:|---:|---:|---:|
+| 60 s, tray | 1550 | 1608 | 1976 | 1728 | 2204 | 109.375 |
+| 120 s, panel trial | 1429 | 1728 | 1984 | 1908 | 2480 | 656.25 |
+
+Both trials ran on battery. The tray run observed 15 switches and 31 foreground probes without a group scan. The panel trial recorded 49 probes and 24 group observations, with 15 updates across 8 profiles. No stalls, background interventions or completed threshold comparisons occurred. These short runs establish resource use only. The effect on future field accuracy remains unknown.
+
+Controlled Rust replay used synthetic UTC dates. At the 64 MiB starting floor, equally frequent continuing and flat outcomes all crossed the floor. A floor of 80 MiB separated the two perfectly in that fixture. Selection stayed off during the single-date period and switched to 80 MiB with the second date. After the rolling series changed, it selected 64 MiB. Ties, fewer than three positive cases and a lead below five F1 points did not trigger a switch. The test also checked expiry, context cancellation, window outcomes, profile isolation, a saved 80 MiB choice read by a separate process and migration from MW68. The idle comparison lacked a matching context.
+
+The 333 KiB release executable includes the updater. A separate update check took 156.25 ms CPU over 883 ms with 12,996 KiB peak total working set and 2,852 KiB sampled commit. The resident target measures the monitor's private working set.
+
 ## v0.68.0 Precision, recall and adaptive thresholds
 
 Read-only Windows desktop QA observer on AC. Panel trials simulated sign-in and requested about 75 seconds of panel display. No restart or deliberate pressure on user applications.
