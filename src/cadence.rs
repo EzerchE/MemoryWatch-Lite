@@ -47,13 +47,18 @@ impl Detector {
     // Windows events and foreground changes can shorten an existing wait.
     pub fn wake(&mut self,now:u64) {
         self.cadence.reset();
+        self.context_cost.reset();
         if self.start==0 {self.due=self.due.min(now.saturating_add(2000));}
     }
     fn fast(&self)->bool {
         self.start==0 && self.response.is_some_and(|(_,_,stall)| !stall) && self.latency_ms<=16
     }
     pub fn thin(&mut self,age:u64,stable:bool)->bool {
-        let skip=self.cadence.thin(age,self.fast(),stable);
+        let usual=self.cadence.thin(age,self.fast(),stable);
+        let early=!usual && self.context_cost.costly() && self.cadence.quiet>=3 &&
+            self.fast() && stable && (4000..=4400).contains(&age);
+        if early {self.context_cost.save();}
+        let skip=usual || early;
         #[cfg(qa)]
         if skip {self.cadence.skipped=self.cadence.skipped.saturating_add(1);}
         skip
@@ -105,7 +110,12 @@ pub(super) fn tests()->bool {
     for _ in 0..6 {d.adapt(11000,&e,false);}
     d.latency_ms=32;
     d.adapt(12000,&e,false);
-    d.cadence.quiet==0 && replay()
+    if d.cadence.quiet!=0 || !replay() {return false;}
+    d.cadence.quiet=3;
+    d.latency_ms=0;
+    d.context_cost.mean=700;
+    d.context_cost.force_quiet();
+    d.thin(4000,true) && !d.thin(8000,true) && !d.thin(4000,false) && d.context_cost.saved==1
 }
 
 // Feed the production context gate and scheduler a repeatable active workload.

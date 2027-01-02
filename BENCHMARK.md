@@ -6,6 +6,23 @@ Compare matched workloads with and without each change on the same hardware, wit
 
 These are evaluation criteria. Live does not time user actions or collect system-wide disk traces.
 
+## v0.54.0 CPU costs and thermal sources
+
+Live Windows desktop on AC, isolated QA monitors with a simulated sign-in, no reboot, no stress load and no priority change to user applications. The manual runs were sequential, with different foreground and memory activity.
+
+| Trial | Mean private resident KiB | Sampled peak KiB | Peak inside snapshots KiB | Peak sampled commit KiB | CPU ms | Window probes | Switches |
+|---|---:|---:|---:|---:|---:|---:|---:|
+| v0.53.0 manual, 60 s | 1039 | 1412 | 1876 | 2080 | 140.63 | 24 | 3 |
+| v0.54.0 sign-in with panel, 120 s | 660 | 1408 | 1884 | 2268 | 625.00 | 50 | 3 |
+| v0.54.0 manual, 60 s | 1059 | 1448 | 1868 | 2068 | 62.50 | 31 | 10 |
+| v0.54.0 manual repeat after source-label fix, 60 s | 1104 | 1428 | 1864 | 2072 | 109.38 | 29 | 9 |
+
+The panel run averaged 0.52% of one logical processor. One private working-set sample fell to 12 KiB, so the low mean should not be interpreted as a reduction in required RAM. Commit exceeded 2 MiB. The 263 KiB production EXE and the update worker are separate measurements. One temporary update check took 851 ms and 46.88 ms CPU, with 13,288 KiB peak total working set and 2,900 KiB maximum sampled commit.
+
+At the end of the panel run, smoothed costs in thousands of thread cycles were 9,433 for context and dependency checks, 1,128 for discovery, 3,520 for service completion and 7,924 for thermal queries. These are per-call estimates. Context flagged risk or insufficient evidence in 27 of 27 checks during sign-in and 18 of 18 during the first manual run. Neither run triggered the additional cost-based deferral. The final manual repeat recorded 17 flagged context passes out of 17 and no additional deferral. Differences between runs cannot demonstrate causal CPU savings. Synthetic tests verified cost thresholds, missing and useful signals, single-pass substitution, pressure and deadline guards.
+
+Windows supplied eight high precision readings in the panel run and four in the first manual run. Peak zone values were 68 and 73 °C. A separate v0.53.0 run reached 94 °C. These are zone readings, with no attribution to CPU cores or to application behavior. A QA power event initially cleared the source indicator before a replacement reading. The fix retains that indicator until the next probe. After rebuilding, tests/thermal.ps1 -RequireStandard passed with a real standard counter and simulated absence of both counters. The tests posted power messages only to the isolated window. Multi-zone parsing, missing data and malformed lengths were also tested. No second physical machine or actual power transition was tested.
+
 ## v0.53.0 adaptive check intervals
 
 The isolated v0.52.0 and v0.53.0 monitors ran sequentially on the same live Windows desktop on AC. Both used the same QA launch flags and external sampler. The 120-second runs simulated sign-in and exercised the visible panel without a reboot. The manual runs kept it closed. Other apps received no priority changes.

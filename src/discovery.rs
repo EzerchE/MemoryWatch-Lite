@@ -221,6 +221,12 @@ pub(super) unsafe fn family_ok(id: u32, require_shell: bool) -> bool {
     clean
 }
 impl Target {
+    pub fn tune_discovery(&mut self,now:u64,meter:&mut cost::Meter) {
+        if self.survey.empty==2 && meter.costly() && self.survey.due==now+60000 {
+            self.survey.due=now+120000;
+            meter.save();
+        }
+    }
     pub fn wake_discovery(&mut self) {
         self.survey.empty=0;
         self.survey.due=self.survey.due.min(self.survey.routine);

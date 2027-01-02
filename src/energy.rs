@@ -20,9 +20,18 @@ extern "system" {
     fn GetSystemPowerStatus(s: *mut u32) -> i32;
 }
 
+#[cfg(all(tray,qa))]
+pub unsafe fn test_zone()->u16 {
+    let mut v=[0u16;2];
+    if setup::GetEnvironmentVariableW(tray::wide::<24>("MWL_ZONE_TEST").as_ptr(),v.as_mut_ptr(),2)==1 {
+        return v[0].saturating_sub(48);
+    }
+    0
+}
+
 // One PERF_MULTIPLE_INSTANCES block, each instance followed by a DWORD value.
 // Validate lengths and alignment before consuming the next record. Never read names.
-fn decode(b: &[u32]) -> Option<u32> {
+fn decode(b: &[u32],standard:bool) -> Option<u32> {
     if b.len() < 18
         || b[0] as usize != b.len() * 4
         || b[1] != 1
@@ -48,9 +57,12 @@ fn decode(b: &[u32]) -> Option<u32> {
         if bytes < 12 || bytes % 8 != 0 {
             return None;
         }
-        let dk = *b.get(i + 2)?;
-        if (2732..=4032).contains(&dk) {
-            high = high.max(dk - 2732)
+        let raw = *b.get(i + 2)?;
+        // Counter 0 reports whole kelvin, counter 3 reports tenths of kelvin.
+        if standard && (274..=403).contains(&raw) {
+            high=high.max((raw-273)*10);
+        } else if !standard && (2733..=4032).contains(&raw) {
+            high=high.max(raw-2732);
         }
         i += (bytes / 4) as usize;
     }
@@ -58,29 +70,44 @@ fn decode(b: &[u32]) -> Option<u32> {
 }
 #[cfg(tray)]
 #[inline(never)]
-unsafe fn zone() -> u32 {
+unsafe fn zone(standard:bool) -> u32 {
+    #[cfg(qa)]
+    match test_zone() {
+        1 if !standard=>return 0,
+        2=>return 0,
+        _=>{}
+    }
     let mut q = 0;
     if PerfOpenQueryHandle(0, &mut q) != 0 {
         return 0;
     }
     // Thermal Zone Information, counter 3 (High Precision Temperature), all zones.
     let mut id = [
-        0x52bc5412, 0x449cdac2, 0x4496c28b, 0x6bfe8838, 0, 48, 3, 0xffffffff, 0, 0, 42, 0,
+        0x52bc5412, 0x449cdac2, 0x4496c28b, 0x6bfe8838, 0, 48, if standard {0} else {3}, 0xffffffff, 0, 0, 42, 0,
     ];
     let mut buf = [0u64; 256];
     let mut used = 0;
-    let ok = PerfAddCounters(q, id.as_mut_ptr(), 48) == 0
-        && id[4] == 0
-        && PerfQueryCounterData(q, buf.as_mut_ptr().cast(), 2048, &mut used) == 0;
-    PerfCloseQueryHandle(q);
-    if !ok || used > 2048 || used % 8 != 0 {
-        return 0;
+    let mut ptr=buf.as_mut_ptr().cast::<u32>();
+    let mut cap=2048;
+    let mut status=if PerfAddCounters(q,id.as_mut_ptr(),48)==0 && id[4]==0 {
+        PerfQueryCounterData(q,ptr,cap,&mut used)
+    } else {1};
+    // PERF returns ERROR_NOT_ENOUGH_MEMORY and the required byte count.
+    let mut extra=core::ptr::null_mut();
+    if status==8 && (2049..=16384).contains(&used) {
+        cap=used;
+        extra=pool_alloc(0,cap as usize,0x3000,4);
+        if !extra.is_null() {
+            ptr=extra.cast();
+            status=PerfQueryCounterData(q,ptr,cap,&mut used);
+        }
     }
-    decode(core::slice::from_raw_parts(
-        buf.as_ptr().cast(),
-        used as usize / 4,
-    ))
-    .unwrap_or(0)
+    PerfCloseQueryHandle(q);
+    let value=if status==0 && used<=cap && used%8==0 {
+        decode(core::slice::from_raw_parts(ptr,used as usize/4),standard).unwrap_or(0)
+    } else {0};
+    if !extra.is_null() {VirtualFree(extra as usize,0,0x8000);}
+    value
 }
 
 #[derive(Clone, Copy, Default)]
@@ -151,6 +178,16 @@ pub struct Energy {
     pub adapted: u32,
     last: u64,
     missing_until: u64,
+    #[cfg(tray)]
+    pub sensor:u8,
+    #[cfg(tray)]
+    pub thermal_cost:cost::Meter,
+    #[cfg(tray)]
+    pub power_events:u32,
+    #[cfg(tray)]
+    event_at:u64,
+    #[cfg(tray)]
+    reprobe:bool,
     reading: Reading,
     drain: [Trend; 2],
     thermal: [Trend; 2],
@@ -444,6 +481,16 @@ impl Energy {
         }
     }
     #[cfg(tray)]
+    pub fn power_event(&mut self,now:u64)->bool {
+        if self.event_at!=0 && now.saturating_sub(self.event_at)<2000 {return false;}
+        self.event_at=now;
+        self.power_events=self.power_events.saturating_add(1);
+        self.missing_until=0;
+        self.reprobe=true;
+        self.thermal_cost.reset();
+        true
+    }
+    #[cfg(tray)]
     pub unsafe fn refresh(&mut self, now: u64, idle: bool, enabled: bool, pressure: bool) {
         if self.last != 0 && now.saturating_sub(self.last) < 15000 {
             return;
@@ -459,9 +506,21 @@ impl Energy {
             b = [0; 8]
         }
         let temp = if now >= self.missing_until {
-            let t = zone();
-            if t == 0 {
-                self.missing_until = now + 300000
+            let start=cost::clock();
+            let mut standard=!core::mem::take(&mut self.reprobe) && self.sensor==2;
+            let mut t=zone(standard);
+            if t==0 {
+                standard=!standard;
+                t=zone(standard);
+            }
+            self.thermal_cost.record(start,t!=0);
+            self.sensor=if t==0 {0} else if standard {2} else {1};
+            if t==0 {
+                let delay=if self.thermal_cost.costly() {
+                    self.thermal_cost.save();
+                    900000
+                } else {300000};
+                self.missing_until=now+delay;
             }
             t
         } else {
@@ -525,6 +584,7 @@ impl Energy {
             );
         }
         if r.zone > 0 {
+            if self.sensor==2 {let _=local_write!(t,"Standard ","Standart ");}
             let _ = local_write!(
                 t,
                 "Zone {}.{} C | ",
@@ -533,7 +593,7 @@ impl Energy {
                 r.zone % 10
             );
         } else {
-            let _ = local_write!(t, "Zone n/a | ", "Isı verisi yok | ");
+            let _ = local_write!(t, "No Windows zone | ", "Windows ısı verisi yok | ");
         }
         let _ = write!(
             t,
@@ -645,11 +705,25 @@ pub fn tests() -> bool {
     b[20] = 4;
     b[21] = 16;
     b[22] = 3312;
-    if decode(&b) != Some(580) {
+    if decode(&b,false) != Some(580) || decode(&b,true).is_some() {
         return false;
     }
+    b[22]=331;
+    if decode(&b,true)!=Some(580) || decode(&b,false).is_some() {return false;}
+    let mut multi=[0u32;30];
+    multi[..24].copy_from_slice(&b);
+    multi[24..].copy_from_slice(&b[18..]);
+    multi[0]=120;
+    multi[14]=72;
+    multi[16]=56;
+    multi[17]=2;
+    multi[28]=350;
+    if decode(&multi,true)!=Some(770) {return false;}
+    multi[22]=0;
+    multi[28]=u32::MAX;
+    if decode(&multi,true).is_some() {return false;}
     b[18] = u32::MAX;
-    if decode(&b).is_some() {
+    if decode(&b,false).is_some() {
         return false;
     }
     let mut e = Energy::default();

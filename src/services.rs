@@ -491,6 +491,7 @@ impl Monitor {
             );
         }
     }
+    pub fn report_valid(&self)->bool {self.report.ready && !self.report.failed}
     pub unsafe fn tick(&mut self, now: u64) {
         if self.due == 0 {
             self.due = now + 20_000;

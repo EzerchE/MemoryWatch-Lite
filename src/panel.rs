@@ -207,8 +207,8 @@ unsafe fn snapshot(o: &focus::Observer, pressure: bool) -> View {
             l("Thermal zone", "Isı bölgesi"),
             if temp == 0 {
                 l(
-                    "No sensor reading. I will retry automatically.",
-                    "Sensör verisi yok. Otomatik olarak tekrar deneyeceğim.",
+                    "Windows zone unavailable. Retrying automatically.",
+                    "Windows ısı verisi yok. Yeniden deneyeceğim.",
                 )
             } else if hot {
                 l(
@@ -796,6 +796,9 @@ pub unsafe fn details(o: &focus::Observer) {
         o.energy.startup.describe(&mut t);
         line!();
     }
+    let d=&o.stalls;
+    let _=local_write!(t,"CPU kcycles | Context {} / Discovery {} / Service {} / Heat {}\n","CPU bin döngü | Bağlam {} / Keşif {} / Hizmet {} / Isı {}\n",
+        d.context_cost.mean,d.discovery_cost.mean,d.service_cost.mean,o.energy.thermal_cost.mean);
     o.target.comparison.describe(&mut t);
     o.target.timing.describe(now,&mut t);
     o.model.forecast_details(&mut t);

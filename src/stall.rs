@@ -46,6 +46,9 @@ fn signals(thread: Option<u64>, cpu: Option<u64>, s: Snapshot) -> u8 {
 #[derive(Default)]
 pub struct Detector {
     pub cadence:cadence::Cadence,
+    pub context_cost:cost::Meter,
+    pub discovery_cost:cost::Meter,
+    pub service_cost:cost::Meter,
     due: u64,
     window: H,
     pid: u32,
@@ -213,7 +216,7 @@ impl Detector {
 
 #[cfg(all(qa, stall_probe))]
 pub unsafe fn probe() -> u32 {
-    if !cadence::tests() {return 169;}
+    if !cadence::tests() || !cost::tests() || !tray::power_tests() {return 169;}
     use core::sync::atomic::{AtomicIsize, Ordering::SeqCst};
     static WINDOW: AtomicIsize = AtomicIsize::new(0);
     #[link(name = "kernel32", kind = "raw-dylib")]

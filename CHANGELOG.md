@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.54.0
+
+- Track CPU cycles and useful results for four types of routine analysis.
+- Defer costly, low-yield checks without changing stall confirmation and restoration deadlines.
+- React to Windows power status and automatic resume events.
+- Support high precision and standard Windows thermal zone readings, with bounded multi-zone queries and automatic retry.
+
 ## 0.53.0
 
 - Adapt the existing responsiveness timer to repeated fast replies and idle checks.

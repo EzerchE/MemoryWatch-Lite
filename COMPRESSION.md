@@ -1,4 +1,19 @@
-# Memory compression in MemoryWatch Lite v0.53
+# Memory compression in MemoryWatch Lite v0.54
+
+## CPU feedback and Windows events
+
+[QueryThreadCycleTime](https://learn.microsoft.com/en-us/windows/win32/api/realtimeapiset/nf-realtimeapiset-querythreadcycletime) measures the calling thread before and after selected work. The displayed cost is thousands of cycles per measured call, rounded up and smoothed with one-quarter weight. Cycles vary with hardware and clock speed. They exclude other threads and are never converted to elapsed time or CPU percent. Missing or regressing counters and deltas above two billion cycles reset the quiet streak.
+
+The monitor requires two consecutive low-yield samples at a smoothed cost of at least 500,000 cycles, or four at 100,000 cycles. These are scheduling heuristics. A new signal resets the streak.
+
+- Context includes dependency analysis. A stable, low-risk pass with a known paging estimate and no new dependency veto can count toward replacing one full pass after three fast replies instead of five. The current lightweight CPU and memory guard still has to pass.
+- Discovery measures completed scans. If two costly scans have no matches or tracked processes and no risk signal, the wait can go directly to 120 seconds. Foreground and pressure events still cancel the extended wait.
+- Service cost covers the final synchronous sampling pass. Stable host counts, valid measurements and less than 750 ms aggregate service CPU without memory pressure can move routine reports to 30 minutes. The paired measurement and manual reports keep their timing.
+- Valid temperature readings always count as useful. Only repeated costly misses may extend the missing-source retry interval.
+
+The hidden tray window receives [power status changes](https://learn.microsoft.com/en-us/windows/win32/power/pbt-apmpowerstatuschange) and [automatic resume](https://learn.microsoft.com/en-us/windows/win32/power/pbt-apmresumeautomatic). The existing message loop coalesces bursts within two seconds, brings routine polling forward, retries sensor discovery on the next eligible energy check and requests restoration of temporary hints. No new subscription or worker is required. Periodic sampling remains necessary because the availability of [ACPI thermal zones](https://learn.microsoft.com/en-us/windows-hardware/drivers/bringup/acpi-defined-devices) depends on OEM implementation. The counter provider may expose neither temperature source.
+
+The monitor reads all instances of Thermal Zone Information counter 3 or counter 0 and reports the highest plausible zone in the selected source. It uses a 2 KiB buffer and permits one temporary allocation up to 16 KiB if [PerfQueryCounterData](https://learn.microsoft.com/en-us/windows/win32/api/perflib/nf-perflib-perfquerycounterdata) requests more space. It does not claim CPU package, GPU or SSD temperature.
 
 ## Cost-aware monitoring
 

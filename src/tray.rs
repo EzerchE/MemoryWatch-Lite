@@ -83,7 +83,20 @@ extern "system" {
     fn PostMessageW(w: H, m: u32, a: usize, b: isize) -> i32;
 }
 static mut TASKBAR: u32 = 0;
+fn power_notice(msg:u32,a:usize)->bool {
+    msg==0x218 && matches!(a,10|18) // power status change or automatic resume
+}
+#[cfg(stall_probe)]
+pub(super) fn power_tests()->bool {
+    let mut e=energy::Energy::default();
+    power_notice(0x218,10) && power_notice(0x218,18) && !power_notice(0x218,4) &&
+    !power_notice(0x8001,10) && e.power_event(1000) && !e.power_event(1200) && e.power_event(3100)
+}
 unsafe extern "system" fn proc(w: H, msg: u32, a: usize, b: isize) -> isize {
+    if power_notice(msg,a) {
+        PostMessageW(w,0x8008,0,0);
+        return 1;
+    }
     if msg == 0x8001 && b == 0x200 {
         PostMessageW(w, 0x8004, 0, 0);
         return 0;
@@ -165,6 +178,12 @@ impl Tray {
             0,
             0,
         );
+        #[cfg(qa)]
+        if w!=0 && energy::test_zone()!=0 {
+            // Only this isolated window. Exercise the event loop and duplicate suppression.
+            PostMessageW(w,0x218,10,0);
+            PostMessageW(w,0x218,18,0);
+        }
         self.data.window = w;
         self.data.size = size_of::<IconData>() as u32;
         self.data.id = 1;
@@ -373,7 +392,7 @@ impl Tray {
             19=>update::admin_report(w,observer.services.measured,observer.services.hosts),
             500..=505|510..=515=>observer.history.trim(w,item),
             7|400..=419|430..=437=>{observer.target.change(w,item);if !observer.target.enabled(){observer.energy.apply(false);}},
-            8=>{if setup::message(w,loc!("Adaptive Windows assistant. Remembers separate plugged-in and battery usage profiles locally. Automatic changes require two days of verified gains on the current power source. Adapts checks to recent activity and compares memory priority on return. Volume latency, estimated paging cost, compression CPU, response latency and commit pressure adjust trial timing. Windows manages the page file. Two automatic trials per session. Disable it in Settings. Status > Details shows the last trial and its return outcome when measured. Protects VPN and remote workloads. Checks indirect use and sustained cost before suggesting startup changes. Adapts CPU and memory priority under pressure. Adapts to battery and heat. Native Rust updates at sign-in. Optional sustained service load analysis. See Settings to opt out. Noncommercial use.\n\nSupport development at buymeacoffee.com/ezerche?","Windows için uyarlanabilir performans yardımcısı. Kayıtlı priz ve pil profillerine göre enerji ve tepki süresini dengeler. Otomatik müdahale için aynı güç kaynağında iki gün doğrulanmış fayda gerekir. Kontrol sıklığını etkinliğe uyarlar ve dönüşlerde bellek önceliğini karşılaştırır. Disk gecikmesi, tahmini sayfalama maliyeti, sıkıştırma yükü ve sanal bellek baskısı deneme zamanını belirler. Disk belleğini Windows yönetir. Oturumda iki otomatik deneme. Ayarlar’dan kapatılabilir. Durum > Ayrıntılar son müdahaleyi ve ölçülebildiğinde dönüş sonucunu gösterir. VPN ve uzak erişimi korur. Başlangıç önerilerinde dolaylı kullanımı ve sürekli yükü değerlendirir. Ayarlar üzerinden kapatılabilir. Ticari kullanıma izin verilmez.\n\nGeliştirmeyi buymeacoffee.com/ezerche adresinden desteklemek ister misiniz?"),true){setup::support(w);}},
+            8=>{if setup::message(w,loc!("Adaptive Windows assistant. Remembers separate plugged-in and battery usage profiles locally. Automatic changes require two days of verified gains on the current power source. Measures CPU cost and adapts checks to activity and available Windows thermal counters. Volume latency, estimated paging cost, compression CPU, response latency and commit pressure adjust trial timing. Windows manages the page file. Two automatic trials per session. Disable it in Settings. Status > Details shows the last trial and its return outcome when measured. Protects VPN and remote workloads. Checks indirect use and sustained cost before suggesting startup changes. Adapts CPU and memory priority under pressure. Adapts to battery and heat. Native Rust updates at sign-in. Optional sustained service load analysis. See Settings to opt out. Noncommercial use.\n\nSupport development at buymeacoffee.com/ezerche?","Windows için uyarlanabilir performans yardımcısı. Kayıtlı priz ve pil profillerine göre enerji ve tepki süresini dengeler. Otomatik müdahale için aynı güç kaynağında iki gün doğrulanmış fayda gerekir. CPU maliyetini ölçer. Kontrol sıklığını etkinliğe ve Windows ısı sayaçlarına uyarlar. Disk gecikmesi, tahmini sayfalama maliyeti, sıkıştırma yükü ve sanal bellek baskısı deneme zamanını belirler. Disk belleğini Windows yönetir. Oturumda iki otomatik deneme. Ayarlar’dan kapatılabilir. Durum > Ayrıntılar son müdahaleyi ve ölçülebildiğinde dönüş sonucunu gösterir. VPN ve uzak erişimi korur. Başlangıç önerilerinde dolaylı kullanımı ve sürekli yükü değerlendirir. Ayarlar üzerinden kapatılabilir. Ticari kullanıma izin verilmez.\n\nGeliştirmeyi buymeacoffee.com/ezerche adresinden desteklemek ister misiniz?"),true){setup::support(w);}},
             _=>{}
         }
         let exit = item == 1 || self.handoff;
@@ -417,10 +436,18 @@ impl Tray {
                 continue;
             }
             if observer.active() && now >= observer.services.due {
+                let start=cost::clock();
+                let old=observer.services.hosts;
                 observer.services.tick(now);
                 // Only space out complete routine reports, never the paired measurement.
                 if observer.services.due == now + 900_000 {
-                    observer.services.due = now + observer.energy.service_ms();
+                    let m=&mut observer.stalls.service_cost;
+                    let svc=&observer.services;
+                    let useful=!svc.report_valid() || old!=svc.hosts || svc.measured==0 || svc.cpu_ms>=750 || pressure;
+                    m.record(start,useful);
+                    let mut wait=observer.energy.service_ms();
+                    if m.costly() && wait<1800000 {wait=1800000; m.save();}
+                    observer.services.due = now + wait;
                 }
                 continue;
             }
@@ -455,6 +482,8 @@ impl Tray {
                     let (age,stable)=ctx.stable(s,now);
                     urgent |= !stable;
                     if !observer.stalls.thin(age,!urgent) {
+                        let start=cost::clock();
+                        let prior=observer.graph.vetoes;
                         observer.signals.update(ctx, observer.session, now);
                         observer.history.dirty |= observer.target.timing.storage(now,observer.signals.read);
                         ctx.sample(s, now);
@@ -464,9 +493,17 @@ impl Tray {
                         let risk = ctx.imminent(s, now);
                         urgent |= risk || ctx.protect(now) || observer.target.timing.paging(now)==Some(true);
                         observer.dependencies(now, s.total);
-                        observer
-                            .target
-                            .discover(&observer.model, observer.session, now);
+                        observer.stalls.context_cost.record(start,urgent || prior!=observer.graph.vetoes ||
+                            now<observer.target.network_until || observer.target.timing.paging(now).is_none());
+                        let scans=observer.target.discovery().0;
+                        let start=cost::clock();
+                        observer.target.discover(&observer.model, observer.session, now);
+                        let (rounds,_,matches,_)=observer.target.discovery();
+                        if scans!=rounds {
+                            let m=&mut observer.stalls.discovery_cost;
+                            m.record(start,matches!=0 || urgent);
+                            observer.target.tune_discovery(now,m);
+                        }
                         observer
                             .hint
                             .update(now, risk || observer.model.should_yield(now, s));
@@ -536,6 +573,15 @@ impl Tray {
             while PeekMessageW(&mut m, 0, 0, 0, 1) != 0 {
                 match m.id {
                     0x12 => return 0,
+                    0x8008 => {
+                        let at=GetTickCount64();
+                        if observer.active() && observer.energy.power_event(at) {
+                            observer.stalls.wake(at);
+                            observer.target.wake_discovery();
+                            observer.target.restore();
+                            observer.hint.restore(at);
+                        }
+                    }
                     0x8006 => {
                         self.update(free(), pressure);
                         panel::show(self.data.window, observer, pressure)

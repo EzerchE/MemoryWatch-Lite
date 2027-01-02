@@ -122,6 +122,8 @@ mod alerts;
 mod background;
 #[cfg(tray)]
 mod benefit;
+#[cfg(tray)]
+mod cost;
 #[cfg(any(tray, selftest))]
 mod energy;
 #[cfg(any(tray, selftest))]
