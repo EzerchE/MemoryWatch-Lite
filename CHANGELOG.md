@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.64.0
+
+- Track recent CPU, GPU, private resident memory and read I/O by process during incident scans. Show leading contributors in English and Turkish.
+- Compare eligible CPU and memory actions under simultaneous pressure. Weight verified outcomes by current demand and protect active GPU or I/O work.
+- Test GPU process attribution, short bursts, identity reuse, evidence expiry and action ranking. No new persistent process identifiers, driver or polling timer.
+
 ## 0.63.0
 
 - Combine CPU, GPU engine running time, system volume read latency, paging and RAM pressure on the existing monitoring schedule.

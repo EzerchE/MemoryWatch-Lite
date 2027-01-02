@@ -8,6 +8,8 @@ mod recurrence;
 mod cooling;
 #[path="balance.rs"]
 mod balance;
+#[path="attribution.rs"]
+pub(crate) mod attribution;
 #[path="pacing.rs"]
 mod pacing;
 #[path="comparison.rs"]
@@ -331,6 +333,7 @@ pub struct Latest {
 
 pub struct Target {
     pub balance:balance::Balance,
+    loads:[attribution::Evidence;SLOTS],
     pub cooling: cooling::Cooling,
     pub latest: Latest,
     coach: recurrence::Coach,
@@ -668,6 +671,7 @@ impl Target {
     }
     pub fn interrupt(&mut self) {
         self.balance.reset();
+        self.loads.fill(Default::default());
         self.cooling.feedback.interrupt();
         self.comparison.cancel();
         self.reset_discovery();
@@ -760,6 +764,7 @@ impl Target {
     pub unsafe fn clear(&mut self) {
         self.restore();
         self.balance.reset();
+        self.loads.fill(Default::default());
         self.cooling.feedback=Default::default();
         self.cooling.applied=0;
         self.survey = Default::default();
@@ -785,6 +790,7 @@ impl Target {
             return false;
         }
         if !self.accepts(i)
+            || self.active_work(i,now)
             || !self.survey.allows(i, now)
             || !self.seen[i].fresh(now)
             || !self.policy.ready(i, now)
@@ -846,7 +852,10 @@ impl Target {
             let context = performance::read();
             let tight = Lease::tight(context);
             let mut best = 0;
-            for offset in 0..SLOTS {
+            // With both pressures present, compare both actions on eligible apps.
+            // Keep the original candidate order and avoid duplicate RAM checks.
+            let rounds=if pressure && tight {2*SLOTS}else{SLOTS};
+            for offset in 0..rounds {
                 let i = (self.cursor + offset) % SLOTS;
                 let prior = self.policy.apps[i].trial;
                 if prior.start != 0 && now.saturating_sub(prior.start) <= 1_800_000 {
@@ -855,7 +864,9 @@ impl Target {
                 if !self.eligible(i, now, model) {
                     continue;
                 }
-                let cpu = self.cpu_allowed(i, now, pressure);
+                let can_cpu=self.cpu_allowed(i,now,pressure);
+                if offset>=SLOTS && !can_cpu {continue;}
+                let cpu=can_cpu && offset<SLOTS;
                 if now < self.ready_at(i,cpu,now) {
                     continue;
                 }
@@ -901,7 +912,9 @@ impl Target {
                     CloseHandle(h);
                     continue;
                 }
-                let score = discovery::score(age, mib, !self.survey.discovered(i)) + bonus + prior_bonus;
+                if offset>=SLOTS && prior_bonus==0 {CloseHandle(h);continue;}
+                let base=discovery::score(age,mib,!self.survey.discovered(i))+bonus;
+                let score=self.utility(i,cpu,prior_bonus,base,now);
                 if self.lease.handle != 0 {
                     if score <= best {
                         CloseHandle(h);
@@ -1325,7 +1338,7 @@ pub unsafe fn probe(t: &mut Target, model: &mut habits::Model) -> u32 {
             return 134;
         }
     }
-    if !balance::tests() || !energy::gpu::tests(&mut t.balance.gpu){return 161;}
+    if !attribution::tests() || !balance::tests() || !energy::gpu::tests(&mut t.balance.gpu){return 161;}
     if !cooling::tests(&mut t.lease) || !recurrence::tests() || !discovery::tests() {
         return 131;
     }

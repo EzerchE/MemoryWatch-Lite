@@ -13,6 +13,8 @@ struct Point {
     mib: u32,
     core: u32,
     growth: u32,
+    reads:u64,
+    trend:background::attribution::Trend,
 }
 
 impl Point {
@@ -74,6 +76,10 @@ impl Hit {
             let _ = local_write!(t, "Insufficient evidence", "Yetersiz veri");
             return;
         }
+        self.name_only(t);
+        self.amount(t,cpu);
+    }
+    fn name_only(&self,t:&mut Text){
         let kind = match self.kind {
             1 => loc!("Service", "Hizmet"),
             2 => loc!("Shared host", "Ortak işlem"),
@@ -85,6 +91,8 @@ impl Hit {
             let _ = write!(t, "{}", if c.is_control() { '?' } else { c });
         }
         if !self.name.contains(&0) { let _ = write!(t, "…"); }
+    }
+    fn amount(&self,t:&mut Text,cpu:bool){
         if cpu {
             let _ = local_write!(t, " ≥{}% of one core", " ≥%{} tek çekirdek", self.score);
         } else {
@@ -111,6 +119,9 @@ fn take_previous(rows:&mut [Point], n:usize, end:&mut usize, current:Point)->Opt
 
 pub struct Monitor {
     hot: Hit,
+    leaders:[Hit;4],
+    #[cfg(qa)]
+    pub load_stats:[u32;7],
     hot_run: u8,
     hot_retry: u64,
     pub hot_matches: u32,
@@ -134,7 +145,7 @@ impl Monitor {
     }
 
     #[inline(never)]
-    unsafe fn collect(&mut self, now: u64) -> [Hit; 2] {
+    unsafe fn collect(&mut self, now: u64, target:&mut background::Target) -> [Hit; 2] {
         self.compression = None;
         let mut best = [Hit::default(); 2];
         let snap = CreateToolhelp32Snapshot(2, 0);
@@ -159,9 +170,30 @@ impl Monitor {
                         let mib = if K32GetProcessMemoryInfo(h, &mut m, m.cb) != 0 {
                             (m.private_ws as u64 / M) as u32
                         } else { u32::MAX };
-                        let mut p = Point { pid: e.pid, born, cpu, mib, ..Default::default() };
+                        let mut io=[0u64;6];
+                        let reads=if GetProcessIoCounters(h,io.as_mut_ptr())!=0{io[3]}else{u64::MAX};
+                        let mut p = Point { pid: e.pid, born, cpu, mib,reads, ..Default::default() };
                         if let Some(old) = take_previous(&mut self.points,n,&mut end,p) {
                             let (c, g) = p.compare(old, dt);
+                            if born!=0 && cpu>=old.cpu && (15000..=45000).contains(&dt){
+                                p.trend=old.trend;
+                                let bytes=if reads==u64::MAX{None}else{reads.checked_sub(old.reads)};
+                                let gpu=target.balance.share(e.pid);
+                                let values=p.trend.advance(dt,p.core,gpu,bytes,mib);
+                                target.observe_load(e.pid,born,values,now);
+                                #[cfg(qa)] {
+                                    self.load_stats[4]+=1;
+                                    self.load_stats[5]+=gpu.is_some() as u32;
+                                    self.load_stats[6]+=bytes.is_some() as u32;
+                                    for k in 0..4 {self.load_stats[k]+=(values[k]>0) as u32;}
+                                }
+                                let flags=target.balance.flags(now);
+                                for k in 0..4{
+                                    if flags & (1<<k)!=0 {
+                                        self.leaders[k].rank(p,values[k] as u32,&e.name,now);
+                                    }
+                                }
+                            }
                             self.matched = self.matched.saturating_add(1);
                             if e.name[..19] == tray::wide::<19>("Memory Compression")
                                 && (15000..=45000).contains(&dt) && cpu >= old.cpu && born != 0 {
@@ -186,7 +218,8 @@ impl Monitor {
         best
     }
 
-    pub unsafe fn tick(&mut self, now: u64, opening: bool, e: &energy::Energy, pressure: bool) {
+    pub unsafe fn tick(&mut self, now: u64, opening: bool, e: &energy::Energy, pressure: bool,target:&mut background::Target) {
+        self.leaders=[Hit::default();4];
         self.meter.sample(now,opening || pressure);
         let flags = [e.load.is_some_and(|v| v >= 85), pressure];
         let sustained = [e.health.cpu.sustained(), e.health.memory.sustained()];
@@ -199,14 +232,15 @@ impl Monitor {
             self.hot_run+=1;
             if self.hot_run==3 { self.hot_retry=now+120000; self.hot_run=0; }
         }
-        if !extra && !opening && !flags[0] && !flags[1] {
+        if !extra && !opening && !flags[0] && !flags[1] && !target.balance.needs_evidence() {
             self.len = 0;
             self.active = flags;
             return;
         }
         if now.saturating_sub(self.last) > 45000 { self.active = [false; 2]; }
-        let mut hits = self.collect(now);
-        let list = if hits.iter().any(|h| h.score > 0) { services::List::get() } else { None };
+        let mut hits = self.collect(now,target);
+        let list = if hits.iter().chain(&self.leaders).any(|h| h.score > 0) { services::List::get() } else { None };
+        for h in &mut self.leaders {h.identify(list.as_ref());}
         for i in 0..2 {
             let h = &mut hits[i];
             h.identify(list.as_ref());
@@ -226,6 +260,17 @@ impl Monitor {
     pub fn hot_candidate(&self, now:u64)->Option<(u32,u64)> {
         self.hot.thermal_id(now)
     }
+    pub fn contributors(&self,t:&mut Text,now:u64){
+        for (k,h) in self.leaders.iter().enumerate(){
+            if h.score==0 || h.kind==0 || now.wrapping_sub(h.at)>45000 {continue;}
+            let label=["CPU","GPU",loc!("Read I/O","Okuma G/Ç"),"RAM"][k];
+            let _=write!(t,"{} · ",label);
+            h.name_only(t);
+            let unit=["%","%"," MiB/s"," MiB"][k];
+            let _=writeln!(t," {}{}{}",if h.score==255 {"≥"}else{"~"},h.score*if k==3{8}else{1},unit);
+        }
+    }
+
     pub fn describe_hot(&self,t:&mut Text,now:u64) {
         if self.hot.score!=0 && now.saturating_sub(self.hot.at)<=45000 {
             let _=local_write!(t,"Possible heat contributor: ","Olası ısı kaynağı: ");

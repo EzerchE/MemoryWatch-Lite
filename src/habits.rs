@@ -343,7 +343,7 @@ impl Model {
         );
         write(GetStdHandle(-11i32 as u32), &text.buf[..text.len]);
         text.len=0;
-        let _=writeln!(text," cool_matches={} cool_applied={} cool_pairs={} gpu_samples={} gpu_peak={} pressure_mask={} combined={} app_pauses={} gpu_peak_kib={}",evidence.hot_matches,cool_applied,cool_pairs,balance[0],balance[1],balance[2],balance[3],balance[4],gpu_peak_kib);
+        let _=writeln!(text," cool_matches={} cool_applied={} cool_pairs={} gpu_samples={} gpu_peak={} pressure_mask={} combined={} app_pauses={} gpu_peak_kib={} app_intervals={} app_cpu={} app_gpu={} app_read={} app_ram={} app_gpu_valid={} app_io_valid={}",evidence.hot_matches,cool_applied,cool_pairs,balance[0],balance[1],balance[2],balance[3],balance[4],gpu_peak_kib,evidence.load_stats[4],evidence.load_stats[0],evidence.load_stats[1],evidence.load_stats[2],evidence.load_stats[3],evidence.load_stats[5],evidence.load_stats[6]);
         write(GetStdHandle(-11i32 as u32), &text.buf[..text.len]);
     }
 }

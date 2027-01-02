@@ -5,6 +5,8 @@ use super::*;
 struct Point {
     key: u64,
     ticks: u64,
+    pid: u32,
+    percent: u8,
 }
 pub(crate) struct Gpu {
     points: [Point; 256],
@@ -20,7 +22,7 @@ struct Node {
     busy: u64,
 }
 
-fn keys(name: &[u8]) -> Option<(u64, u64)> {
+fn keys(name: &[u8]) -> Option<(u32, u64)> {
     let mut hash = 0xcbf29ce484222325u64;
     let mut pid = 0u32;
     let mut split = false;
@@ -31,7 +33,7 @@ fn keys(name: &[u8]) -> Option<(u64, u64)> {
         }
         let x = c[0];
         if x == 0 {
-            return (split && n > 20).then_some((hash ^ (pid as u64).rotate_left(32), hash));
+            return (split && n > 20).then_some((pid, hash));
         }
         if n < 4 {
             if x != b"pid_"[n] {
@@ -56,6 +58,14 @@ fn word(b: &[u8], off: usize) -> Option<usize> {
     Some(u32::from_le_bytes(b.get(off..off + 4)?.try_into().ok()?) as usize)
 }
 impl Gpu {
+    // Keep each process on its busiest engine. Parallel engines are not additive.
+    pub(crate) fn share(&self, pid: u32) -> Option<u8> {
+        self.points[..self.len]
+            .iter()
+            .filter(|p| p.pid == pid)
+            .map(|p| p.percent)
+            .max()
+    }
     pub fn reset(&mut self) {
         self.len = 0;
         self.last = 0;
@@ -97,14 +107,15 @@ impl Gpu {
             if ticks == 0 {
                 continue;
             }
-            let (key, engine) = keys(name)?;
+            let (pid, engine) = keys(name)?;
             if used == self.points.len() {
                 return None;
             }
+            let mut percent = 0;
             // Keep unmatched previous entries in the tail, even when rows reorder.
             if let Some(j) = self.points[used..self.len]
                 .iter()
-                .position(|p| p.key == key)
+                .position(|p| p.pid == pid && p.key == engine)
             {
                 self.points.swap(used, used + j);
                 if let Some(delta) = ticks.checked_sub(self.points[used].ticks) {
@@ -117,6 +128,9 @@ impl Gpu {
                         node.key = engine;
                         count += 1;
                     }
+                    if (15000..=45000).contains(&ms) {
+                        percent = (delta / (ms * 100)).min(100) as u8;
+                    }
                     node.busy = node.busy.checked_add(delta)?;
                     matched += 1;
                 }
@@ -124,7 +138,12 @@ impl Gpu {
                 self.points[self.len] = self.points[used];
                 self.len += 1;
             }
-            self.points[used] = Point { key, ticks };
+            self.points[used] = Point {
+                key: engine,
+                ticks,
+                pid,
+                percent,
+            };
             used += 1;
         }
         if start != b.len() {
@@ -229,7 +248,11 @@ pub(crate) fn tests(g: &mut Gpu) -> bool {
         put(&mut b, 160 + 96 * i, *v);
     }
     b[72..].rotate_left(96);
-    let ok = g.decode(&b, 15000) == Some(90);
+    let ok = g.decode(&b, 15000) == Some(90)
+        && g.share(1) == Some(40)
+        && g.share(2) == Some(50)
+        && g.share(3) == Some(60)
+        && g.share(4) == None;
     put(&mut b, 72, u32::MAX);
     let bad = g.decode(&b, 15000).is_none();
     g.reset();

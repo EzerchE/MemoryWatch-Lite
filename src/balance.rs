@@ -40,7 +40,13 @@ impl Balance {
         self.graphics = None;
         self.gpu.reset();
     }
-    fn flags(&self, now: u64) -> u8 {
+    pub fn needs_evidence(&self) -> bool {
+        self.prev != 0
+    }
+    pub fn share(&self, id: u32) -> Option<u8> {
+        self.graphics.and_then(|_| self.gpu.share(id))
+    }
+    pub fn flags(&self, now: u64) -> u8 {
         if self.at != 0 && now.wrapping_sub(self.at) <= 45000 {
             self.active
         } else {

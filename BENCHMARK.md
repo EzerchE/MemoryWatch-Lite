@@ -6,6 +6,26 @@ Compare matched workloads with and without each change on the same hardware, wit
 
 These are evaluation criteria. Live does not time user actions or collect system-wide disk traces.
 
+## v0.64.0 Process attribution and action selection
+
+Windows desktop on AC with an isolated QA observer. The second run simulated sign-in with the panel shown for about 75 seconds. The observer could read application counters and could not change user app priorities.
+
+| Run | Mean private resident KiB | Sampled peak KiB | Process snapshot peak KiB | GPU query peak KiB | Peak sampled commit KiB | CPU ms |
+|---|---:|---:|---:|---:|---:|---:|
+| Manual, 60 s | 685 | 1416 | 1876 | 1512 | 2140 | 109.38 |
+| Sign-in, 120 s | 1034 | 1596 | 1900 | 1652 | 2504 | 468.75 |
+
+| Run | Matched process intervals | GPU row joins | Read counter deltas | Sustained CPU | GPU | Read I/O | RAM |
+|---|---:|---:|---:|---:|---:|---:|---:|
+| Manual | 0 | 0 | 0 | 0 | 0 | 0 | 0 |
+| Sign-in | 257 | 24 | 257 | 0 | 0 | 1 | 7 |
+
+Counts include repeated observations of the same process. Sustained signal counts require two consecutive values above or at the contribution threshold. They can occur during sign-in without system pressure. A read counter delta may be zero and may include cached or network operations. The observer exports only totals.
+
+The manual run needed no incident scan. The simulated sign-in run detected RAM pressure and recorded four process scans. Neither run detected simultaneous system pressure or a foreground stall. No stress workload was injected. These runs cannot establish a real application speedup or a best intervention under simultaneous pressure. The 1–2 MiB target covers private resident memory. Commit and shared pages are separate. The 313 KiB executable completed one update check in 785 ms with 62.5 ms of CPU time.
+
+The Rust fixtures exercised process attribution for three GPU rows across two engines, reordered instances, CPU and memory ranking reversals with different historical benefit, single spikes, missing readings, stale evidence, process identity reuse, and active GPU and read protections. The isolated EcoQoS and rollback checks passed. A separate idle memory comparison skipped an unmatched context. Its normal memory priority control passed.
+
 ## v0.63.0 Combined pressure and GPU sampling
 
 Isolated read-only Windows desktop observations on AC. The second run simulated sign-in with the panel shown for about 75 seconds. A separate QA run sampled private resident memory inside the GPU query before releasing its buffer.
