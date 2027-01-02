@@ -175,7 +175,8 @@ impl Monitor {
                         } else { u32::MAX };
                         let mut io=[0u64;6];
                         let reads=if GetProcessIoCounters(h,io.as_mut_ptr())!=0{io[3]}else{u64::MAX};
-                        let link=families::Link::read(h,e.pid,e.parent,session);
+                        let mut link=families::Link::read(h,e.pid,e.parent,session);
+                        if mib!=u32::MAX {link.commit=(m.commit as u64/M) as u32;}
                         let mut p = Point { pid: e.pid, born, cpu, mib,reads,link, ..Default::default() };
                         if let Some(old) = take_previous(&mut self.points,n,&mut end,p) {
                             let (c, g) = p.compare(old, dt);

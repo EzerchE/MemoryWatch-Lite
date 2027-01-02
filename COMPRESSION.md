@@ -1,4 +1,4 @@
-# Memory compression in MemoryWatch Lite v0.65
+# Memory compression in MemoryWatch Lite v0.66
 
 ## Confidence and paired decisions
 

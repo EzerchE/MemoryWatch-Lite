@@ -1,8 +1,18 @@
-# MemoryWatch Lite v0.65.0
+# MemoryWatch Lite v0.66.0
 
 A lightweight Windows assistant written in Rust. It learns your plugged-in and battery routines separately, reduces its own work during quiet periods and tries to restore temporary background priorities during bursts.
 
 [Download for Windows x64](https://github.com/EzerchE/MemoryWatch-Lite/releases/latest/download/MemoryWatchLite.exe) · [Buy me a coffee](https://buymeacoffee.com/ezerche) · [Türkçe](https://github.com/EzerchE/MemoryWatch-Lite/blob/main/README.tr.md)
+
+## Early warnings for app groups
+
+**Status → Details** shows learned profiles and current risks. A possible leak includes the group root PID and growth in private committed memory. Repeated growth can also come from caches. Check the app's activity before closing anything. MemoryWatch never closes the app or empties its working set.
+
+The monitor looks for three successive increases of at least 8 MiB each, at least 64 MiB total, and a rise above the learned level by at least 64 MiB and 10%. The same observed members must remain together over intervals of 15–45 seconds. Growth can request up to 135 seconds of follow-up on the existing schedule once per ten minutes. Gaps, small leaks and missing processes can hide a trend.
+
+After four samples, an unusually busy foreground group with elevated CPU, read activity or private resident RAM and two rising replies in the 40–79 ms range can pause optional work for up to 15 seconds. This is a precaution. Slow responses and actual stalls have separate safeguards.
+
+Up to 16 local profiles share 448 bytes in the history record. They store an unencrypted executable path fingerprint combined with size class and foreground state, day, count and smoothed CPU, read, private resident and commit values. Known paths may be matched. Profiles aged 14 days or more are ignored on load. Member identities, growth streaks and response timings stay in memory.
 
 ## How much does the whole app use?
 
@@ -268,7 +278,7 @@ Exit any older monitor. Download **MemoryWatchLite.exe** to a writable local fol
 
 With **Start at Windows sign-in** enabled, the installed copy defaults to **Auto-update at sign-in**. On first run v0.20 upgrades its recognized older startup entry. From the next sign-in it checks GitHub once about 90 seconds after launch. A newer verified release installs without another prompt. Only MemoryWatch restarts. Turn this off under **Settings → Auto-update at sign-in**. Disabling and re-enabling Windows startup enables automatic updates again.
 
-Portable and manual launches skip automatic checks. Use **Check and update** for a manual check. Upgrade from v0.12 or earlier manually once. The previous release uses its own updater to reach v0.65.0. Subsequent updates use the same EXE as a short-lived Rust worker with Windows WinHTTP and CNG. It verifies the pinned signature, SHA-256 digest and EXE version. An up-to-date check downloads just the manifest. Automatic checks are silent and retry next sign-in if offline. The app launches no PowerShell for updates.
+Portable and manual launches skip automatic checks. Use **Check and update** for a manual check. Upgrade from v0.12 or earlier manually once. The previous release uses its own updater to reach v0.66.0. Subsequent updates use the same EXE as a short-lived Rust worker with Windows WinHTTP and CNG. It verifies the pinned signature, SHA-256 digest and EXE version. An up-to-date check downloads just the manifest. Automatic checks are silent and retry next sign-in if offline. The app launches no PowerShell for updates.
 
 If verification fails the running copy stays in place. If the replacement fails to launch or exits during startup, the helper attempts to restore the previous copy. If startup remains uncertain, it leaves the backup beside the EXE. Exit Live before recovering a backup manually. No update service, scheduled task or periodic network check is installed.
 
@@ -382,10 +392,10 @@ Windows decides which pages to reclaim. Reading them back can cause delays. A fo
 
 ## Local learning and controls
 
-**Learn app switches** is on by default. Portable and installed copies share HabitsV1 under HKCU\Software\MemoryWatchLite. The 2,501-byte record contains four bounded comparison records, disk and return summaries, numeric hashes of up to 24 executable names, transition weights, return protection scores, a RAM size bucket and daily direct use, indirect use and sustained cost flags for supported startup clients. Hashes are unencrypted and can be matched against known names. This summary excludes window titles, keystrokes, URLs, executable paths and individual events. The optional startup undo backup is separate. No telemetry.
+**Learn app switches** is on by default. Portable and installed copies share HabitsV1 under HKCU\Software\MemoryWatchLite. The local record contains four bounded comparison records, disk and return summaries, numeric hashes of up to 24 executable names, transition weights, return protection scores, a RAM size bucket and daily direct use, indirect use and sustained cost flags for supported startup clients. Hashes are unencrypted and can be matched against known names. This summary excludes window titles, keystrokes, URLs, executable paths and individual events. The optional startup undo backup is separate. No telemetry.
 
 Changes are saved at first observation, about every five minutes during switching, disk or energy learning and on normal exit. On load, weights halve per full week since the last save. Records at least 30 days old are ignored. Predictions require the destination to be observed again this session. Turning learning off erases the summary and pauses monitoring and automatic optimization until you turn it on again. **Monitor memory hints** controls the monitor's own memory priority. Upgrading preserves compatible v0.33.0 history. Power profile storage starts with v0.34.0. Relationship pairs and process IDs stay in memory.
 
-The 1–2 MiB design target covers private resident memory. [Measurements](https://github.com/EzerchE/MemoryWatch-Lite/blob/v0.65.0/BENCHMARK.md) describe test conditions and limits. [Developer diagnostics](https://github.com/EzerchE/MemoryWatch-Lite/blob/v0.65.0/DIAGNOSTICS.md) remain in the source repository.
+The 1–2 MiB design target covers private resident memory. [Measurements](https://github.com/EzerchE/MemoryWatch-Lite/blob/v0.66.0/BENCHMARK.md) describe test conditions and limits. [Developer diagnostics](https://github.com/EzerchE/MemoryWatch-Lite/blob/v0.66.0/DIAGNOSTICS.md) remain in the source repository.
 
-[Noncommercial license](https://github.com/EzerchE/MemoryWatch-Lite/blob/v0.65.0/LICENSE) · [Support development](https://buymeacoffee.com/ezerche)
+[Noncommercial license](https://github.com/EzerchE/MemoryWatch-Lite/blob/v0.66.0/LICENSE) · [Support development](https://buymeacoffee.com/ezerche)

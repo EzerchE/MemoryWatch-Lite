@@ -46,7 +46,9 @@ const HEAT: usize = V52 - 4;
 const V57:usize=V52+heat::LEGACY;
 const V59:usize=V52+heat::BYTES;
 const COOL:usize=V59-4;
-const LEN:usize=V59+16*background::COUNT;
+const V62:usize=V59+16*background::COUNT;
+const GROUPS:usize=V62-4;
+const LEN:usize=V62+evidence::families::BYTES;
 fn intact(b: &[u8]) -> bool {
     let n = b.len();
     ((n == LEGACY && b[..4] == *b"MW17")
@@ -59,7 +61,8 @@ fn intact(b: &[u8]) -> bool {
         || (n == V52 && b[..4] == *b"MW52")
         || (n == V57 && b[..4] == *b"MW57")
         || (n == V59 && b[..4] == *b"MW59")
-        || (n == LEN && b[..4] == *b"MW62")
+        || (n == V62 && b[..4] == *b"MW62")
+        || (n == LEN && b[..4] == *b"MW66")
         || (n == V45 && (b[..4] == *b"MW43" || b[..4] == *b"MW45"))
         || (n == OLD && (b[..4] == *b"MW27" || b[..4] == *b"MW30")))
         && checksum(&b[..n - 4]).to_le_bytes() == b[n - 4..]
@@ -358,6 +361,7 @@ impl focus::Observer {
         self.target.timing.load_disk(&[0;12],0);
         self.target.comparison=Default::default();
         self.target.cooling.feedback=Default::default();
+        self.target.families.learning=Default::default();
         self.target.profiles = Default::default();
         let ram_mib = performance::transition().total;
         self.target.profiles.configure(ram_mib);
@@ -393,7 +397,8 @@ impl focus::Observer {
         }
         let ram = ram_mib / 1024;
         let same_device = ram != 0 && ram.to_le_bytes() == b[842..846];
-        let thermal=b[..4]==*b"MW62";
+        let groups=b[..4]==*b"MW66";
+        let thermal=groups || b[..4]==*b"MW62";
         let compared=thermal || b[..4]==*b"MW59";
         let calibrated=compared || b[..4]==*b"MW57";
         let paired=calibrated || b[..4]==*b"MW52";
@@ -403,7 +408,8 @@ impl focus::Observer {
             self.target.timing.load_disk(&b[DISK..REUSE],age);
             self.model.load_reuse(&b[REUSE..COMPARE],age);
             if paired {self.target.comparison.load(&b[COMPARE..HEAT]);}
-            if thermal {self.target.cooling.feedback.load(&b[COOL..LEN-4]);}
+            if thermal {self.target.cooling.feedback.load(&b[COOL..GROUPS]);}
+            if groups {self.target.families.learning.load(&b[GROUPS..LEN-4],today);}
             if calibrated {let end=if compared {V59}else{V57};self.energy.heat.load(&b[HEAT..end-4],today);}
         }
         let returns = trusted || b[..4] == *b"MW43";
@@ -446,7 +452,7 @@ impl focus::Observer {
         }
         let mut b = [0; LEN];
         h.roll(day());
-        b[..4].copy_from_slice(b"MW62");
+        b[..4].copy_from_slice(b"MW66");
         b[4..8].copy_from_slice(&h.today.to_le_bytes());
         self.model.export(&mut b[8..776]);
         self.target.export(0, &mut b[776..806]);
@@ -470,7 +476,8 @@ impl focus::Observer {
         self.model.save_reuse(&mut b[REUSE..COMPARE]);
         self.target.comparison.save(&mut b[COMPARE..HEAT]);
         self.energy.heat.save(&mut b[HEAT..COOL]);
-        self.target.cooling.feedback.save(&mut b[COOL..LEN-4]);
+        self.target.cooling.feedback.save(&mut b[COOL..GROUPS]);
+        self.target.families.learning.save(&mut b[GROUPS..LEN-4]);
         self.target.profiles.dirty = false;
         let check = checksum(&b[..LEN - 4]);
         b[LEN - 4..].copy_from_slice(&check.to_le_bytes());
@@ -482,7 +489,7 @@ impl focus::Observer {
         let checkpoint = self.energy.checkpoint(day());
         self.history.dirty |= checkpoint.is_some() | core::mem::take(&mut self.energy.heat.dirty);
         let thermal=core::mem::take(&mut self.target.cooling.feedback.dirty);
-        self.history.dirty |= thermal;
+        self.history.dirty |= thermal | core::mem::take(&mut self.target.families.learning.dirty);
         if thermal || self.target.profiles.dirty || checkpoint == Some(true)
             || (self.history.dirty && now.saturating_sub(self.history.saved) >= 300000) {
             self.save_history(now);
@@ -532,7 +539,9 @@ pub unsafe fn probe(o: &mut focus::Observer) -> u32 {
     if !background::profiles::tests() || !evidence::tests() || !services::test_hosts() || !impact::tests() {
         return 119;
     }
-    let mut raw = [0; LEN];
+    // Single-threaded QA probe. Keep the growing migration buffer off the stack.
+    static mut BUFFER:[u8;LEN]=[0;LEN];
+    let mut raw=&mut *core::ptr::addr_of_mut!(BUFFER);
     if cfg!(history_seed) {
         if read(&mut raw) != Ok(0) {
             return 101;
@@ -594,7 +603,7 @@ pub unsafe fn probe(o: &mut focus::Observer) -> u32 {
                 o.energy.startup.sample(i * 15000, Some(true), Some(25), false, day());
             }
         }
-        if !o.target.cooling.feedback.fixture(true) || !o.target.comparison.fixture(true) {return 149;}
+        if !o.target.families.learning.fixture(true) || !o.target.cooling.feedback.fixture(true) || !o.target.comparison.fixture(true) {return 149;}
         o.save_history(1);
         return if !o.history.failed { 0 } else { 105 };
     }
@@ -608,6 +617,7 @@ pub unsafe fn probe(o: &mut focus::Observer) -> u32 {
 unsafe fn verify(o: &mut focus::Observer, a: [u8; 64], b: [u8; 64], raw: &mut [u8; LEN]) -> u32 {
     let Some(token) = background::identity_key::fixture() else {return 132;};
     if !o.restore_history()
+        || !o.target.families.learning.fixture(false)
         || !o.target.cooling.feedback.fixture(false)
         || !o.target.comparison.fixture(false)
         || o.target.profiles.dynamic_bonus(token,true).is_some()
@@ -680,6 +690,10 @@ unsafe fn verify(o: &mut focus::Observer, a: [u8; 64], b: [u8; 64], raw: &mut [u
     if intact(raw) {return 144;}
     let full=raw;
     full[REUSE]^=1;
+    full[..4].copy_from_slice(b"MW62");
+    let prev=checksum(&full[..GROUPS]);
+    full[GROUPS..V62].copy_from_slice(&prev.to_le_bytes());
+    if !write_record(&full[..V62]) || !o.restore_history() || !o.target.cooling.feedback.fixture(false) || o.target.families.learning.fixture(false) {return 165;}
     full[..4].copy_from_slice(b"MW59");
     let prev=checksum(&full[..COOL]);
     full[COOL..V59].copy_from_slice(&prev.to_le_bytes());

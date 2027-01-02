@@ -1,9 +1,13 @@
 //! Read-only app trees from the existing process snapshot. No child is a control target.
 use super::*;
+#[path = "group_learning.rs"]
+mod learning;
+pub(crate) const BYTES: usize = learning::BYTES;
 
 #[derive(Default, Clone, Copy)]
 pub(super) struct Link {
     image: u64,
+    pub(super) commit: u32,
     parent: u32,
     web: bool,
     root: u16,
@@ -93,6 +97,9 @@ fn root(rows: &[Point], i: usize) -> usize {
 }
 #[derive(Default, Copy, Clone)]
 struct Total {
+    root_pid: u32,
+    commit: u32,
+    signature: u64,
     n: u32,
     ram: u32,
     cpu: u32,
@@ -104,6 +111,10 @@ struct Total {
 impl Total {
     fn add(&mut self, p: &Point, fg: u32) {
         self.n += 1;
+        self.commit = self.commit.saturating_add(p.link.commit);
+        self.signature ^= key(p.pid, p.born)
+            .wrapping_mul(0x9e3779b97f4a7c15)
+            .rotate_left(p.pid % 63);
         if p.pid == fg {
             self.foreground = fg;
         }
@@ -174,6 +185,8 @@ impl Response {
     }
 }
 pub(crate) struct Families {
+    pub learning: learning::Engine,
+    prev: u64,
     members: [u64; CAP],
     len: usize,
     at: u64,
@@ -189,6 +202,8 @@ fn key(pid: u32, born: u64) -> u64 {
 impl Families {
     pub fn focus_changed(&mut self, w: H) {
         if self.response.window != w || w == 0 {
+            self.learning.clear_risk();
+            self.prev = 0;
             self.response = Response::default();
         }
     }
@@ -199,18 +214,32 @@ impl Families {
         self.total = Total::default();
         self.response = Response::default();
         self.members.fill(0);
+        self.learning = Default::default();
+        self.prev = 0;
     }
     pub fn protects(&self, pid: u32, born: u64, now: u64) -> bool {
         now.wrapping_sub(self.at) <= 45000 && self.members[..self.len].contains(&key(pid, born))
     }
     pub fn reply(&mut self, w: H, pid: u32, now: u64, ms: u64, stall: bool) {
+        if self.response.window != w
+            || self.response.pid != pid
+            || now.wrapping_sub(self.response.last) > 10000
+            || now.wrapping_sub(self.at) > 45000
+        {
+            self.learning.clear_risk();
+            self.prev = 0;
+        }
+        if now.wrapping_sub(self.at) <= 45000 {
+            self.learning.reply(pid, now, ms, self.prev, stall);
+        }
+        self.prev = ms;
         self.response.reply(w, pid, now, ms, stall);
     }
     pub fn needs_scan(&self, now: u64) -> bool {
-        now < self.response.until
+        now < self.response.until || self.learning.follow(now)
     }
     pub fn slow(&self, now: u64) -> bool {
-        self.needs_scan(now)
+        (now < self.response.until || self.learning.risk(now))
             && self.total.foreground != 0
             && self.total.foreground == self.response.pid
             && now.wrapping_sub(self.at) <= 45000
@@ -270,6 +299,8 @@ impl Families {
             rows[i].link.root = root(rows, i) as u16;
         }
         let mut best = None;
+        let day = history::day();
+        self.learning.start();
         for (i, p) in rows.iter().enumerate() {
             if p.link.root as usize != i || p.link.image == 0 {
                 continue;
@@ -286,11 +317,13 @@ impl Families {
                 self.members[self.len] = key(q.pid, q.born);
                 self.len += 1;
             }
+            s.root_pid = p.pid;
             s.scale(dt);
             s.gpu = balance.group_gpu(|pid| {
                 rows.iter()
                     .any(|q| q.pid == pid && q.link.measured && belongs(q))
             });
+            self.learning.observe(p.link.image, s, now, day);
             #[cfg(qa)]
             {
                 self.stats[0] += 1;
@@ -307,11 +340,14 @@ impl Families {
                 self.total = s;
             }
         }
+        self.learning.finish();
         if let Some(i) = best {
             self.label(&rows[i]);
         }
     }
     pub fn describe(&self, t: &mut Text, now: u64) {
+        self.learning
+            .describe(t, now, now.wrapping_sub(self.at) <= 45000);
         let s = self.total;
         if s.n < 2 || now.wrapping_sub(self.at) > 45000 {
             return;
@@ -332,7 +368,7 @@ impl Families {
             let _ = write!(t, "{}", loc!(" (partial)", " (kısmi)"));
         }
         let _ = writeln!(t);
-        if self.slow(now) {
+        if self.slow(now) && !self.learning.risk(now) {
             let _ = writeln!(
                 t,
                 "{}",
@@ -394,6 +430,9 @@ pub(crate) fn tests(f: &mut Families) -> bool {
     }
     r[0].link.image = 0;
     if root(&r, 1) != 1 {
+        return false;
+    }
+    if !learning::tests(&mut f.learning) {
         return false;
     }
     f.reset();

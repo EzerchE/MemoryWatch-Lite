@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.66.0
+
+- Learn up to 16 local app group baselines across sessions. Migrate older records and discard stale profiles on load.
+- Flag sustained private commit growth for stable groups and watch for rising response latency during unusual resource demand.
+- Show risk and monitoring actions in English and Turkish. Keep predictions advisory and temporarily pause optional work during freeze risk.
+
 ## 0.65.0
 
 - Group related processes during live scans using session, parent, creation time and executable identity. Follow WebView2 ancestry to the host where possible.

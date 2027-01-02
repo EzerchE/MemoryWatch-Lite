@@ -6,6 +6,21 @@ Compare matched workloads with and without each change on the same hardware, wit
 
 These are evaluation criteria. Live does not time user actions or collect system-wide disk traces.
 
+## v0.66.0 Persistent group baselines and early warnings
+
+Read-only Windows QA observer on AC. The panel run used simulated sign-in with about 75 seconds of panel display. No real reboot or induced desktop hangs.
+
+| Run | Mean private resident KiB | Sampled peak KiB | Snapshot peak KiB | GPU query peak KiB | Peak sampled commit KiB | CPU ms |
+|---|---:|---:|---:|---:|---:|---:|
+| 60 s, tray | 1458 | 1620 | 1908 | 1724 | 2184 | 31.25 |
+| 120 s, panel trial | 1166 | 1496 | 1928 | 1668 | 2488 | 375 |
+
+The tray run saw 7 group observations in one scan. Warm-up produced no complete learning intervals. Four panel-run scans yielded 28 group observations, 19 learning writes in memory and 7 profiles. The largest observed group had 28 processes. Across both runs there were no observed stalls, leak flags, freeze warnings or background priority interventions.
+
+Isolated Rust checks exercised sustained private commit growth, member replacement, incomplete data, rising latency under load, expiry and recovery. Separate QA processes seeded and read local profiles, checked that live trends did not survive and loaded a previous MW62 record. The idle fixture lacked a matching context for a benefit comparison. No field accuracy or speedup estimate is available.
+
+Release EXE 323 KiB. A separate on-demand updater check used 46.88 ms CPU over 769 ms with 13,036 KiB peak total working set and 2,884 KiB sampled commit. The resident target describes the monitor's private working set.
+
 ## v0.65.0 Multi-process applications and responsiveness
 
 Live Windows desktop on AC, read-only QA observer. The second run simulated sign-in and showed the panel for about 75 seconds. No reboot, synthetic heat load or priority changes to user applications.
