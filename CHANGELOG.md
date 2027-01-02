@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.57.0
+
+- Learn separate thermal onset temperatures for Windows zones on AC and battery.
+- Measure forecast precision, hits, false alarms and missed events. Censor interrupted or ambiguous observations.
+- Adjust the warning threshold and look-ahead while keeping the existing heat guard.
+- Add 72 bytes of bounded local history and migrate MW52 records.
+
 ## 0.56.0
 
 - Read optional HWiNFO SM2 component temperatures without CSV files.

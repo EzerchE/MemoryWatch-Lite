@@ -6,6 +6,39 @@ Compare matched workloads with and without each change on the same hardware, wit
 
 These are evaluation criteria. Live does not time user actions or collect system-wide disk traces.
 
+## v0.57.0 Adaptive thermal profiles
+
+Isolated QA monitors on a live Windows desktop on AC. The 120-second trial simulated sign-in with the panel visible for roughly 75 seconds. The 60-second manual trial had no panel. No reboot, induced heating or priority changes to user apps.
+
+| Trial | Mean private resident KiB | Sampled peak KiB | Peak inside snapshots KiB | Peak sampled commit KiB | CPU ms | Window probes | Switches |
+|---|---:|---:|---:|---:|---:|---:|---:|
+| Sign-in, 120 s | 1130 | 1500 | 1944 | 2296 | 375.00 | 54 | 7 |
+| Manual, 60 s | 1205 | 1484 | 1892 | 2088 | 78.13 | 31 | 3 |
+
+CPU averaged 0.31% and 0.13% of one logical processor. The 1–2 MiB target covers private resident memory. Ten-second samples and additional compression process snapshots may miss transient peaks. No window timeouts were observed. Workloads differed. The idle comparison was skipped due to unmatched context. The separate normal-priority control passed.
+
+The two trials returned 8 and 4 valid Windows throttle reason samples. Thermal zone peaks were 70 and 69 °C, with final NVMe readings of 45 and 46 °C. No heat limit or forecast was observed. The threshold remained 85 °C and precision was undefined. Real-world warning lead time and accuracy remain unmeasured. No battery or second-device run.
+
+### Controlled replay
+
+The v0.56.0 Rust predictor from commit 4e6cf3d and the v0.57.0 predictor received the same synthetic inputs. Each episode had seven samples spaced 15 seconds apart on AC with one zone and 50% CPU. A warning during the first three samples counted once. Three warm-up episodes preceded the scored set.
+
+| Predictor | Hits / 8 thermal episodes | False alarms / 6 clear episodes | Precision | Recall |
+|---|---:|---:|---:|---:|
+| v0.56.0 | 2 | 0 | 100% | 25% |
+| v0.57.0 | 8 | 2 | 80% | 100% |
+
+Replay order in °C, with the thermal reason set only on sample four of positive episodes.
+
+- Three warm-ups then six scored positives at 69, 71, 73, 78, 71, 70, 69.
+- Two clear episodes at 69, 71, 73, 72, 71, 70, 69.
+- Four clear episodes at 67, 68, 69, 68, 67, 66, 65.
+- Two scored positives at 74, 77, 80, 83, 78, 77, 76.
+
+The repeated low-onset pattern favors adaptation. Two clear episodes share the same first three samples as the positives. Catching those early onsets also increased false alarms. This small synthetic replay demonstrates that tradeoff only. The panel includes all scored history, including warm-up misses, while this table excludes warm-up.
+
+Separate fixtures checked reordered and duplicate zone labels, electrical and cross-zone limits, power-source isolation, expiration, record restoration, migration from MW52, standard counters, unavailable readings and a four-group SM2 mapping.
+
 ## v0.56.0 Live sensors and heat forecast
 
 Isolated Rust QA monitors on a live Windows desktop on AC. The first run simulated sign-in with the panel visible from about 23 to 98 seconds. No restart, imposed stress or priority changes to user apps. Private resident samples were taken every ten seconds and during compression process snapshots.

@@ -37,16 +37,18 @@ fn decode(b:&[u32],standard:bool)->Option<u32>{ decode_tags(b,standard,&mut [0;4
 fn decode_tags(b:&[u32],standard:bool,tags:&mut [u16;4])->Option<u32>{
     decode_all(b,standard,tags).map(|x|x.0)
 }
-fn decode_all(b:&[u32],standard:bool,tags:&mut [u16;4])->Option<(u32,u32,Option<u32>)>{
+fn decode_all(b:&[u32],standard:bool,tags:&mut [u16;4])->Option<(u32,u32,Option<u32>,Option<u32>)>{
     if b.len()<18 || b[0] as usize!=b.len()*4 || !(1..=2).contains(&b[1]) || b[14]%4!=0{return None}
     let end=12+b[14] as usize/4;
     if b[1]==1 && end!=b.len(){return None}
-    let (t,key)=block(b.get(12..end)?,standard,tags,false)?;
-    let reason=if b[1]==2 {block(&b[end..],false,&mut [0;4],true).map(|x|x.0)}else{None};
-    Some((t,key,reason))
+    let mut local=None;
+    let (t,key)=block(b.get(12..end)?,standard,tags,None,&mut local)?;
+    let reason=if b[1]==2 {block(&b[end..],false,&mut [0;4],Some(key),&mut local).map(|x|x.0)}else{None};
+    Some((t,key,reason,local))
 }
-fn block(b:&[u32],standard:bool,_tags:&mut [u16;4],reason:bool)->Option<(u32,u32)>{
+fn block(b:&[u32],standard:bool,_tags:&mut [u16;4],target:Option<u32>,local:&mut Option<u32>)->Option<(u32,u32)>{
     let mut key=0;
+    let mut matched=false;
 
     if b.len()<6 || b[0]!=0 || b[1]!=4 || b[2] as usize!=b.len()*4
         || b[4]!=b[2]-16 || b[5]==0
@@ -76,14 +78,23 @@ fn block(b:&[u32],standard:bool,_tags:&mut [u16;4],reason:bool)->Option<(u32,u32
         } else if !standard && (2733..=4032).contains(&raw) {
             raw-2732
         } else {0};
-        if reason {
+        // Match the same UTF-16 instance even when the reason counter is reordered.
+        let mut id=0u32;
+        for c in b[start..i].iter().flat_map(|x|[*x&65535,*x>>16]).take_while(|&x|x!=0){
+            id=id.wrapping_mul(33)^c;
+        }
+        if let Some(wanted)=target {
             if raw>3{return None}
+            if id==wanted && id!=0 {
+                *local=if matched {None}else{Some(raw)};
+                matched=true;
+            }
             high|=raw;
             i+=(bytes/4) as usize;
             continue;
         }
         if value>high {
-            key=b[start..i].iter().fold(5381u32,|h,x|h.wrapping_mul(33)^x);
+            key=id;
             high=value;
         }
         #[cfg(tray)]
@@ -93,11 +104,11 @@ fn block(b:&[u32],standard:bool,_tags:&mut [u16;4],reason:bool)->Option<(u32,u32
         }
         i += (bytes / 4) as usize;
     }
-    (i==b.len() && (reason||high!=0)).then_some((high,key))
+    (i==b.len() && (target.is_some()||high!=0)).then_some((high,key))
 }
 #[cfg(tray)]
 #[inline(never)]
-unsafe fn zone(standard:bool,tags:&mut [u16;4],meta:&mut (u32,Option<u32>)) -> u32 {
+unsafe fn zone(standard:bool,tags:&mut [u16;4],meta:&mut (u32,Option<u32>,Option<u32>)) -> u32 {
     #[cfg(qa)]
     match test_zone() {
         1 if !standard=>return 0,
@@ -139,7 +150,7 @@ unsafe fn zone(standard:bool,tags:&mut [u16;4],meta:&mut (u32,Option<u32>)) -> u
     let value=if status==0 && used<=cap && used%8==0 {
         let mut found=[0;4];
         decode_all(core::slice::from_raw_parts(ptr,used as usize/4),standard,&mut found)
-            .map(|(v,k,r)|{*tags=found;*meta=(k,r);v}).unwrap_or(0)
+            .map(|(v,k,r,l)|{*tags=found;*meta=(k,r,l);v}).unwrap_or(0)
     } else {0};
     if !extra.is_null() {VirtualFree(extra as usize,0,0x8000);}
     value
@@ -547,7 +558,7 @@ impl Energy {
             b = [0; 8]
         }
         self.devices.zones=[0;4];
-        let mut meta=(0,None);
+        let mut meta=(0,None,None);
         let temp = if now >= self.missing_until {
             let start=cost::clock();
             let mut standard=!core::mem::take(&mut self.reprobe) && self.sensor==2;
@@ -580,7 +591,8 @@ impl Energy {
         }
         self.prev = s;
         if (r.ac,r.dc)!=(self.reading.ac,self.reading.dc) || (!r.ac && !r.dc) {self.heat.reset();}
-        self.heat.sample(now,meta.0 ^ ((self.sensor as u32)<<30),temp,self.load,meta.1);
+        let zone_key=if meta.0==0 {0} else {meta.0 ^ ((self.sensor as u32)<<30)};
+        self.heat.sample(now,zone_key,temp,self.load,meta.1,meta.2,source,history::day());
         self.record(r, now, idle);
         if self.heat.risk || self.heat.throttled(){self.cause=3;self.cool=0;}
         self.apply(enabled && self.eco());
@@ -765,6 +777,21 @@ pub fn tests() -> bool {
     multi[17]=2;
     multi[28]=350;
     if decode(&multi,true)!=Some(770) {return false;}
+    // Two zones in opposite order. A cooler zone alone reports a heat limit.
+    let mut pair=[0u32;56];
+    pair[..18].copy_from_slice(&multi[..18]);
+    pair[0]=224; pair[1]=2;
+    for off in [12,34] {
+        pair[off+1]=4; pair[off+2]=88; pair[off+4]=72; pair[off+5]=2;
+        for j in [off+6,off+14] {
+            pair[j]=16; pair[j+4]=4; pair[j+5]=16;
+        }
+    }
+    pair[20]=65; pair[24]=350; pair[28]=66; pair[32]=340;
+    pair[42]=66; pair[46]=1; pair[50]=65; pair[54]=0;
+    if decode_all(&pair,true,&mut [0;4])!=Some((770,65,Some(1),Some(0))){return false}
+    pair[42]=65;
+    if decode_all(&pair,true,&mut [0;4])!=Some((770,65,Some(1),None)){return false}
     multi[22]=0;
     multi[28]=u32::MAX;
     if decode(&multi,true).is_some() {return false;}

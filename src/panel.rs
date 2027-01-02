@@ -814,6 +814,7 @@ pub unsafe fn details(o: &focus::Observer) {
     }else if h.reason==Some(2){
         loc!("Electrical limit","Elektrik akımı sınırlı")
     }else{loc!("No thermal throttling reported","Isı kısıtlaması bildirilmedi")});
+    if o.energy.status(now).2!=0 {h.describe(&mut t);}
     o.target.comparison.describe(&mut t);
     o.target.timing.describe(now,&mut t);
     o.model.forecast_details(&mut t);

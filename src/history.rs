@@ -41,7 +41,9 @@ const DISK: usize = V45 - 4;
 const REUSE: usize = DISK + 12;
 const V51: usize = REUSE + 24 * 8 + 4;
 const COMPARE: usize = V51 - 4;
-const LEN: usize = V51 + 164;
+const V52: usize = V51 + 164;
+const HEAT: usize = V52 - 4;
+const LEN: usize = V52 + heat::BYTES;
 fn intact(b: &[u8]) -> bool {
     let n = b.len();
     ((n == LEGACY && b[..4] == *b"MW17")
@@ -51,7 +53,8 @@ fn intact(b: &[u8]) -> bool {
         || (n == V41 && b[..4] == *b"MW41")
         || (n == V42 && b[..4] == *b"MW42")
         || (n == V51 && b[..4] == *b"MW51")
-        || (n == LEN && b[..4] == *b"MW52")
+        || (n == V52 && b[..4] == *b"MW52")
+        || (n == LEN && b[..4] == *b"MW57")
         || (n == V45 && (b[..4] == *b"MW43" || b[..4] == *b"MW45"))
         || (n == OLD && (b[..4] == *b"MW27" || b[..4] == *b"MW30")))
         && checksum(&b[..n - 4]).to_le_bytes() == b[n - 4..]
@@ -384,13 +387,15 @@ impl focus::Observer {
         }
         let ram = ram_mib / 1024;
         let same_device = ram != 0 && ram.to_le_bytes() == b[842..846];
-        let paired=b[..4]==*b"MW52";
+        let calibrated=b[..4]==*b"MW57";
+        let paired=calibrated || b[..4]==*b"MW52";
         let recent = paired || b[..4] == *b"MW51";
         let trusted = recent || b[..4] == *b"MW45";
         if recent && same_device {
             self.target.timing.load_disk(&b[DISK..REUSE],age);
             self.model.load_reuse(&b[REUSE..COMPARE],age);
-            if paired {self.target.comparison.load(&b[COMPARE..LEN-4]);}
+            if paired {self.target.comparison.load(&b[COMPARE..HEAT]);}
+            if calibrated {self.energy.heat.load(&b[HEAT..LEN-4],today);}
         }
         let returns = trusted || b[..4] == *b"MW43";
         let dynamic = returns || b[..4] == *b"MW41" || b[..4] == *b"MW42";
@@ -432,7 +437,7 @@ impl focus::Observer {
         }
         let mut b = [0; LEN];
         h.roll(day());
-        b[..4].copy_from_slice(b"MW52");
+        b[..4].copy_from_slice(b"MW57");
         b[4..8].copy_from_slice(&h.today.to_le_bytes());
         self.model.export(&mut b[8..776]);
         self.target.export(0, &mut b[776..806]);
@@ -454,7 +459,8 @@ impl focus::Observer {
         self.target.profiles.save_returns(&mut b[RETURNS..DISK]);
         self.target.timing.save_disk(&mut b[DISK..REUSE]);
         self.model.save_reuse(&mut b[REUSE..COMPARE]);
-        self.target.comparison.save(&mut b[COMPARE..LEN-4]);
+        self.target.comparison.save(&mut b[COMPARE..HEAT]);
+        self.energy.heat.save(&mut b[HEAT..LEN-4]);
         self.target.profiles.dirty = false;
         let check = checksum(&b[..LEN - 4]);
         b[LEN - 4..].copy_from_slice(&check.to_le_bytes());
@@ -464,7 +470,7 @@ impl focus::Observer {
     }
     pub unsafe fn save_energy(&mut self, now: u64) {
         let checkpoint = self.energy.checkpoint(day());
-        self.history.dirty |= checkpoint.is_some();
+        self.history.dirty |= checkpoint.is_some() | core::mem::take(&mut self.energy.heat.dirty);
         if self.target.profiles.dirty || checkpoint == Some(true)
             || (self.history.dirty && now.saturating_sub(self.history.saved) >= 300000) {
             self.save_history(now);
@@ -561,6 +567,10 @@ pub unsafe fn probe(o: &mut focus::Observer) -> u32 {
         o.history.record_return(4);
         o.target.import(10, &[2; 24]);
         o.energy.fixture(day());
+        for (i,t) in [740,770,800,810].into_iter().enumerate(){
+            let reason=Some((i==3) as u32);
+            o.energy.heat.sample(15000*(i+1) as u64,7,t,Some(50),reason,reason,Some(false),day());
+        }
         let Some(token) = background::identity_key::fixture() else {return 131;};
         o.target.profiles.outcome(background::COUNT, token, true, benefit::ResultKind::Worse);
         o.target.profiles.follow(background::COUNT, token, true, benefit::ResultKind::Worse, 2);
@@ -603,6 +613,8 @@ unsafe fn verify(o: &mut focus::Observer, a: [u8; 64], b: [u8; 64], raw: &mut [u
     {
         return 106;
     }
+    o.energy.heat.sample(15000,7,730,None,Some(0),Some(0),Some(false),day());
+    if o.energy.heat.metrics()!=(850,1,1,0,0) || o.energy.heat.risk {return 155;}
     let mut disk=[0;12];
     o.target.timing.save_disk(&mut disk);
     let mut apps=[0;192];
@@ -655,6 +667,10 @@ unsafe fn verify(o: &mut focus::Observer, a: [u8; 64], b: [u8; 64], raw: &mut [u
     if intact(raw) {return 144;}
     let full=raw;
     full[REUSE]^=1;
+    full[..4].copy_from_slice(b"MW52");
+    let prev=checksum(&full[..HEAT]);
+    full[HEAT..V52].copy_from_slice(&prev.to_le_bytes());
+    if !write_record(&full[..V52]) || !o.restore_history() || !o.target.comparison.fixture(false) {return 154;}
     full[..4].copy_from_slice(b"MW51");
     let prev=checksum(&full[..COMPARE]);
     full[COMPARE..V51].copy_from_slice(&prev.to_le_bytes());

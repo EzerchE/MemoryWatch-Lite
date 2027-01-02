@@ -1,10 +1,18 @@
-# Memory compression in MemoryWatch Lite v0.56
+# Memory compression in MemoryWatch Lite v0.57
 
 ## Heat prediction
 
 The monitor adds the optional [Windows throttle reason](https://learn.microsoft.com/en-us/windows-hardware/design/device-experiences/examples--requirements-and-diagnostics) to the existing thermal query. It combines reason bits across zones. Bit 0 means thermal limitation and bit 1 means electrical current limitation. An unavailable reason stays unknown. A reported heat limit on any zone activates the existing heat guard.
 
-The short-term forecast requires three samples of the same hottest zone and counter type, 15–45 seconds apart. It uses the slower of the two rising slopes. A reading from 75 to below 85 °C must be rising at least 2 °C/min with CPU load at least 35% and project to 85 °C within 60 seconds. A reported limit suppresses the forecast. Power changes, gaps and zone changes interrupt the trend. This is a conservative heuristic for the app's own guard. It does not measure a hardware trip point or predict an exact clock reduction. No new state file.
+Learning matches the hottest zone to the reason counter using a short hash of its instance label. The temperature counter type is part of the profile key. A heat limit in a different zone activates protection but cannot train this zone. A clear sample followed by a thermal-only limit counts once per onset. Mean onset temperatures from 50 to 120 °C use a running average with at most seven prior samples of weight. After three observations the base becomes the lesser of the mean and 85 °C.
+
+The forecast needs three consecutive readings of the same zone on the same power source, 15–45 seconds apart. Both slopes must reach 2 °C/min, CPU load must reach 35%, and the latest temperature must be within 10 °C below the forecast threshold or above it but below 85 °C. The slower slope must project to the threshold within 60 seconds. Any reported limit suppresses a new forecast.
+
+An eligible warning opens one 60-second observation window after three clean readings. A matched onset in time is a hit. A window ending clear is a false alarm. A matched onset after three clear readings without an open forecast is a miss. Electrical limits, missing labels, power or zone switches, timing gaps and onsets first observed across the deadline invalidate scoring. Events between polls may escape detection. A prevented event and a false alarm cannot be distinguished. Precision is hits divided by hits plus false alarms. Counts halve at 32,768 to retain recent evidence.
+
+Each miss shifts the forecast threshold down 1 °C and each false alarm shifts it up 1 °C. The cumulative offset stays within ±4 °C and the threshold within 65–85 °C. Each positive degree of offset also shortens extrapolation by five seconds. The scoring window stays at 60 seconds. This never raises the existing 85 °C heat guard.
+
+The MW57 history format adds four 18-byte records to the previous MW52 data. Each power source keeps two slots, replacing the oldest day of evidence when full. The record holds a zone key, day, mean, event count, offset and three outcome counts. Profiles expire after 30 days without evidence and are ignored on a memory-capacity mismatch. No zone names, pending alerts, raw time series or extra files are stored.
 
 The optional [HWiNFO SM2](https://www.hwinfo.com/forum/threads/shared-memory-interface-v2.1032/) reader opens the local shared mapping read-only, checks the version, polling timestamp and record bounds, and closes its views after the sample. It accepts versions 1 and 2 with declared strides, up to 512 sensors, 4096 readings and 4 MiB mapped. It rejects timestamps older than 30 seconds at read time. A changed header discards the scan. Individual readings can still change during scanning. Only recognized Celsius groups are displayed. No remote sources, additional timers or driver installation. The existing energy loop retries absent data after at least 60 seconds and checks a live source at most once per 15 seconds. The older daily CSV reader remains optional.
 
