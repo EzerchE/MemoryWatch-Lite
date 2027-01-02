@@ -1,18 +1,28 @@
-# MemoryWatch Lite v0.66.0
+# MemoryWatch Lite v0.67.0
 
 MemoryWatch Lite, prizde ve pilde çalışma alışkanlıklarınızı ayrı öğrenen hafif bir Windows yardımcısıdır. Rust ile geliştirilen uygulama, sakin dönemlerde kendi iş yükünü azaltır ve yoğun kullanımda geçici arka plan ayarlarını geri almayı dener.
 
 [Windows x64 indir](https://github.com/EzerchE/MemoryWatch-Lite/releases/latest/download/MemoryWatchLite.exe) · [Geliştirmeyi destekle](https://buymeacoffee.com/ezerche) · [English](https://github.com/EzerchE/MemoryWatch-Lite)
 
+## Uyarılar ne kadar isabetli?
+
+**Durum → Ayrıntılar** yeterli veri oluşunca bellek artışı ve donma için doğrulanan uyarı sayısını, değerlendirilen toplam uyarı sayısını ve isabet yüzdesini gösterir. Her uygulama profilinde her kategori için son sekiz sonuç tutulur. Bu oran kaçırılan olayları kapsamaz.
+
+- **Bellek artışı** her büyüme serisinde bir kez değerlendirilir. Aynı grubun 15–45 saniye sonraki tam ölçümünde özel bellek en az 8 MiB daha artarsa tahmin isabetlidir. Bu artışın olağan nedenleri olabilir.
+- **Donma** tahmini için aynı ön plan penceresinde 15 saniye içinde doğrulanan bir takılma aranır. Hızlı yanıt korumayı erken bitirir. Yanlış alarm kaydı için süre içinde en az iki başarılı yanıt ve süre sonunda veya sonrasında başarılı bir ölçüm gerekir. Pencere değişimi, uzun ölçüm boşlukları ve çıkışta yarım kalan tahminler puanlanmaz.
+- Yanlış alarm sayısı isabet sayısını her iki farkla aştığında ilgili profilin bellek artışı alt sınırı 16 MiB (64–128 MiB), donma için yanıt süresi alt sınırı 8 ms (40–72 ms) yükselir. Yeni sonuçlar geldikçe eski sonuçlar silinir. Yüksek eşikler bazı olayları kaçırabilir. Yavaş pencereler için bağımsız koruma sürer.
+
+Tamamlanan sonuçlar tüm profiller için toplam 64 bayt ek yer kaplar. v0.66.0 profilleri boş puanlarla devralınır. Ön plan grubunda eşikler değiştiğinde panel güncel alt sınırları gösterir. Belleğin oransal artış koşulu da geçerlidir.
+
 ## Uygulama grupları için erken uyarı
 
 **Durum → Ayrıntılar** öğrenilen profil sayısını ve anlık riskleri gösterir. Olası sızıntıda grubun ana işlem kimliğini (PID) ve özel bellek taahhüdündeki artışı görebilirsiniz. Önbellek de bu artışa yol açabilir. MemoryWatch uygulamayı kapatmaz veya belleğini zorla boşaltmaz.
 
-Aynı işlemler 15–45 saniye arayla izlenir. Art arda üç kez en az 8 MiB artış, toplamda en az 64 MiB büyüme ve öğrenilen düzeyin hem 64 MiB hem de %10 aşılması aranır. Büyüme görülürse mevcut ölçüm döngüsünde on dakikada bir en fazla 135 saniye ek takip yapılabilir. Yavaş sızıntılar ve ölçüm boşlukları gözden kaçabilir.
+Aynı işlemler 15–45 saniye arayla izlenir. Varsayılan olarak art arda üç kez en az 8 MiB artış, toplamda en az 64 MiB büyüme ve öğrenilen düzeyin hem 64 MiB hem de %10 aşılması aranır. Büyüme görülürse mevcut ölçüm döngüsünde on dakikada bir en fazla 135 saniye ek takip yapılabilir. Yavaş sızıntılar ve ölçüm boşlukları gözden kaçabilir.
 
-Dört ölçümden sonra yoğun bir ön plan grubunda CPU, okuma veya özel yerleşik RAM kullanımı olağanın üzerine çıkarsa ve 40–79 ms aralığında art arda iki yanıt giderek yavaşlarsa isteğe bağlı işler 15 saniyeye kadar bekletilebilir. Uzun gecikme ve donma korumaları ayrıca çalışır.
+Dört ölçümden sonra yoğun bir ön plan grubunda CPU, okuma veya özel yerleşik RAM kullanımı olağanın üzerine çıkarsa ve varsayılan 40–79 ms aralığında art arda iki yanıt giderek yavaşlarsa isteğe bağlı işler 15 saniyeye kadar bekletilebilir. Uzun gecikme ve donma korumaları ayrıca çalışır.
 
-Geçmişte 16 yerel profil için toplam 448 bayt ayrılır. Her profil dosya yolundan, grup boyutu sınıfından ve ön plan durumundan türetilmiş şifresiz bir kimlik, gün, ölçüm sayısı ve ortalama kaynak değerlerini içerir. Bilinen yollar kimlikle eşleştirilebilir. Yükleme sırasında 14 günlük ve daha eski profiller atlanır. İşlem kimlikleri, artış serileri ve yanıt süreleri yalnızca RAM’de kalır.
+Geçmişte 16 yerel profil için toplam 512 bayt ayrılır. Her profil dosya yolundan, grup boyutu sınıfından ve ön plan durumundan türetilmiş şifresiz bir kimlik, gün, ölçüm sayısı ve ortalama kaynak değerlerini içerir. Bilinen yollar kimlikle eşleştirilebilir. Yükleme sırasında 14 günlük ve daha eski profiller atlanır. İşlem kimlikleri, artış serileri ve yanıt süreleri yalnızca RAM’de kalır.
 
 ## Uygulamanın toplam yükü ne kadar?
 
@@ -278,7 +288,7 @@ Eski sürüm açıksa menüsünden çıkın. **MemoryWatchLite.exe** dosyasını
 
 Kurulu kopya için **Oturum açıldığında başlat** açıksa **Oturum açıldığında otomatik güncelle** varsayılan olarak açıktır. Eski sürümün tanınan başlangıç kaydı v0.20 ilk kez çalışınca güncellenir. Sonraki oturum açılışında MemoryWatch başladıktan yaklaşık 90 saniye sonra GitHub bir kez kontrol edilir. Daha yeni ve doğrulanmış bir sürüm varsa ek onay olmadan yüklenir. Yalnızca MemoryWatch yeniden başlar. **Ayarlar → Oturum açıldığında otomatik güncelle** ile kapatabilirsiniz. Windows başlangıcını kapatıp yeniden açmak otomatik güncellemeyi yeniden etkinleştirir.
 
-Taşınabilir kullanımda ve elle açılışta otomatik kontrol yapılmaz. **Güncellemeleri denetle ve yükle** elle kontrol eder. v0.12 ve öncesinden bir kez elle geçin. Eski sürüm v0.66.0’a geçerken kendi güncelleyicisini kullanır. Bundan sonra aynı EXE kısa süreli bir Rust işlemi olarak Windows WinHTTP ve CNG ile GitHub bildirimini, imzayı, SHA-256 özetini ve EXE sürümünü doğrular. Güncel sürümde yalnızca küçük bildirim indirilir. Otomatik kontrol sessizdir. Çevrimdışıysanız bir sonraki oturumda tekrar denenir. Uygulama güncellemek için PowerShell çalıştırmaz.
+Taşınabilir kullanımda ve elle açılışta otomatik kontrol yapılmaz. **Güncellemeleri denetle ve yükle** elle kontrol eder. v0.12 ve öncesinden bir kez elle geçin. Eski sürüm v0.67.0’a geçerken kendi güncelleyicisini kullanır. Bundan sonra aynı EXE kısa süreli bir Rust işlemi olarak Windows WinHTTP ve CNG ile GitHub bildirimini, imzayı, SHA-256 özetini ve EXE sürümünü doğrular. Güncel sürümde yalnızca küçük bildirim indirilir. Otomatik kontrol sessizdir. Çevrimdışıysanız bir sonraki oturumda tekrar denenir. Uygulama güncellemek için PowerShell çalıştırmaz.
 
 Doğrulama başarısızsa güncelleme yapılmaz. Yeni sürüm başlatılamazsa veya açılışta kapanırsa yardımcı işlem eski sürüme dönmeyi dener. Açılış doğrulanamazsa yedek EXE'nin yanında kalır. Elle geri yüklemeden önce Live'ı kapatın. Sürekli çalışan güncelleme servisi veya zamanlanmış görev yoktur.
 
@@ -396,4 +406,4 @@ Windows hangi sayfaların RAM'den çıkarılacağına karar verir. Yeniden okuma
 
 İlk gözlemde, geçişler, disk veya enerji öğrenmesi sürerken yaklaşık beş dakikada bir ve normal çıkışta değişiklikler kaydedilir. Son kayıttan itibaren geçen her tam hafta için geçiş ağırlıkları yükleme sırasında yarıya iner. 30 günlük veya daha eski kayıtlar yüklenmez. Tahminler uygulama bu oturumda tekrar görüldüğünde kullanılabilir. Öğrenmeyi kapatmak geçmişi siler, izlemeyi ve otomatik optimizasyonu siz tekrar açana kadar durdurur. **İzleyicinin bellek önceliğini ayarla** yalnızca izleyicinin kendi bellek önceliğini yönetir. v0.33.0 geçmişi korunur. Enerji profilleri ilk kez v0.34.0 ile kaydedilir. Doğrudan kullanım geçmişi ve uyumlu alışkanlık kayıtları korunur. İlişki çiftleri ve işlem kimlikleri diske yazılmaz.
 
-[Ölçümler](https://github.com/EzerchE/MemoryWatch-Lite/blob/v0.66.0/BENCHMARK.md) · [Geliştirici araçları](https://github.com/EzerchE/MemoryWatch-Lite/blob/v0.66.0/DIAGNOSTICS.tr.md) · [Ticari olmayan kullanım lisansı](https://github.com/EzerchE/MemoryWatch-Lite/blob/v0.66.0/LICENSE) · [Türkçe lisans çevirisi](LICENSE.tr.txt) · [Kahve ısmarla](https://buymeacoffee.com/ezerche)
+[Ölçümler](https://github.com/EzerchE/MemoryWatch-Lite/blob/v0.67.0/BENCHMARK.md) · [Geliştirici araçları](https://github.com/EzerchE/MemoryWatch-Lite/blob/v0.67.0/DIAGNOSTICS.tr.md) · [Ticari olmayan kullanım lisansı](https://github.com/EzerchE/MemoryWatch-Lite/blob/v0.67.0/LICENSE) · [Türkçe lisans çevirisi](LICENSE.tr.txt) · [Kahve ısmarla](https://buymeacoffee.com/ezerche)

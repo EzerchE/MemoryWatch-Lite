@@ -6,6 +6,21 @@ Compare matched workloads with and without each change on the same hardware, wit
 
 These are evaluation criteria. Live does not time user actions or collect system-wide disk traces.
 
+## v0.67.0 Warning precision and adaptive thresholds
+
+Read-only QA observer on a live Windows desktop on AC. The second run simulated sign-in with about 75 seconds of panel display. No reboot or deliberately induced pressure on user apps.
+
+| Run | Mean private resident KiB | Sampled peak KiB | Snapshot peak KiB | GPU query peak KiB | Peak sampled commit KiB | CPU ms |
+|---|---:|---:|---:|---:|---:|---:|
+| 60 s, tray | 1199 | 1548 | 1908 | 1652 | 2176 | 93.75 |
+| 120 s, panel trial | 1141 | 1696 | 1916 | 1796 | 2524 | 343.75 |
+
+The tray run made 31 window probes and no group scans. The panel trial recorded 51 probes and 56 group observations over 8 scans, with 44 learning updates and 10 profiles. Both runs had zero growth or freeze warnings, zero scored predictions in those categories and no background interventions. Field precision remains unknown. The separate thermal predictor recorded one unconfirmed warning.
+
+Controlled Rust scenarios checked one continuing growth episode and two plateaus in separate profiles, two unconfirmed freeze warnings followed by a confirmed stall, and interrupted observations. Two excess false alarms raised the growth floor from 64 to 80 MiB and the latency floor from 40 to 48 ms. A confirmed stall returned that latency floor to 40 ms. Tests covered the rolling eight-result limit, profile isolation, restart, migration from MW66 and expiry of stale history. The matched idle comparison was flat.
+
+The release executable is 324.5 KiB. A separate updater check took 46.88 ms CPU over 747 ms, peaking at 13,052 KiB total working set and 2,900 KiB sampled commit. The 1–2 MiB target applies to the resident monitor's private working set.
+
 ## v0.66.0 Persistent group baselines and early warnings
 
 Read-only Windows QA observer on AC. The panel run used simulated sign-in with about 75 seconds of panel display. No real reboot or induced desktop hangs.

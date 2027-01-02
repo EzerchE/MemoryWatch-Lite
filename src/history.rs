@@ -48,6 +48,7 @@ const V59:usize=V52+heat::BYTES;
 const COOL:usize=V59-4;
 const V62:usize=V59+16*background::COUNT;
 const GROUPS:usize=V62-4;
+const V66:usize=V62+448;
 const LEN:usize=V62+evidence::families::BYTES;
 fn intact(b: &[u8]) -> bool {
     let n = b.len();
@@ -62,7 +63,8 @@ fn intact(b: &[u8]) -> bool {
         || (n == V57 && b[..4] == *b"MW57")
         || (n == V59 && b[..4] == *b"MW59")
         || (n == V62 && b[..4] == *b"MW62")
-        || (n == LEN && b[..4] == *b"MW66")
+        || (n == V66 && b[..4] == *b"MW66")
+        || (n == LEN && b[..4] == *b"MW67")
         || (n == V45 && (b[..4] == *b"MW43" || b[..4] == *b"MW45"))
         || (n == OLD && (b[..4] == *b"MW27" || b[..4] == *b"MW30")))
         && checksum(&b[..n - 4]).to_le_bytes() == b[n - 4..]
@@ -397,7 +399,8 @@ impl focus::Observer {
         }
         let ram = ram_mib / 1024;
         let same_device = ram != 0 && ram.to_le_bytes() == b[842..846];
-        let groups=b[..4]==*b"MW66";
+        let calibrated_groups=b[..4]==*b"MW67";
+        let groups=calibrated_groups || b[..4]==*b"MW66";
         let thermal=groups || b[..4]==*b"MW62";
         let compared=thermal || b[..4]==*b"MW59";
         let calibrated=compared || b[..4]==*b"MW57";
@@ -409,7 +412,7 @@ impl focus::Observer {
             self.model.load_reuse(&b[REUSE..COMPARE],age);
             if paired {self.target.comparison.load(&b[COMPARE..HEAT]);}
             if thermal {self.target.cooling.feedback.load(&b[COOL..GROUPS]);}
-            if groups {self.target.families.learning.load(&b[GROUPS..LEN-4],today);}
+            if groups {let end=if calibrated_groups{LEN}else{V66};self.target.families.learning.load(&b[GROUPS..end-4],today);}
             if calibrated {let end=if compared {V59}else{V57};self.energy.heat.load(&b[HEAT..end-4],today);}
         }
         let returns = trusted || b[..4] == *b"MW43";
@@ -452,7 +455,7 @@ impl focus::Observer {
         }
         let mut b = [0; LEN];
         h.roll(day());
-        b[..4].copy_from_slice(b"MW66");
+        b[..4].copy_from_slice(b"MW67");
         b[4..8].copy_from_slice(&h.today.to_le_bytes());
         self.model.export(&mut b[8..776]);
         self.target.export(0, &mut b[776..806]);
@@ -690,6 +693,10 @@ unsafe fn verify(o: &mut focus::Observer, a: [u8; 64], b: [u8; 64], raw: &mut [u
     if intact(raw) {return 144;}
     let full=raw;
     full[REUSE]^=1;
+    full[..4].copy_from_slice(b"MW66");
+    let prev=checksum(&full[..V66-4]);
+    full[V66-4..V66].copy_from_slice(&prev.to_le_bytes());
+    if !write_record(&full[..V66]) || !o.restore_history() || !o.target.families.learning.migrated() {return 166;}
     full[..4].copy_from_slice(b"MW62");
     let prev=checksum(&full[..GROUPS]);
     full[GROUPS..V62].copy_from_slice(&prev.to_le_bytes());

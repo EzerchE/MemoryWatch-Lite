@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.67.0
+
+- Score sustained private commit growth and 15-second foreground freeze forecasts separately. Skip incomplete observations.
+- Adapt warning thresholds from the last eight completed outcomes per category and app profile. Keep independent stall protection.
+- Display precision with counts and adjusted foreground thresholds. Preserve v0.66.0 baselines and save only completed scores.
+
 ## 0.66.0
 
 - Learn up to 16 local app group baselines across sessions. Migrate older records and discard stale profiles on load.
