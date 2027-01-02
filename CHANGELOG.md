@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.44.0
+
+- Observe 10 seconds without intervention after idle qualification. Recheck eligibility before the temporary change and compare the next 10 seconds.
+- Show measured response differences and trend-adjusted RAM changes in English and Turkish. Reject mismatched periods and require memory gains above both prior trends.
+- Keep the existing profile format and return checks.
+
 ## 0.43.0
 
 - Learn from 14 UTC days of matched returns per app and resource. Require repeated favorable days for a profile bonus and extend retry delays after weak or adverse returns.

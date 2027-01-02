@@ -6,6 +6,22 @@ Compare matched workloads with and without each change on the same hardware, wit
 
 These are evaluation criteria. Live does not time user actions or collect system-wide disk traces.
 
+## v0.44.0 matched performance comparisons
+
+An isolated Rust monitor ran on a live Windows desktop on AC for 120 seconds. The offline sign-in argument simulated startup without a reboot. Four scans matched 237 process observations and the system settled after 32 seconds. The passive trial made no changes to other programs.
+
+| Trial | Mean private resident KiB | Peak sampled KiB | Peak commit KiB | CPU ms |
+|---|---:|---:|---:|---:|
+| Simulated sign-in, 120 s | 1389 | 1652 | 2260 | 234.4 |
+| Visible panel, 50 s within that run | 1424 | 1636 | 2260 | 125.0 |
+| Manual launch, panel closed, 20 s | 1412 | 1420 | 2028 | 15.6 |
+
+CPU averaged 0.20% of one logical processor over 120 seconds. Private resident samples stayed under 2 MiB. Commit is a separate metric and exceeded 2 MiB. The x64 EXE is 235,008 bytes. A separate short-lived updater check took 848 ms with 93.75 ms CPU, 13,012 KiB peak total working set and 2,860 KiB sampled commit.
+
+In a separate 35.28-second Windows fixture, the same idle process ran through a 15-second qualification, a 10-second normal-priority control and a 10-second reduced memory priority trial. The raw drop was 48 KiB and the trend-adjusted drop was also 48 KiB. This is below the 1 MiB threshold. The result was flat. The original priority was restored.
+
+Synthetic tests covered equal declines, a misleading initial trend, improvement, duration and available-memory mismatches, foreground changes, stalls, power changes and excess faults. The passive desktop trial did not apply an intervention. Fixed order and ordinary fluctuations limit interpretation. Neither the fixture nor the passive run establishes a user-visible speedup or sustained savings.
+
 ## v0.43.0 learning from returns
 
 An isolated Rust monitor ran on a live Windows desktop on AC for 120 seconds. The offline sign-in argument simulated startup without a reboot. Three scans matched 239 process observations and the system settled after 32 seconds. The passive trial made no changes to other programs.

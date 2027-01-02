@@ -1,8 +1,16 @@
-# MemoryWatch Lite v0.43.0
+# MemoryWatch Lite v0.44.0
 
 A lightweight Windows assistant written in Rust. It learns your plugged-in and battery routines separately, reduces its own work during quiet periods and tries to restore temporary background priorities during bursts.
 
 [Download for Windows x64](https://github.com/EzerchE/MemoryWatch-Lite/releases/latest/download/MemoryWatchLite.exe) · [Buy me a coffee](https://buymeacoffee.com/ezerche) · [Türkçe](https://github.com/EzerchE/MemoryWatch-Lite/blob/main/README.tr.md)
+
+## Did the priority change help?
+
+**Status** compares two consecutive windows for the same running app. After 15 seconds of quiet observation, the monitor leaves priority unchanged for 10 seconds. If the app still qualifies, it tries the temporary priority change for up to 10 seconds. No extra background process or periodic scan is required.
+
+- **RAM drop** is the decrease in private resident memory during the trial. **Above trend** subtracts the time-adjusted drop in the untreated window. If both drop by 2 MiB, the adjusted gain is zero. Positive credit also requires beating the initial idle trend by at least 1 MiB.
+- **Control → trial** compares mean foreground response times. A positive difference means faster replies. Negative differences mean slower replies. These are window probes, not input-to-display measurements.
+- The order is fixed. Nearby observations reduce some differences in workload but cannot establish causality. A short-term result feeds the existing return checks and per-app profiles. No raw samples are saved in the profile.
 
 ## What happens when you come back?
 
@@ -120,7 +128,7 @@ Exit any older monitor. Download **MemoryWatchLite.exe** to a writable local fol
 
 With **Start at Windows sign-in** enabled, the installed copy defaults to **Auto-update at sign-in**. On first run v0.20 upgrades its recognized older startup entry. From the next sign-in it checks GitHub once about 90 seconds after launch. A newer verified release installs without another prompt. Only MemoryWatch restarts. Turn this off under **Settings → Auto-update at sign-in**. Disabling and re-enabling Windows startup enables automatic updates again.
 
-Portable and manual launches skip automatic checks. Use **Check and update** for a manual check. Upgrade from v0.12 or earlier manually once. The previous release uses its own updater to reach v0.43.0. Subsequent updates use the same EXE as a short-lived Rust worker with Windows WinHTTP and CNG. It verifies the pinned signature, SHA-256 digest and EXE version. An up-to-date check downloads just the manifest. Automatic checks are silent and retry next sign-in if offline. The app launches no PowerShell for updates.
+Portable and manual launches skip automatic checks. Use **Check and update** for a manual check. Upgrade from v0.12 or earlier manually once. The previous release uses its own updater to reach v0.44.0. Subsequent updates use the same EXE as a short-lived Rust worker with Windows WinHTTP and CNG. It verifies the pinned signature, SHA-256 digest and EXE version. An up-to-date check downloads just the manifest. Automatic checks are silent and retry next sign-in if offline. The app launches no PowerShell for updates.
 
 If verification fails the running copy stays in place. If the replacement fails to launch or exits during startup, the helper attempts to restore the previous copy. If startup remains uncertain, it leaves the backup beside the EXE. Exit Live before recovering a backup manually. No update service, scheduled task or periodic network check is installed.
 
@@ -129,7 +137,7 @@ If verification fails the running copy stays in place. If the replacement fails 
 
 ### Learning from outcomes
 
-**Status → Details → Before / during** counts better, flat, worse and skipped comparisons. For a supported background process, the monitor compares the existing 15-second idle check with the following 10-second priority change. It skips interrupted trials, observed changes in foreground window or power source, and CPU load shifts over 20 percentage points.
+**Status → Details → Before / during** counts better, flat, worse and skipped comparisons. For the same process, two 10-second windows follow the initial 15-second idle check. Interruptions, changes in foreground window or power source, a CPU load difference above 15 percentage points or durations differing by more than 1.5 seconds invalidate the comparison. During the control window free RAM may vary by at most 2.5% of total RAM, bounded to 64–512 MiB.
 
 - Memory priority requires a private working set drop of at least 1 MiB that also beats the time-adjusted prior trend by at least 1 MiB. Available system RAM must hold steady or rise.
 - CPU priority and EcoQoS use existing foreground window checks. Improvement requires at least three responses per period and a mean response time drop of at least 32 ms under continued load of 60% or more. A confirmed stall, a 32 ms slowdown or over 64 excess process page faults can flag harm. Page faults include soft faults. These comparisons cannot establish cause or a user-visible speedup.
@@ -224,9 +232,9 @@ Returning within one minute of a confirmed hint adds extra protection for that a
 
 With **Automatic optimization** enabled, a recent CPU sample must reach 85% and exceed the learned baseline by at least ten percentage points after eight valid intervals. The app needs at least two observed returns, a low quick-return score and no extra protection penalty. Rapid switching, active work and the predicted next app block CPU changes.
 
-The app must remain minimized through a final 15-second check. Built-in profiles must be idle. Dynamic CPU candidates must remain within the light-work limit with unchanged I/O counts. System load must still average at least 75% during confirmation. Only normal-priority processes with Windows-managed throttling qualify for [EcoQoS](https://learn.microsoft.com/en-us/windows/win32/api/processthreadsapi/nf-processthreadsapi-setprocessinformation) and below-normal CPU priority for up to about ten seconds. CPU and memory hints are mutually exclusive per target. Excess activity, foreground return or a load sample below 60% triggers early restoration. External priority changes are respected. **Status → Details** counts EcoQoS applications. A forced monitor exit can prevent restoration.
+The app must remain minimized through a 15-second check and 10-second control. Built-in profiles must be idle. Dynamic CPU candidates must remain within the light-work limit with unchanged I/O counts. System load must still average at least 75% during confirmation. Only normal-priority processes with Windows-managed throttling qualify for [EcoQoS](https://learn.microsoft.com/en-us/windows/win32/api/processthreadsapi/nf-processthreadsapi-setprocessinformation) and below-normal CPU priority for up to about ten seconds. CPU and memory hints are mutually exclusive per target. Excess activity, foreground return or a load sample below 60% triggers early restoration. External priority changes are respected. **Status → Details** counts EcoQoS applications. A forced monitor exit can prevent restoration.
 
-At low headroom (5% of RAM, bounded to 128–1024 MiB), a discovery pass, foreground change or Windows memory signal can start an idle check. All visible windows must be minimized. Live protects the active app and predicted next app. It checks process creation time and for memory hints requires unchanged CPU and I/O counters for 15 seconds. Only one instance can receive a below-normal memory hint at once, for up to ten seconds under normal scheduling, with a two-minute cooldown. Returning to the app, activity, recovery or opening the menu requests restoration. **Status → Details** shows idle checks and applied hints.
+At low headroom (5% of RAM, bounded to 128–1024 MiB), a discovery pass, foreground change or Windows memory signal can start an idle check. All visible windows must be minimized. Live protects the active app and predicted next app. It checks process creation time and for memory hints requires unchanged CPU and I/O counters for 25 seconds. Only one instance can receive a below-normal memory hint at once, for up to ten seconds under normal scheduling, with a two-minute cooldown. Returning to the app, activity, recovery or opening the menu requests restoration. **Status → Details** shows idle checks and applied hints.
 
 The automatic switch, built-in exclusions and group exclusion are saved in BackgroundV1 under HKCU\Software\MemoryWatchLite for this Windows account. Individual session exclusions and the dynamic candidate table are cleared when learning is paused or the monitor exits. Aggregate 14-day return counts contain no app names.
 
@@ -238,6 +246,6 @@ Windows decides which pages to reclaim. Reading them back can cause delays. A fo
 
 Changes are saved at first observation, about every five minutes during switching or energy learning and on normal exit. On load, weights halve per full week since the last save. Records at least 30 days old are ignored. Predictions require the destination to be observed again this session. Turning learning off erases the summary and pauses monitoring and automatic optimization until you turn it on again. **Monitor memory hints** controls the monitor's own memory priority. Upgrading preserves compatible v0.33.0 history. Power profile storage starts with v0.34.0. Relationship pairs and process IDs stay in memory.
 
-The 1–2 MiB design target covers private resident memory. [Measurements](https://github.com/EzerchE/MemoryWatch-Lite/blob/v0.43.0/BENCHMARK.md) describe test conditions and limits. [Developer diagnostics](https://github.com/EzerchE/MemoryWatch-Lite/blob/v0.43.0/DIAGNOSTICS.md) remain in the source repository.
+The 1–2 MiB design target covers private resident memory. [Measurements](https://github.com/EzerchE/MemoryWatch-Lite/blob/v0.44.0/BENCHMARK.md) describe test conditions and limits. [Developer diagnostics](https://github.com/EzerchE/MemoryWatch-Lite/blob/v0.44.0/DIAGNOSTICS.md) remain in the source repository.
 
-[Noncommercial license](https://github.com/EzerchE/MemoryWatch-Lite/blob/v0.43.0/LICENSE) · [Support development](https://buymeacoffee.com/ezerche)
+[Noncommercial license](https://github.com/EzerchE/MemoryWatch-Lite/blob/v0.44.0/LICENSE) · [Support development](https://buymeacoffee.com/ezerche)

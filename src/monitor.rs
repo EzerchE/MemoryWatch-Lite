@@ -807,11 +807,11 @@ unsafe fn run() -> u32 {
         WaitForSingleObject(
             h,
             if background::automatic_probe() {
-                240000
+                260000
             } else if background::delayed_probe() {
-                205000
+                215000
             } else {
-                33000
+                43000
             },
         );
         return 0;

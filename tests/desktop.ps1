@@ -4,6 +4,7 @@ $qa=Join-Path (Split-Path $PSScriptRoot) 'dist\qa'
 $root=Join-Path $qa ([guid]::NewGuid().ToString('N'))
 [void](New-Item -ItemType Directory -Path $root)
 $copy=Join-Path $root 'MemoryWatchLite Desktop\MemoryWatchLite.exe'
+$report=$null
 try {
     $env:MWL_TEST_ROOT=$root
     $launch=Start-Process "$qa\LauncherProbe.exe" -WindowStyle Hidden -Wait -PassThru
@@ -23,7 +24,11 @@ try {
     $idle=Start-Process "$qa\IdleProbe.exe" -WindowStyle Hidden -PassThru
     $env:MWL_IDLE_FIXTURE=[string]$idle.Id
     Start-Sleep -Seconds 1
-    $check=Start-Process "$qa\BackgroundProbe.exe" -WindowStyle Hidden -Wait -PassThru
+    $report=Join-Path $root 'comparison.txt'
+    $check=Start-Process "$qa\BackgroundProbe.exe" -WindowStyle Hidden -Wait -PassThru -RedirectStandardOutput $report
+    $measurement=Get-Content -LiteralPath $report -Raw
+    if($check.ExitCode -in 0,138,139 -and $measurement -notmatch '^trial_drop_kib=-?\d+ adjusted_drop_kib=-?\d+\s*$'){throw 'Missing matched measurement'}
+    $measurement
     switch($check.ExitCode){
         0 {'Matched idle fixture comparison: flat'}
         137 {'Idle fixture comparison skipped (unmatched context)'}
@@ -36,6 +41,7 @@ try {
 } finally {
     $env:MWL_TEST_ROOT=$null
     $env:MWL_IDLE_FIXTURE=$null
+    if($report -and (Test-Path -LiteralPath $report)){Remove-Item -LiteralPath $report}
     foreach($p in $copy,(Split-Path $copy),$root){
         if(Test-Path -LiteralPath $p){Remove-Item -LiteralPath $p -ErrorAction Stop}
     }

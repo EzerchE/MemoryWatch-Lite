@@ -49,6 +49,7 @@ impl Replies {
 }
 #[derive(Default)]
 pub struct Pair {
+    idle: Point,
     start: Point,
     boundary: Point,
     replies: [Replies; 2],
@@ -60,6 +61,13 @@ impl Pair {
             start: Point::read(h),
             ..Default::default()
         };
+    }
+    // Preserve the initial quiet trend, then start a separate untreated window.
+    pub unsafe fn control(&mut self, h: H) {
+        self.idle = self.start;
+        self.start = Point::read(h);
+        self.broken |= self.replies[0].stall || self.idle.window != self.start.window;
+        self.replies = Default::default();
     }
     pub unsafe fn mark(&mut self, h: H) {
         self.boundary = Point::read(h);
@@ -85,7 +93,7 @@ impl Pair {
         r.sum = r.sum.saturating_add(ms.min(450) as u32);
         r.n = r.n.saturating_add(1);
     }
-    pub unsafe fn finish(&mut self, h: H, cpu: bool) -> (ResultKind, [u32; 2]) {
+    pub unsafe fn finish(&mut self, h: H, cpu: bool) -> (ResultKind, [u32; 2], Option<i64>) {
         let end = Point::read(h);
         let result = self.compare(end, cpu);
         let readings = if result == ResultKind::Unknown {
@@ -96,8 +104,18 @@ impl Pair {
         } else {
             [self.boundary.ram as u32, end.ram as u32]
         };
+        let delta = if result == ResultKind::Unknown { None }
+            else if cpu {
+                self.replies[0].mean().zip(self.replies[1].mean())
+                    .map(|(a,b)| a as i64 - b as i64)
+            } else { Some(self.net(end)) };
         *self = Self::default();
-        (result, readings)
+        (result, readings, delta)
+    }
+    // Positive means less resident memory than extrapolating the control.
+    fn net(&self, c: Point) -> i64 {
+        let (a,b) = (self.start,self.boundary);
+        (b.ram - c.ram) - (a.ram - b.ram) * (c.at - b.at) as i64 / (b.at - a.at) as i64
     }
     fn compare(&self, c: Point, cpu: bool) -> ResultKind {
         use ResultKind::*;
@@ -106,7 +124,14 @@ impl Pair {
         let y = c.at.saturating_sub(b.at);
         if self.broken
             || a.at == 0
-            || !(14500..=17500).contains(&x)
+            || self.idle.at == 0
+            || !(14500..=17500).contains(&a.at.saturating_sub(self.idle.at))
+            || self.idle.system.power != a.system.power
+            || self.idle.system.total != a.system.total
+            || self.idle.window != a.window
+            || !(9500..=12000).contains(&x)
+            || x.abs_diff(y) > 1500
+            || a.system.available.abs_diff(b.system.available) > (a.system.total / 40).clamp(64,512)
             || !(9500..=12000).contains(&y)
             || a.window == 0
             || a.window != b.window
@@ -125,7 +150,7 @@ impl Pair {
         let (Some(pre), Some(post)) = (b.system.load(a.system), c.system.load(b.system)) else {
             return Unknown;
         };
-        if pre.abs_diff(post) > 20 || self.replies[0].stall {
+        if pre.abs_diff(post) > 15 || self.replies[0].stall {
             return Unknown;
         }
         let latency = self.replies[0].mean().zip(self.replies[1].mean());
@@ -144,10 +169,11 @@ impl Pair {
         }
         // Only credit an actual drop exceeding the untreated trend by >= 1 MiB.
         let drop = b.ram - c.ram;
-        let extra = drop - (a.ram - b.ram) * y as i64 / x as i64;
+        let extra = self.net(c);
+        let idle_drop = (self.idle.ram - a.ram) * y as i64 / (a.at - self.idle.at) as i64;
         if drop <= -1024 && extra <= -1024 {
             Worse
-        } else if drop >= 1024 && extra >= 1024 && c.system.available >= b.system.available {
+        } else if drop >= 1024 && extra >= 1024 && drop - idle_drop >= 1024 && c.system.available >= b.system.available {
             Better
         } else {
             Flat
@@ -172,16 +198,26 @@ pub fn tests() -> bool {
         }
     };
     let mut p = Pair {
-        start: sample(100, 20000),
-        boundary: sample(15100, 17000),
+        idle: sample(100, 23000),
+        start: sample(15100, 19000),
+        boundary: sample(25100, 17000),
         ..Default::default()
     };
-    let mut c = sample(25100, 15000);
+    let mut c = sample(35100, 15000);
     c.system.available += 128;
     if p.compare(c, false) != Flat || p.compare(c, true) != Unknown {
         return false;
     }
+    if p.net(c) != 0 {return false;}
     c.ram -= 1024;
+    if p.net(c) != 1024 || p.compare(c,false) != Flat {return false;}
+    p.idle.ram = 22000;
+    p.start.system.available += 300;
+    if p.compare(c,false) != Unknown {return false;}
+    p.start.system.available -= 300;
+    c.at += 1700;
+    if p.compare(c,false) != Unknown {return false;}
+    c.at -= 1700;
     if p.compare(c, false) != Better {
         return false;
     }

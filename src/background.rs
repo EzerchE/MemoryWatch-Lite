@@ -315,6 +315,7 @@ pub struct Latest {
     pub running: bool,
     pub follow: Option<benefit::ResultKind>,
     pub result: benefit::ResultKind,
+    pub delta: Option<i64>,
     pub readings: [u32; 2],
 }
 
@@ -435,6 +436,7 @@ impl Target {
             && t.effect != benefit::ResultKind::Worse {
             if self.latest.started == t.start {
                 self.latest.result = benefit::ResultKind::Worse;
+                self.latest.delta = None;
                 self.latest.readings = [0; 2];
             }
             self.profiles.outcome(i, t.token, t.mode == 1, benefit::ResultKind::Worse);
@@ -681,6 +683,7 @@ impl Target {
             *n = n.saturating_add(1);
             self.latest.running = false;
             self.latest.result = effect;
+            self.latest.delta = if effect == Unknown { None } else { self.lease.delta };
             self.latest.readings = if effect == Unknown { [0;2] } else { self.lease.readings };
             self.profiles.outcome(self.slot, self.lease.token, self.lease.cpu_mode, effect);
             self.coach.finish(effect, GetTickCount64());
@@ -1010,6 +1013,8 @@ impl CpuLease {
     }
 }
 struct Lease {
+    control: bool,
+    delta: Option<i64>,
     readings: [u32; 2],
     token: [u8; 16],
     pair: benefit::Pair,
@@ -1085,7 +1090,7 @@ impl Lease {
                 };
             if now >= self.until || !intact {
                 if intact {
-                    (self.effect, self.readings) = self.pair.finish(h, self.cpu_mode);
+                    (self.effect, self.readings, self.delta) = self.pair.finish(h, self.cpu_mode);
                 }
                 self.restore();
             } else {
@@ -1105,6 +1110,8 @@ impl Lease {
         }
         if self.next == 0 {
             self.checked = now;
+            self.control = false;
+            self.delta = None;
             self.pair.begin(h);
             self.effect = Default::default();
             self.baseline = current;
@@ -1117,6 +1124,14 @@ impl Lease {
         let late = now - self.next > 2000;
         self.next = 0;
         if late || priority(h) != Some(5) {
+            return;
+        }
+        if !self.control {
+            self.control = true;
+            self.checked = now;
+            self.baseline = current;
+            self.pair.control(h);
+            self.next = now + 10000;
             return;
         }
         self.cooldown = now + 120000;
@@ -1424,12 +1439,14 @@ pub unsafe fn probe(t: &mut Target, model: &mut habits::Model) -> u32 {
     t.light_cpu = true;
     t.step(20000);
     t.step(35000);
+    if t.cpu.held() || t.count != 0 {return 151;}
+    t.step(45000);
     if !t.cpu.intact(h) || t.cpu.count != 1 || priority(h) != Some(5) {
         t.restore();
         return 125;
     }
     t.baseline[1] = t.baseline[1].wrapping_add(1);
-    t.step(36000);
+    t.step(46000);
     if t.cpu.held() || GetPriorityClass(h) != NORMAL || qos(h) != Some(AUTO) {
         return 126;
     }
@@ -1444,6 +1461,9 @@ pub unsafe fn probe(t: &mut Target, model: &mut habits::Model) -> u32 {
         t.cooldown = 0;
         t.step(GetTickCount64());
         WaitForSingleObject(h, 15100);
+        t.step(GetTickCount64());
+        if t.cpu.held() { t.restore(); return 152; }
+        WaitForSingleObject(h, 10050);
         t.step(GetTickCount64());
         if !t.cpu.intact(h) {
             t.restore();
@@ -1466,6 +1486,9 @@ pub unsafe fn probe(t: &mut Target, model: &mut habits::Model) -> u32 {
     t.step(GetTickCount64());
     WaitForSingleObject(event, 15100);
     t.step(GetTickCount64());
+    if t.count != 0 || priority(h) != Some(5) || !t.control { t.restore(); return 153; }
+    WaitForSingleObject(event, 10050);
+    t.step(GetTickCount64());
     if t.count != 1 || priority(h) != Some(4) {
         t.restore();
         CloseHandle(h);
@@ -1479,6 +1502,15 @@ pub unsafe fn probe(t: &mut Target, model: &mut habits::Model) -> u32 {
     t.step(GetTickCount64());
     let ok = t.count == 1 && t.next == 0 && t.until == 0 && priority(h) == Some(5) && !t.failed;
     t.restore();
+    if let Some(net) = t.delta {
+        #[link(name = "kernel32", kind = "raw-dylib")]
+        extern "system" { fn GetStdHandle(which: u32) -> H; }
+        let mut buf = [0; 128];
+        let mut text = Text { buf: &mut buf, len: 0 };
+        let _ = writeln!(text, "trial_drop_kib={} adjusted_drop_kib={}",
+            t.readings[0] as i64 - t.readings[1] as i64, net);
+        write(GetStdHandle(-11i32 as u32), &text.buf[..text.len]);
+    }
     if ok && delayed_probe() {
         WaitForSingleObject(event, 171000);
         let end = followup::Baseline::sample(h);

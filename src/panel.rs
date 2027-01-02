@@ -622,7 +622,17 @@ unsafe fn trial_band(dc: H, v: &View, body: H, bold: H) {
     t.len = 0;
     let [before, during] = a.readings;
     if v.active && a.started != 0 && !a.running && (before != 0 || during != 0) {
-        if a.cpu {
+        if let Some(net) = a.delta {
+            if a.cpu {
+                let _ = write!(t, "{}  {} → {} ms   ·   {} {:+} ms",
+                    l("Control → trial", "Kontrol → deneme"), before, during,
+                    l("Time saved", "Kazanılan süre"), net);
+            } else {
+                let _ = write!(t, "{} {:+} KiB   ·   {} {:+} KiB",
+                    l("RAM drop", "RAM düşüşü"), before as i64 - during as i64,
+                    l("Above trend", "Eğilime göre fark"), net);
+            }
+        } else if a.cpu {
             let _ = write!(t, "{}  {} → {} ms", l("Foreground response", "Ön planda yanıt süresi"), before, during);
         } else {
             let _ = write!(t, "{}  {}.{} → {}.{} MiB", l("Private RAM", "Özel RAM"),
@@ -883,6 +893,7 @@ pub unsafe fn test(o: &focus::Observer) -> bool {
     demo.latest.name[..10].copy_from_slice(b"Reader.exe");
     demo.latest.result = benefit::ResultKind::Better;
     demo.latest.follow = Some(benefit::ResultKind::Better);
+    demo.latest.delta = Some(4096);
     demo.latest.readings = [98304, 91136];
     VIEW = Some(demo);
     #[link(name = "user32", kind = "raw-dylib")]
