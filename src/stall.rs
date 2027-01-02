@@ -216,7 +216,7 @@ impl Detector {
 
 #[cfg(all(qa, stall_probe))]
 pub unsafe fn probe() -> u32 {
-    if !cadence::tests() || !cost::tests() || !tray::power_tests() || !sensors::tests() || !hwinfo::tests() || !heat::tests() {return 169;}
+    if !cadence::tests() || !cost::tests() || !tray::power_tests() || !sensors::tests() || !hwinfo::tests() || !heat::tests() || !energy::frequency::tests() {return 169;}
     use core::sync::atomic::{AtomicIsize, Ordering::SeqCst};
     static WINDOW: AtomicIsize = AtomicIsize::new(0);
     #[link(name = "kernel32", kind = "raw-dylib")]

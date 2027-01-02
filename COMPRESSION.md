@@ -1,4 +1,12 @@
-# Memory compression in MemoryWatch Lite v0.57
+# Memory compression in MemoryWatch Lite v0.58
+
+## Frequency and load
+
+The energy loop requests Processor Information(_Total) counters 33 and 34, the raw ActualFrequency numerator and base, using the same Windows performance API as the thermal counters. The identifiers were checked on the test machine via [counter registration](https://learn.microsoft.com/en-us/windows/win32/api/perflib/nf-perflib-perfquerycountersetregistrationinfo) and raw counter measurements. Two snapshots 15–45 seconds apart give an estimated CPU-wide average in MHz. The base may wrap. A zero or implausible denominator, regressing numerator, invalid record or value outside 100–15,000 MHz prevents filtering. Query failure backs off for five minutes. No per-core scan, background worker or persistent frequency trace.
+
+The existing predictor must first issue a candidate. Deferral requires a previous false alarm on this zone and power source, three matched clear readings, no open forecast and no recent deferral. CPU load must have fallen by at least 12 percentage points to below 65% and the clock by at least 10%. The zone must be below 80 °C and more than 1 °C below the forecast threshold. Unknown frequency or ambiguous reasons disable deferral.
+
+A candidate can be held for one sample. A second deferral is blocked for 60 seconds of continuous evidence. If a matched onset is missed during that interval, the profile loses deferral eligibility for the rest of its session residency. Misses still adjust the learned threshold. Session flags are discarded when the profile is evicted or the monitor restarts. Frequency can change for reasons unrelated to heat. These signals cannot guarantee fewer false alarms without lost lead time.
 
 ## Heat prediction
 
@@ -18,7 +26,7 @@ The optional [HWiNFO SM2](https://www.hwinfo.com/forum/threads/shared-memory-int
 
 ## Component readings
 
-The Rust tray reuses the energy loop. Labeled firmware zones ride the existing Windows counter query. GPU and system SSD checks use independent 60-second minimum intervals, backing off to five minutes on failure. A power event can reset the cache. The heat cycle meter covers the zone query only.
+The Rust tray reuses the energy loop. Labeled firmware zones ride the existing Windows counter query. GPU and system SSD checks use independent 60-second minimum intervals, backing off to five minutes on failure. A power event can reset the cache. The heat cycle meter includes the zone and CPU frequency queries.
 
 - [WDDM adapter performance data](https://learn.microsoft.com/en-us/windows-hardware/drivers/ddi/d3dkmthk/ns-d3dkmthk-_d3dkmt_adapter_perfdata) gives tenths of a degree. Missing exports, unsupported adapters and zero temperatures yield no reading.
 - [Windows NVMe queries](https://learn.microsoft.com/en-us/windows/win32/fileio/working-with-nvme-devices) expose the SMART composite temperature in kelvin. The alternative [temperature descriptor](https://learn.microsoft.com/en-us/windows/win32/api/winioctl/ns-winioctl-storage_temperature_data_descriptor) is queried for NVMe or devices reporting no seek penalty. A virtual volume or storage controller can hide the underlying hardware or its type.

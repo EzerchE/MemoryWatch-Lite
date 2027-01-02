@@ -14,6 +14,7 @@ struct Profile {
     hit: u16,
     false_alarm: u16,
     missed: u16,
+    blocked: bool, // Session-only veto after a missed onset.
 }
 impl Profile {
     fn valid(&self, today: u32) -> bool {
@@ -69,6 +70,10 @@ pub struct Heat {
     clean: u8,
     pending: u64,
     slot: usize,
+    previous_load: Option<u32>,
+    mhz: Option<u32>,
+    defer_until: u64,
+    pub filtered: u32,
     pub risk: bool,
     pub reason: Option<u32>,
     pub checks: u32,
@@ -102,6 +107,7 @@ impl Heat {
                 hit: short(12),
                 false_alarm: short(14),
                 missed: short(16),
+                blocked: false,
             };
             if v.valid(today) {
                 *p = v;
@@ -117,6 +123,9 @@ impl Heat {
         self.last = 0;
         self.key = 0;
         self.slope = 0;
+        self.mhz = None;
+        self.previous_load = None;
+        self.defer_until = 0;
         self.risk = false;
         self.reason = None;
     }
@@ -137,6 +146,21 @@ impl Heat {
     }
     pub fn describe(&self, t: &mut Text) {
         let (limit, n, h, f, m) = self.metrics();
+        if let Some(v) = self.mhz {
+            let _ = local_write!(
+                t,
+                "CPU avg {} MHz | Deferred {}\n",
+                "CPU ort. {} MHz | Ertelenen {}\n",
+                v,
+                self.filtered
+            );
+        } else {
+            let _ = local_write!(
+                t,
+                "CPU frequency pending or unavailable\n",
+                "CPU frekansı bekleniyor veya yok\n"
+            );
+        }
         let total = h as u32 + f as u32;
         if total > 0 {
             let _ = local_write!(
@@ -168,6 +192,7 @@ impl Heat {
         local: Option<u32>,
         dc: Option<bool>,
         today: u32,
+        mhz: Option<u32>,
     ) {
         let start = if dc == Some(true) { 2 } else { 0 };
         let dt = now.saturating_sub(self.last);
@@ -224,6 +249,9 @@ impl Heat {
         } else if onset && self.clean >= 3 {
             score = Some(false)
         }
+        if label.is_none() || now > self.defer_until {
+            self.defer_until = 0;
+        }
         if onset || score.is_some() {
             let p = &mut self.profiles[self.slot];
             if p.key != key {
@@ -237,7 +265,10 @@ impl Heat {
                 p.onset(t)
             }
             if let Some(alarm) = score {
-                p.score(alarm, onset)
+                p.score(alarm, onset);
+                if !alarm && self.defer_until != 0 {
+                    p.blocked = true;
+                }
             }
             self.dirty = true;
         }
@@ -257,6 +288,27 @@ impl Heat {
             && cpu.is_some_and(|n| n >= 35)
             && trend >= 20
             && t + trend * horizon / 60 >= limit;
+        // One sample of thermal lag can outlast a burst of CPU work.
+        // Falling MHz under steady demand can itself indicate a limit.
+        let easing = matches!((self.previous_load,cpu,self.mhz,mhz),
+            (Some(before),Some(load),Some(old),Some(current))
+            if load<65 && before>=load+12 && current*10<=old*9);
+        let defer = self.risk
+            && p.false_alarm > 0
+            && !p.blocked
+            && self.defer_until == 0
+            && self.pending == 0
+            && self.clean >= 3
+            && easing
+            && t < 800
+            && t + 10 < limit;
+        if defer {
+            self.defer_until = now + 60000;
+            self.risk = false;
+            self.filtered += 1;
+        }
+        self.previous_load = cpu;
+        self.mhz = mhz;
         if self.risk && self.pending == 0 && self.clean >= 3 {
             self.pending = now + 60000;
         }
@@ -269,12 +321,147 @@ impl Heat {
 
 #[cfg(stall_probe)]
 #[inline(never)]
+fn frequency_tests() -> bool {
+    let mut guard = Heat::default();
+    for pass in 0..3 {
+        guard.reset();
+        if pass == 1 {
+            guard.profiles[0] = Profile {
+                key: 1,
+                day: 200,
+                false_alarm: 1,
+                ..Profile::default()
+            };
+        }
+        for (i, (t, c, f)) in [(710, 65, 3100), (745, 65, 3000), (775, 48, 2100)]
+            .into_iter()
+            .enumerate()
+        {
+            guard.sample(
+                15000 * (i + 1) as u64,
+                1,
+                t,
+                Some(c),
+                Some(0),
+                Some(0),
+                Some(false),
+                200,
+                Some(f),
+            );
+        }
+        if guard.risk != (pass != 1) {
+            return false;
+        }
+        if pass == 1 {
+            guard.sample(
+                60000,
+                1,
+                799,
+                Some(40),
+                Some(1),
+                Some(1),
+                Some(false),
+                200,
+                Some(1900),
+            );
+            if !guard.throttled() || !guard.active().blocked || guard.metrics().4 != 1 {
+                return false;
+            }
+        }
+    }
+    for (load, mhz, temp, expected) in [
+        (48, Some(2100), 775, false), // burst is ending
+        (70, Some(2100), 790, true),  // still under load
+        (45, None, 790, true),        // missing frequency
+        (45, Some(2850), 790, true),  // small frequency change
+        (45, Some(2100), 800, true),  // hot override
+        (60, Some(2100), 790, true),  // frequency falls without load relief
+    ] {
+        let mut h = Heat::default();
+        h.profiles[0] = Profile {
+            key: 1,
+            day: 200,
+            false_alarm: 1,
+            ..Profile::default()
+        };
+        for (i, (t, c, f)) in [
+            (710, 65, Some(3100)),
+            (745, 65, Some(3000)),
+            (temp, load, mhz),
+        ]
+        .into_iter()
+        .enumerate()
+        {
+            h.sample(
+                (i + 1) as u64 * 15000,
+                1,
+                t,
+                Some(c),
+                Some(0),
+                Some(0),
+                Some(false),
+                200,
+                f,
+            );
+        }
+        if h.risk != expected {
+            return false;
+        }
+        if !expected {
+            h.sample(
+                60000,
+                1,
+                797,
+                Some(35),
+                Some(0),
+                Some(0),
+                Some(false),
+                200,
+                Some(1700),
+            );
+            if !h.risk || h.filtered != 1 {
+                return false;
+            }
+            h.sample(
+                75000,
+                1,
+                812,
+                Some(35),
+                Some(1),
+                Some(1),
+                Some(false),
+                200,
+                Some(1200),
+            );
+            if !h.throttled() || h.metrics().2 != 1 {
+                return false;
+            }
+        }
+    }
+    true
+}
+
+#[cfg(stall_probe)]
+#[inline(never)]
 pub fn tests() -> bool {
+    if !frequency_tests() {
+        return false;
+    }
     let mut h = Heat::default();
     let mut now = 0;
     let mut tick = |h: &mut Heat, t, r| {
         now += 15000;
-        h.sample(now, 7, t, Some(50), Some(r), Some(r), Some(false), 100);
+        h.sample(
+            now,
+            7,
+            t,
+            Some(50),
+            Some(r),
+            Some(r),
+            Some(false),
+            100,
+            None,
+        );
     };
     for _ in 0..3 {
         for t in [720, 710, 730] {
@@ -310,18 +497,38 @@ pub fn tests() -> bool {
     h.save(&mut buf);
     let mut restored = Heat::default();
     restored.load(&buf, 101);
-    restored.sample(1000, 7, 730, None, Some(0), Some(0), Some(false), 101);
+    restored.sample(1000, 7, 730, None, Some(0), Some(0), Some(false), 101, None);
     if restored.metrics() != h.metrics() || restored.risk {
         return false;
     }
-    restored.sample(16000, 7, 780, None, Some(1), Some(0), Some(false), 101);
+    restored.sample(
+        16000,
+        7,
+        780,
+        None,
+        Some(1),
+        Some(0),
+        Some(false),
+        101,
+        None,
+    );
     if restored.metrics() != h.metrics() || !restored.throttled() {
         return false;
     }
-    restored.sample(31000, 7, 780, None, Some(0), Some(0), Some(true), 101);
+    restored.sample(31000, 7, 780, None, Some(0), Some(0), Some(true), 101, None);
     if restored.metrics() != (850, 0, 0, 0, 0) {
         return false;
     }
-    restored.sample(200000, 7, 780, None, Some(1), Some(1), Some(false), 130);
+    restored.sample(
+        200000,
+        7,
+        780,
+        None,
+        Some(1),
+        Some(1),
+        Some(false),
+        130,
+        None,
+    );
     restored.metrics() == (850, 0, 0, 0, 0) && !restored.risk
 }

@@ -2,6 +2,8 @@
 #[cfg(tray)]
 use super::*;
 #[cfg(tray)]
+pub(super) mod frequency;
+#[cfg(tray)]
 #[link(name = "powrprof", kind = "raw-dylib")]
 extern "system" {
     fn CallNtPowerInformation(level: u32, input: H, il: u32, out: *mut u32, len: u32) -> i32;
@@ -230,6 +232,8 @@ pub struct Energy {
     pub devices:sensors::Devices,
     #[cfg(tray)]
     pub heat:heat::Heat,
+    #[cfg(tray)]
+    pub clock:frequency::Clock,
     #[cfg(tray)]
     pub thermal_cost:cost::Meter,
     #[cfg(tray)]
@@ -539,6 +543,7 @@ impl Energy {
         self.reprobe=true;
         self.devices=Default::default();
         self.heat.reset();
+        self.clock.reset();
         self.thermal_cost.reset();
         true
     }
@@ -559,6 +564,8 @@ impl Energy {
         }
         self.devices.zones=[0;4];
         let mut meta=(0,None,None);
+        let mut mhz=None;
+        if (flags as u8)!=self.reading.ac as u8 || (flags as u8)>1 {self.clock.reset();}
         let temp = if now >= self.missing_until {
             let start=cost::clock();
             let mut standard=!core::mem::take(&mut self.reprobe) && self.sensor==2;
@@ -567,6 +574,7 @@ impl Energy {
                 standard=!standard;
                 t=zone(standard,&mut self.devices.zones,&mut meta);
             }
+            if t!=0 && flags as u8<=1 {mhz=self.clock.sample(now);}
             self.thermal_cost.record(start,t!=0);
             self.sensor=if t==0 {0} else if standard {2} else {1};
             if t==0 {
@@ -592,7 +600,7 @@ impl Energy {
         self.prev = s;
         if (r.ac,r.dc)!=(self.reading.ac,self.reading.dc) || (!r.ac && !r.dc) {self.heat.reset();}
         let zone_key=if meta.0==0 {0} else {meta.0 ^ ((self.sensor as u32)<<30)};
-        self.heat.sample(now,zone_key,temp,self.load,meta.1,meta.2,source,history::day());
+        self.heat.sample(now,zone_key,temp,self.load,meta.1,meta.2,source,history::day(),mhz);
         self.record(r, now, idle);
         if self.heat.risk || self.heat.throttled(){self.cause=3;self.cool=0;}
         self.apply(enabled && self.eco());

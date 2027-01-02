@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.58.0
+
+- Combine interval CPU frequency, system load and Windows zone trends in Rust.
+- Defer a borderline warning after a previous false alarm when both CPU load and frequency drop. Stop deferring for the affected session profile after a missed onset within the observation window.
+- Display MHz and deferrals in Details. Keep direct thermal protection and the existing history format.
+
 ## 0.57.0
 
 - Learn separate thermal onset temperatures for Windows zones on AC and battery.

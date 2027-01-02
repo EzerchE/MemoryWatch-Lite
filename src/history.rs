@@ -569,7 +569,7 @@ pub unsafe fn probe(o: &mut focus::Observer) -> u32 {
         o.energy.fixture(day());
         for (i,t) in [740,770,800,810].into_iter().enumerate(){
             let reason=Some((i==3) as u32);
-            o.energy.heat.sample(15000*(i+1) as u64,7,t,Some(50),reason,reason,Some(false),day());
+            o.energy.heat.sample(15000*(i+1) as u64,7,t,Some(50),reason,reason,Some(false),day(),None);
         }
         let Some(token) = background::identity_key::fixture() else {return 131;};
         o.target.profiles.outcome(background::COUNT, token, true, benefit::ResultKind::Worse);
@@ -613,7 +613,7 @@ unsafe fn verify(o: &mut focus::Observer, a: [u8; 64], b: [u8; 64], raw: &mut [u
     {
         return 106;
     }
-    o.energy.heat.sample(15000,7,730,None,Some(0),Some(0),Some(false),day());
+    o.energy.heat.sample(15000,7,730,None,Some(0),Some(0),Some(false),day(),None);
     if o.energy.heat.metrics()!=(850,1,1,0,0) || o.energy.heat.risk {return 155;}
     let mut disk=[0;12];
     o.target.timing.save_disk(&mut disk);

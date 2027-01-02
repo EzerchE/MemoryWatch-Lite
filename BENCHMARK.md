@@ -6,6 +6,36 @@ Compare matched workloads with and without each change on the same hardware, wit
 
 These are evaluation criteria. Live does not time user actions or collect system-wide disk traces.
 
+## v0.58.0 Frequency-aware heat forecasts
+
+Live Windows desktop on AC, isolated Rust QA monitors. The manual trial ran without the panel. The sign-in simulation included about 75 seconds with the panel visible. An earlier development run failed the panel observation gate (exit 34) and is excluded. Both final trials passed. No induced heat, restart or change to user app priorities.
+
+| Trial | Mean private resident KiB | Sampled peak KiB | Peak inside snapshots KiB | Peak sampled commit KiB | CPU ms | Window probes | Frequency intervals | MHz range |
+|---|---:|---:|---:|---:|---:|---:|---:|---:|
+| Manual, 60 s | 1461 | 1516 | 1888 | 2056 | 62.50 | 31 | 3 | 2281–2504 |
+| Sign-in, 120 s | 969 | 1460 | 1900 | 2280 | 484.38 | 55 | 7 | 2594–3530 |
+
+CPU averaged 0.10% and 0.40% of one logical processor. The memory target covers private resident pages. Ten-second samples plus measurements inside compression snapshots can miss transient peaks. No window timeouts were observed. Workloads differed. The matched idle comparison was flat.
+
+Windows zone peaks were 66 and 72 °C. No warning, deferral or thermal limit was observed in 12 samples. The frequency reader returned ten interval estimates after two initial baselines. Real-world false alarm reduction and early-warning sensitivity remain unmeasured. No battery or second-device run.
+
+### Comparing the predictors
+
+The Rust replay supplied the same inputs to v0.57.0 (cf9ac8f) and v0.58.0. Each paired run started with fresh state. These deliberately small scenarios test the rule and its tradeoff. They do not estimate how often workloads ease before a real thermal limit.
+
+| Synthetic input | v0.57.0 hits / positives | v0.58.0 hits / positives | False alarms v0.57.0 → v0.58.0 |
+|---|---:|---:|---:|
+| Previous replay at 2500 MHz | 8/8 | 8/8 | 2/6 → 2/6 |
+| Repeated easing bursts | 8/8 | 8/8 | 2/6 → 1/6 |
+| Identical prefixes without a prior false alarm | 4/4 | 4/4 | 4/4 → 4/4 |
+| Identical prefixes with a prior false alarm | 4/4 | 3/4 | 4/4 → 3/4 |
+
+The first two rows reuse the v0.57.0 order and labels below. The second uses 65% CPU at 3000 MHz except for the third reading of each of the two high-temperature clear episodes, when load drops to 45% and frequency to 2100 MHz. This deliberately models an easing workload. The second false alarm is filtered only after the first one has been scored.
+
+The last two rows stress ambiguity. For each case, train on three low-onset positives from the v0.57.0 replay at 65% CPU and 3000 MHz. The final row also trains on one high-temperature clear episode at that same load and frequency. Start each test with 69, 71 and 73 °C and change only the third sample to one of four load/frequency pairs. Use 45% at 2100 MHz, 65% at 2100 MHz, 45% at 3000 MHz or 45% with unavailable frequency. Each prefix leads once to 78 °C with a thermal limit and once to 72 °C with no limit. Finish at 71, 70 and 69 °C. These matched prefixes show why an early warning can be missed. A separate regression test verifies that such a miss disables further deferrals in that resident profile for this session.
+
+Additional tests cover base rollover, invalid samples, a persistent rise after deferral, high load, hot zones, power-profile isolation, history restore, Windows thermal fallback and a private shared-memory fixture.
+
 ## v0.57.0 Adaptive thermal profiles
 
 Isolated QA monitors on a live Windows desktop on AC. The 120-second trial simulated sign-in with the panel visible for roughly 75 seconds. The 60-second manual trial had no panel. No reboot, induced heating or priority changes to user apps.
