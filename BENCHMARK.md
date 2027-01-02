@@ -6,6 +6,22 @@ Compare matched workloads with and without each change on the same hardware, wit
 
 These are evaluation criteria. Live does not time user actions or collect system-wide disk traces.
 
+## v0.50.0 storage and paging
+
+An isolated Rust monitor ran on a live Windows desktop with an NVMe SSD. The offline sign-in flag simulated startup without a reboot. The test allowed the monitor to change its own priority once and restore it. No other applications received priority changes. Nine foreground switches were observed.
+
+| Trial | Mean private resident KiB | Peak sampled KiB | Peak sampled commit KiB | CPU ms |
+|---|---:|---:|---:|---:|
+| Simulated sign-in, 120 s | 1106 | 1652 | 2256 | 328.13 |
+| Visible panel subset, seven samples at 30–90 s | 1145 | 1652 | 2256 | included above |
+| Manual launch, panel closed, 30 s | 719 | 1412 | 1944 | 46.88 |
+
+The 120-second monitor used 0.27% of one logical processor on average. The largest private resident reading inside compression snapshots was 1,968 KiB. Commit exceeded 2 MiB. Working sets fluctuated sharply during both runs. Lower readings alone are not evidence of improved system speed. The transient update worker peaked at 12,992 KiB total working set and 2,828 KiB sampled commit during one 880 ms check using 109.38 ms CPU. The production EXE is 254,464 bytes.
+
+There were 22 valid volume and paging intervals. Two intervals met the added wait condition. These count intervals, not distinct incidents or prevented actions. The last valid interval averaged 387 microseconds per read against a learned 498 microseconds, with 3,352 pages/s and an estimated 27 ms/s aggregate demand. The last extra wait was zero. The short manual run yielded no valid intervals. No synthetic disk load was generated.
+
+Both cumulative page counters from Windows performance instrumentation fell between two bracketing native reads on this machine. Synthetic tests exercised warm-up, two-interval confirmation, no paging, a counter reset, expiry, missing data and the wait cap. The first controlled idle comparison had unmatched windows. The retry also restored priority but the windows did not match. These short tests do not establish sustained gains or measure application stall time saved.
+
 ## v0.49.0 adaptive timing and leaner monitoring
 
 The isolated monitor ran on a live Windows desktop on AC. The offline sign-in argument simulated startup without a reboot. Three scans matched 243 observations. Four app switches yielded no scored next-app predictions. No priority changes to other applications were permitted during this passive test.

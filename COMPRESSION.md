@@ -1,4 +1,14 @@
-# Memory compression in MemoryWatch Lite v0.49
+# Memory compression in MemoryWatch Lite v0.50
+
+## Read latency and paging cost
+
+The monitor reuses [DISK_PERFORMANCE](https://learn.microsoft.com/en-us/windows/win32/api/winioctl/ns-winioctl-disk_performance) from the Windows volume. It divides the change in cumulative read time by completed reads to estimate microseconds per read. The measure includes the storage stack and works with SSDs and hard drives. There is no synthetic I/O, extra polling timer or external runtime.
+
+The optional x64 [native performance counters](https://processhacker.sourceforge.io/doc/struct___s_y_s_t_e_m___p_e_r_f_o_r_m_a_n_c_e___i_n_f_o_r_m_a_t_i_o_n.html) provide system-wide page input and page read operation counts. This internal Windows layout may change. Missing data, rejected lengths, counter regressions, intervals outside 4–9 seconds and fewer than four reads break the streak. The last decision expires after 12 seconds. Existing compression and responsiveness checks continue independently.
+
+Estimated cost in ms/s equals average volume read time in microseconds multiplied by page read operations and divided by interval milliseconds. This approximates aggregate service demand. Concurrent reads can overlap. Mapped files contribute, paging may occur on another volume and average reads may differ from fault reads. The result cannot establish user-visible stall time or attribute costs to one process.
+
+After four valid intervals, each new sample is compared against two session averages before updating them with weight 1/8 and bounded outlier contributions. A high interval requires at least four page reads per second and 20 ms/s estimated demand, plus either double the usual latency with a 1 ms floor or triple the usual demand with a 60 ms/s floor. Two consecutive high intervals add 10 seconds plus one second per 4 ms/s, capped at 60 seconds, to the RAM idle threshold only. This guard never grants permission to intervene. The learned values are volatile and reset on restart.
 
 ## Dynamic intervention timing
 

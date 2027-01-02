@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.50.0
+
+- Learn typical Windows volume read latency and system paging read cost in memory during each session.
+- Require two consecutive expensive intervals before adding an idle margin to memory priority changes. Expire the margin after 12 seconds without a fresh sample.
+- Show the estimate, page input rate and extra wait in English and Turkish. Reuse the current sampling schedule without synthetic disk traffic.
+
 ## 0.49.0
 
 - Replace the second process observation table and reduce normal snapshot padding to one page.

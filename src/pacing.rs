@@ -1,5 +1,7 @@
 //! Read-only Windows commit accounting. All waits are extra eligibility guards.
 use super::*;
+#[path="storage.rs"]
+mod storage;
 
 #[repr(C)]
 struct Perf {
@@ -36,6 +38,7 @@ fn files()->Option<(usize,usize)> {
 }
 #[derive(Default)]
 pub struct Timing {
+    io:storage::Cost,
     sampled:u64,
     reply_at:u64,
     stall_until:u64,
@@ -46,6 +49,7 @@ pub struct Timing {
     valid:bool,
 }
 impl Timing {
+    pub fn storage(&mut self,now:u64,disk:Option<(u64,u32)>) {self.io.sample(now,disk);}
     pub fn refresh(&mut self,now:u64,store:Option<u32>) {
         self.sampled=now;
         self.store=store.unwrap_or_default();
@@ -77,7 +81,8 @@ impl Timing {
         let compression=if !cpu && self.fresh(now) {
             (self.store.saturating_sub(50)/5).min(60)
         } else {0};
-        (latency+compression) as u64*1000
+        let io=if cpu {0} else {self.io.wait(now)};
+        ((latency+compression) as u64+io)*1000
     }
     pub fn describe(&self,now:u64,t:&mut Text) {
         if self.valid && self.fresh(now) {
@@ -87,18 +92,20 @@ impl Timing {
             let _=local_write!(t,"Page file {}/{} MiB | ","Disk belleği {}/{} MiB | ",used,total);
         }
         let _=local_write!(t,"Extra idle time RAM {}s / CPU {}s\n","Ek bekleme RAM {} sn / CPU {} sn\n",self.delay(now,false)/1000,self.delay(now,true)/1000);
+        self.io.describe(now,t);
         if self.pause(now) {
             let _=write!(t,"{}",loc!("Learning trials on hold\n","Öğrenme denemeleri beklemede\n"));
         }
     }
     #[cfg(qa)]
-    pub fn metrics(&self)->(u32,u32,usize,usize,u64) {
+    pub fn metrics(&self)->(u32,u32,usize,usize,u64,[u32;6]) {
         let (used,size)=files().unwrap_or((0,0));
-        (self.percent,self.free,used,size,self.delay(unsafe{GetTickCount64()},false)/1000)
+        (self.percent,self.free,used,size,self.delay(unsafe{GetTickCount64()},false)/1000,self.io.metrics())
     }
 }
 #[cfg(bg_probe)]
 pub(super) fn tests()->bool {
+    if !storage::tests() {return false;}
     let mut t=Timing{sampled:1000,valid:true,percent:94,store:150,..Default::default()};
     if t.pause(1000) || t.delay(1000,false)!=20000 || t.delay(1000,true)!=0 {return false;}
     t.reply(1200,64,false);

@@ -27,6 +27,7 @@ pub struct Reader {
     pub family: (u32, u32),
     next: u64,
     build_until: u64,
+    pub read:Option<(u64,u32)>,
     bytes: u64,
     last: u64,
     blocked: bool,
@@ -37,6 +38,7 @@ impl Reader {
     }
     #[inline(never)]
     unsafe fn throughput(&mut self, now: u64) -> Option<u32> {
+        self.read=None;
         if self.blocked {
             return None;
         }
@@ -64,6 +66,7 @@ impl Reader {
         if !ok || n < 88 || self.blocked {
             return None;
         }
+        self.read=Some((perf[2],perf[5] as u32));
         let bytes = perf[0].checked_add(perf[1])?;
         let prev = self.bytes;
         self.bytes = bytes;
