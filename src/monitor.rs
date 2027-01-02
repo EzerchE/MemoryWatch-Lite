@@ -155,6 +155,8 @@ mod setup;
 #[cfg(tray)]
 mod signals;
 #[cfg(tray)]
+mod sensors;
+#[cfg(tray)]
 mod stall;
 #[cfg(tray)]
 mod tray;

@@ -1,4 +1,4 @@
-//! Persist only bounded usage averages, never live power readings or actions. All temperature values refer to Windows thermal zones.
+//! Persist only bounded usage averages, never live power readings or actions. Automatic thermal decisions refer to Windows thermal zones.
 #[cfg(tray)]
 use super::*;
 #[cfg(tray)]
@@ -30,8 +30,10 @@ pub unsafe fn test_zone()->u16 {
 }
 
 // One PERF_MULTIPLE_INSTANCES block, each instance followed by a DWORD value.
-// Validate lengths and alignment before consuming the next record. Never read names.
-fn decode(b: &[u32],standard:bool) -> Option<u32> {
+// Validate lengths and alignment before consuming the next record. Only explicit labels identify a component.
+#[cfg(selftest)]
+fn decode(b:&[u32],standard:bool)->Option<u32>{ decode_tags(b,standard,&mut [0;4]) }
+fn decode_tags(b: &[u32],standard:bool,_tags:&mut [u16;4]) -> Option<u32> {
     if b.len() < 18
         || b[0] as usize != b.len() * 4
         || b[1] != 1
@@ -49,6 +51,8 @@ fn decode(b: &[u32],standard:bool) -> Option<u32> {
         if size < 8 || size % 8 != 0 {
             return None;
         }
+        #[cfg(tray)]
+        let start=i+2;
         i += (size / 4) as usize;
         if *b.get(i)? != 4 {
             return None;
@@ -59,10 +63,16 @@ fn decode(b: &[u32],standard:bool) -> Option<u32> {
         }
         let raw = *b.get(i + 2)?;
         // Counter 0 reports whole kelvin, counter 3 reports tenths of kelvin.
-        if standard && (274..=403).contains(&raw) {
-            high=high.max((raw-273)*10);
+        let value=if standard && (274..=403).contains(&raw) {
+            (raw-273)*10
         } else if !standard && (2733..=4032).contains(&raw) {
-            high=high.max(raw-2732);
+            raw-2732
+        } else {0};
+        high=high.max(value);
+        #[cfg(tray)]
+        if value!=0 {
+            let name=&b[start..i];
+            sensors::tagged(unsafe{core::slice::from_raw_parts(name.as_ptr().cast(),name.len()*2)},_tags,value);
         }
         i += (bytes / 4) as usize;
     }
@@ -70,7 +80,7 @@ fn decode(b: &[u32],standard:bool) -> Option<u32> {
 }
 #[cfg(tray)]
 #[inline(never)]
-unsafe fn zone(standard:bool) -> u32 {
+unsafe fn zone(standard:bool,tags:&mut [u16;4]) -> u32 {
     #[cfg(qa)]
     match test_zone() {
         1 if !standard=>return 0,
@@ -104,7 +114,9 @@ unsafe fn zone(standard:bool) -> u32 {
     }
     PerfCloseQueryHandle(q);
     let value=if status==0 && used<=cap && used%8==0 {
-        decode(core::slice::from_raw_parts(ptr,used as usize/4),standard).unwrap_or(0)
+        let mut found=[0;4];
+        decode_tags(core::slice::from_raw_parts(ptr,used as usize/4),standard,&mut found)
+            .map(|v|{*tags=found;v}).unwrap_or(0)
     } else {0};
     if !extra.is_null() {VirtualFree(extra as usize,0,0x8000);}
     value
@@ -180,6 +192,8 @@ pub struct Energy {
     missing_until: u64,
     #[cfg(tray)]
     pub sensor:u8,
+    #[cfg(tray)]
+    pub devices:sensors::Devices,
     #[cfg(tray)]
     pub thermal_cost:cost::Meter,
     #[cfg(tray)]
@@ -487,6 +501,7 @@ impl Energy {
         self.power_events=self.power_events.saturating_add(1);
         self.missing_until=0;
         self.reprobe=true;
+        self.devices=Default::default();
         self.thermal_cost.reset();
         true
     }
@@ -505,13 +520,14 @@ impl Energy {
         if CallNtPowerInformation(5, 0, 0, b.as_mut_ptr(), 32) != 0 {
             b = [0; 8]
         }
+        self.devices.zones=[0;4];
         let temp = if now >= self.missing_until {
             let start=cost::clock();
             let mut standard=!core::mem::take(&mut self.reprobe) && self.sensor==2;
-            let mut t=zone(standard);
+            let mut t=zone(standard,&mut self.devices.zones);
             if t==0 {
                 standard=!standard;
-                t=zone(standard);
+                t=zone(standard,&mut self.devices.zones);
             }
             self.thermal_cost.record(start,t!=0);
             self.sensor=if t==0 {0} else if standard {2} else {1};
@@ -593,7 +609,7 @@ impl Energy {
                 r.zone % 10
             );
         } else {
-            let _ = local_write!(t, "No Windows zone | ", "Windows ısı verisi yok | ");
+            let _ = local_write!(t, "No Windows zone | ", "Windows ısı bölgesi yok | ");
         }
         let _ = write!(
             t,

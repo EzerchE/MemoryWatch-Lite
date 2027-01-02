@@ -1,4 +1,13 @@
-# Memory compression in MemoryWatch Lite v0.54
+# Memory compression in MemoryWatch Lite v0.55
+
+## Component readings
+
+The Rust tray reuses the energy loop. Labeled firmware zones ride the existing Windows counter query. GPU and system SSD checks use independent 60-second minimum intervals, backing off to five minutes on failure. A power event can reset the cache. The heat cycle meter covers the zone query only.
+
+- [WDDM adapter performance data](https://learn.microsoft.com/en-us/windows-hardware/drivers/ddi/d3dkmthk/ns-d3dkmthk-_d3dkmt_adapter_perfdata) gives tenths of a degree. Missing exports, unsupported adapters and zero temperatures yield no reading.
+- [Windows NVMe queries](https://learn.microsoft.com/en-us/windows/win32/fileio/working-with-nvme-devices) expose the SMART composite temperature in kelvin. The alternative [temperature descriptor](https://learn.microsoft.com/en-us/windows/win32/api/winioctl/ns-winioctl-storage_temperature_data_descriptor) is queried for NVMe or devices reporting no seek penalty. A virtual volume or storage controller can hide the underlying hardware or its type.
+- The optional importer follows [LibreHardwareMonitor v0.9.6 Logger.cs](https://github.com/LibreHardwareMonitor/LibreHardwareMonitor/blob/v0.9.6/LibreHardwareMonitor/Utilities/Logger.cs). No linked runtime, network listener or driver. At most 32 KiB are read per check from the daily file. Both the local timestamp on the last complete row and the file modification time must be within one minute at read time. A partial final row skips the sample. Only recognized temperature identifiers contribute. The external file can contain other metrics. No rows or paths are saved by MemoryWatch Lite.
+- Values outside 1–130 °C are ignored for direct and log sources. Peaks can represent different sensors across samples. A super I/O input can be mislabeled by firmware. No external temperature drives automatic priorities or fan control.
 
 ## CPU feedback and Windows events
 

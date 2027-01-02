@@ -10,8 +10,8 @@ extern "system" {
 }
 #[link(name = "kernel32", kind = "raw-dylib")]
 extern "system" {
-    fn GetWindowsDirectoryW(p: *mut u16, n: u32) -> u32;
-    fn DeviceIoControl(
+    pub(super) fn GetWindowsDirectoryW(p: *mut u16, n: u32) -> u32;
+    pub(super) fn DeviceIoControl(
         h: H,
         code: u32,
         i: H,
@@ -24,6 +24,7 @@ extern "system" {
 }
 #[derive(Default)]
 pub struct Reader {
+    pub lhm: u32,
     pub family: (u32, u32),
     next: u64,
     build_until: u64,
@@ -94,7 +95,8 @@ impl Reader {
             self.next = now + 12000;
             let mut front = 0;
             focus::GetWindowThreadProcessId(focus::GetForegroundWindow(), &mut front);
-            if scan(session, front, &mut self.family) {
+            self.lhm=0;
+            if scan_with(session, front, &mut self.family,&mut self.lhm) {
                 self.build_until = now + 15000;
             }
         }
@@ -109,6 +111,11 @@ impl Reader {
 }
 #[inline(never)]
 pub(super) unsafe fn scan(session: u32, front: u32, family: &mut (u32, u32)) -> bool {
+    let mut skip_lhm = u32::MAX;
+    scan_with(session,front,family,&mut skip_lhm)
+}
+#[inline(never)]
+unsafe fn scan_with(session:u32, front:u32, family:&mut (u32,u32),lhm:&mut u32)->bool {
     let snap = CreateToolhelp32Snapshot(2, 0);
     if snap == -1 {
         return false;
@@ -121,12 +128,15 @@ pub(super) unsafe fn scan(session: u32, front: u32, family: &mut (u32, u32)) -> 
         if e.pid == front && front != 0 {
             *family = (front, e.parent)
         }
-        if found && family.0 != 0 {
+        if found && family.0 != 0 && *lhm!=0 {
             break;
         }
         let n = e.name.iter().position(|&x| x == 0).unwrap_or(e.name.len());
         if let Some(k) = stem(&e.name[..n]) {
-            if workload::compiler(label(&k)) && host_name(e.pid, u64::MAX, session) == Some(k) {
+            if *lhm==0 && label(&k)=="librehardwaremonitor" && host_name(e.pid,u64::MAX,session)==Some(k) {
+                *lhm=e.pid;
+            }
+            if !found && workload::compiler(label(&k)) && host_name(e.pid, u64::MAX, session) == Some(k) {
                 found = true;
             }
         }

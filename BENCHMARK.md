@@ -6,6 +6,21 @@ Compare matched workloads with and without each change on the same hardware, wit
 
 These are evaluation criteria. Live does not time user actions or collect system-wide disk traces.
 
+## v0.55.0 Component temperatures
+
+Isolated Rust QA builds on the same live AC desktop. The simulated sign-in trial included the panel from approximately 23 to 98 seconds. The manual run used no panel. No reboot, stress load or priority change to user apps. Sampling was every ten seconds with additional readings during compression process snapshots.
+
+| Trial | Mean private resident KiB | Sampled peak KiB | Peak inside snapshots KiB | Peak sampled commit KiB | CPU ms | Window probes | Switches |
+|---|---:|---:|---:|---:|---:|---:|---:|
+| Sign-in, 120 s | 1132 | 1568 | 1904 | 2256 | 328.13 | 60 | 17 |
+| Manual, 60 s | 1460 | 1512 | 1872 | 2052 | 31.25 | 31 | 0 |
+
+CPU averaged 0.27% and 0.05% of one logical processor respectively. The 1–2 MiB target applies to private resident memory, not committed or shared memory. No window timeouts were recorded. Different activity and memory conditions prevent conclusions about panel overhead or performance changes. An idle comparison was skipped for unmatched context. The separate normal-priority control passed.
+
+Both runs reported 47 °C from the system NVMe drive at the end. The anonymous Windows zone peaked at 80 and 60 °C respectively. The graphics driver provided no usable temperature. No distinct CPU or board readings were exposed. Standard-counter fallback and missing-zone scenarios passed.
+
+Synthetic tests covered explicit versus anonymous labels, malformed storage responses and mixed sensor groups. A separate fixture used a test executable name to read local daily logs with four groups. Small and large files passed, stale and partial files were rejected. No live LibreHardwareMonitor, second device, battery session or four-sensor hardware validation. The external logger's memory is excluded.
+
 ## v0.54.0 CPU costs and thermal sources
 
 Live Windows desktop on AC, isolated QA monitors with a simulated sign-in, no reboot, no stress load and no priority change to user applications. The manual runs were sequential, with different foreground and memory activity.

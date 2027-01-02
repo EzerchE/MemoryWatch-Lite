@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.55.0
+
+- Show the hottest detected CPU, GPU, SSD and board I/O reading per group with a source label in Details.
+- Read explicit Windows zones, WDDM adapter temperatures and system SSD telemetry. Back off when unsupported.
+- Recognize optional local LibreHardwareMonitor daily CSV data. Ignore stale, incomplete and unsupported readings. Keep heat protection independent.
+
 ## 0.54.0
 
 - Track CPU cycles and useful results for four types of routine analysis.
